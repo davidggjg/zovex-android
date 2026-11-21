@@ -778,6 +778,17 @@ async def deliver_live(item: dict) -> None:
 
     try:
         out = await record.record(item, work, on_progress=say)
+        # מעל תקרת ההעלאה — דוחסים ב-x265 לגודל שנכנס, במקום שההעלאה
+        # תיכשל אחרי שעה וחצי של הורדה
+        megabytes = out.stat().st_size / 1024 ** 2
+        if megabytes > config.UPLOAD_CEILING_MB:
+            await say(f"🗜️ הקובץ יצא {megabytes / 1024:.2f}GB — מעל התקרה. "
+                      "דוחס ב-x265…")
+            small = work / f"{out.stem}.small.mp4"
+            await media.shrink(out, small, config.UPLOAD_CEILING_MB,
+                               on_progress=say)
+            out.unlink(missing_ok=True)
+            out = small
         cover = Path(item.get("cover") or "")
         if cover.is_file():
             # הפוסטר שנשלח בזמן התזמון — כעטיפה מלאה וכתמונה מוקטנת

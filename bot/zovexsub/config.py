@@ -324,6 +324,10 @@ DUB_WAIT = float(os.getenv("DUB_WAIT") or 1800)
 RECORD_STORE = os.getenv("RECORD_STORE") or str(
     Path(__file__).resolve().parent.parent / "recordings.json")
 RECORD_MAX_HEIGHT = _int("RECORD_MAX_HEIGHT", 1080)
+# קובץ שיצא מעל תקרת ההעלאה נדחס מחדש ב-x265. השוליים משאירים מקום
+# לסטייה של קצב הסיביות ולמכולה
+SHRINK_MARGIN = float(os.getenv("SHRINK_MARGIN") or 0.93)
+SHRINK_PRESET = os.getenv("SHRINK_PRESET") or "fast"
 # ffmpeg חדש (7.1 ומעלה) לצד הישן, רק להמרת שמע ש-ffmpeg 4.4 לא מכיר —
 # xHE-AAC למשל. ריק = מחפשים ב-/opt/zovexsub/ffmpeg/ffmpeg
 FFMPEG_NEW = os.getenv("FFMPEG_NEW") or "/opt/zovexsub/ffmpeg/ffmpeg"

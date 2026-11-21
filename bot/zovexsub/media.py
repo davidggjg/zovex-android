@@ -2009,3 +2009,40 @@ async def replace_audio(video: Path, audio: Path | None, dst: Path,
     log.info("החלפת שמע הסתיימה: %s (%.0fMB), קרדיט עד %.1f שניות",
              dst.name, dst.stat().st_size / 1024 ** 2, cut)
     return dst
+
+
+async def shrink(src: Path, dst: Path, ceiling_mb: float,
+                 on_progress=None) -> Path:
+    """דוחס ב-x265 לגודל שנכנס בתקרה. השמע מועתק כמו שהוא.
+
+    CRF אינו מבטיח גודל, ולכן כאן קצב סיביות מחושב: התקרה (עם שוליים)
+    חלקי האורך, פחות השמע. נמדד אצל המשתמש: 10 דקות שידור יצאו 447MB,
+    כלומר 100 דקות כ-4.4GB — מעל תקרת טלגרם גם בפרימיום
+    """
+    info = await probe(src)
+    duration = float(info.get("format", {}).get("duration") or 0) \
+        or await duration_seconds(src)
+    audio_kbps = sum(int(s.get("bit_rate") or 192000)
+                     for s in info.get("streams", [])
+                     if s.get("codec_type") == "audio") / 1000 or 192
+    budget_kbps = ceiling_mb * config.SHRINK_MARGIN * 8 * 1024 / max(1.0, duration)
+    video_kbps = int(max(800, budget_kbps - audio_kbps))
+    log.info("דחיסה ל-%.0fMB: %d דקות, וידאו %dkbps, שמע %.0fkbps",
+             ceiling_mb, duration / 60, video_kbps, audio_kbps)
+    cmd = ["ffmpeg", "-nostdin", "-y", "-i", str(src),
+           "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx265",
+           "-preset", config.SHRINK_PRESET, "-b:v", f"{video_kbps}k",
+           "-maxrate", f"{int(video_kbps * 1.5)}k",
+           "-bufsize", f"{video_kbps * 3}k", "-pix_fmt", "yuv420p",
+           "-tag:v", "hvc1", "-x265-params", "log-level=error",
+           "-c:a", "copy", "-movflags", "+faststart", str(dst)]
+
+    async def tick(fraction: float, speed: str) -> None:
+        if on_progress:
+            await on_progress(f"🗜️ דוחס ל-{ceiling_mb / 1024:.1f}GB · "
+                              f"{fraction * 100:.0f}% · {speed}")
+
+    await _run_progress(cmd, duration, tick,
+                        timeout=max(3600.0, duration * 6))
+    log.info("אחרי דחיסה: %.0fMB", dst.stat().st_size / 1024 ** 2)
+    return dst
