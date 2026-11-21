@@ -937,6 +937,12 @@ async def main() -> None:
         _idle_task = asyncio.create_task(idle.run_forever(
             botjob.busy))
         _background.add(_idle_task)
+        # שידורים חיים מתוזמנים: המתזמן רץ תמיד, וממשיך תזמונים שנשמרו
+        # לפני הפעלה מחדש
+        from . import record
+        _record_task = asyncio.create_task(
+            record.run_forever(botjob.deliver_live))
+        _background.add(_record_task)
         try:
             log.info("מסלול הבוט פעיל: @%s — שלח אליו סרטון ישירות",
                      await localbot.probe())

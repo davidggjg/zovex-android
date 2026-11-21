@@ -5652,6 +5652,38 @@ def _():
     assert "on_wanting_audio(chat)" in inspect.getsource(botmenu._incoming)
 
 
+@check("שידור חי מתוזמן: פענוח תאריך ושעה, שמירה בקובץ, פקודות רק למנהל")
+def _():
+    import tempfile
+    from datetime import datetime
+    from zovexsub import record, botmenu
+    now = datetime(2026, 11, 21, 12, 0, tzinfo=record.ZONE)
+    assert record.parse_when("3/12", "21:00", now) == datetime(2026, 12, 3, 21, 0, tzinfo=record.ZONE)
+    assert record.parse_when("מחר", "08:30", now).day == 22
+    assert record.parse_when("2/1", "20:00", now).year == 2027    # עבר — השנה הבאה
+    assert record.parse_when("03/12/2026", "21:00", now).month == 12
+    for bad in (("32/13", "21:00"), ("3/12", "25:99"), ("אתמול", "21:00")):
+        try:
+            record.parse_when(*bad, now)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    saved = config.RECORD_STORE
+    config.RECORD_STORE = str(Path(tempfile.mkdtemp()) / "rec.json")
+    try:
+        item = record.add(1, "https://x/live.m3u8", now, 100)
+        assert record.load()[0]["minutes"] == 100      # שורד הפעלה מחדש: בקובץ
+        record.ask_cover(1, item["id"])
+        assert record.wanting_cover(1)
+        assert record.set_cover(1, Path("/tmp/p.jpg")) and not record.wanting_cover(1)
+        assert record.load()[0]["cover"] == "/tmp/p.jpg"
+        assert record.remove(item["id"]) and record.load() == []
+    finally:
+        config.RECORD_STORE = saved
+    src = inspect.getsource(botmenu._owner_command)
+    assert '"/record"' in src and "allowlist.owner()" in src
+
+
 def main() -> int:
     failed = 0
     for name, fn in CHECKS:

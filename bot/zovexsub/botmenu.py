@@ -250,6 +250,14 @@ on_studio = None
 # עבודה ממתינה לאחד
 on_audio = None
 on_wanting_audio = None
+on_live_cover = None
+
+RECORD_HELP = ("🔴 <b>הורדת שידור חי בתזמון</b>\n\n"
+               "<code>/record קישור תאריך שעה דקות</code>\n"
+               "דוגמה: <code>/record https://…/playlist.m3u8 3/12 21:00 100</code>\n"
+               "תאריך: היום, מחר, 3/12 או 03/12/2026 · שעון ישראל\n\n"
+               "<code>/records</code> — רשימת השידורים\n"
+               "<code>/unrecord מזהה</code> — ביטול")
 
 AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus",
              ".ac3", ".eac3", ".mka", ".wma")
@@ -720,6 +728,32 @@ async def _owner_command(message: dict) -> bool:
     name = parts[0].split("@", 1)[0].lower()
     target = int(parts[1]) if len(parts) > 1 and parts[1].lstrip("-").isdigit() else 0
 
+    if name in ("/record", "/records", "/unrecord"):
+        from . import record
+        if name == "/records":
+            items = record.load()[-15:]
+            await localbot.say(chat, "\n".join(record.describe(i) for i in items)
+                               or "אין שידורים מתוזמנים.")
+            return True
+        if name == "/unrecord":
+            ok = len(parts) > 1 and record.remove(parts[1])
+            await localbot.say(chat, "🗑️ בוטל." if ok else "לא נמצא שידור כזה.")
+            return True
+        if len(parts) < 5 or not parts[4].isdigit():
+            await localbot.say(chat, RECORD_HELP)
+            return True
+        try:
+            when = record.parse_when(parts[2], parts[3])
+        except ValueError as exc:
+            await localbot.say(chat, f"❌ {localbot.escape(str(exc))}\n\n{RECORD_HELP}")
+            return True
+        minutes = int(parts[4])
+        item = record.add(chat, parts[1], when, minutes)
+        record.ask_cover(chat, item["id"])
+        await localbot.say(chat, f"✅ <b>מתוזמן</b>\n{record.describe(item)}\n\n"
+                                 "🖼️ רוצה פוסטר? שלח תמונה עכשיו (עדיף כקובץ). "
+                                 "לא חובה.")
+        return True
     if name == "/approve" and target:
         fresh = allowlist.add(target)
         _alerted.pop(target, None)
@@ -767,6 +801,13 @@ async def _incoming(message: dict) -> None:
     # תמונה לתצוגה מקדימה קודמת לכל זיהוי אחר: היא מגיעה כ-photo,
     # ש-media_of מתעלם ממנו לגמרי, ואז ההודעה הייתה נופלת לענף
     # "שלח סרטון או קישור" כאילו לא הבנו אותה
+    # פוסטר לשידור שתוזמן זה עתה
+    from . import record
+    if record.wanting_cover(chat):
+        shot, _ = localbot.photo_of(message)
+        if shot and on_live_cover:
+            _detach(on_live_cover(chat, shot), "פוסטר לשידור")
+            return
     if on_wanting_cover and on_wanting_cover(chat):
         shot, _ = localbot.photo_of(message)
         if shot:

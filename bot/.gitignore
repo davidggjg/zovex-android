@@ -5,3 +5,6 @@ allowlist.json
 __pycache__/
 work/
 spell/
+recordings.json
+recordings.tmp
+live-covers/

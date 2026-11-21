@@ -1873,9 +1873,16 @@ async def replace_audio(video: Path, audio: Path | None, dst: Path,
     if credit is not None and cut > 0:
         await say(f"✍️ מוסיף קרדיט לפתיחה ({cut:.0f} שניות)…")
         fps = await video_fps(video)
+        # שם הפרופיל כמו ש-ffprobe מדווח אותו אינו תמיד שם ש-libx264 מקבל:
+        # "Constrained Baseline" נדחה (נמדד בשידור חי — "invalid profile"),
+        # ו-"High 4:2:2" צריך להיות high422
+        x264_profile = {
+            "constrained baseline": "baseline", "baseline": "baseline",
+            "main": "main", "high": "high", "high 10": "high10",
+            "high 4:2:2": "high422", "high 4:4:4 predictive": "high444",
+        }.get((stream.get("profile") or "").lower(), "high")
         encoder = (["-c:v", "libx264", "-preset", "medium", "-crf", "16",
-                    "-profile:v", stream.get("profile", "high").lower()
-                    .replace(" ", "") if stream.get("profile") else "high"]
+                    "-profile:v", x264_profile]
                    if codec == "h264" else
                    (["-c:v", "libsvtav1", "-preset", "6", "-crf", "20"]
                     if av1_encoder == "libsvtav1" else

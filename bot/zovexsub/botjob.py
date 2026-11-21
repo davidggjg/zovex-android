@@ -764,6 +764,54 @@ async def _dub(chat_id, source: Path, work: Path, screen) -> None:
                        like=source)
 
 
+async def deliver_live(item: dict) -> None:
+    """מוריד שידור מתוזמן ומעלה אותו. נקרא מהמתזמן ב-record."""
+    from . import record
+    chat = int(item["chat"])
+    note = await localbot.say(chat, f"🔴 מתחיל להוריד את השידור "
+                                    f"{localbot.code(item['id'])} · {item['minutes']} דק׳")
+    screen = Screen(chat, note.get("message_id", 0))
+    work = config.WORK_DIR / f"live-{item['id']}"
+
+    async def say(text: str) -> None:
+        await screen.show(text, force=True)
+
+    try:
+        out = await record.record(item, work, on_progress=say)
+        cover = Path(item.get("cover") or "")
+        if cover.is_file():
+            # הפוסטר שנשלח בזמן התזמון — כעטיפה מלאה וכתמונה מוקטנת
+            thumb = await media.thumb_from_image(cover, work)
+            if thumb is not None:
+                _cover[chat] = thumb
+                _cover_full[chat] = cover
+        await _deliver_raw(chat, out, work, screen,
+                           caption="🔴 עלה וקודד ע״י zovex & עולם הדרמות הטורקיות")
+    except Exception as exc:
+        await screen.show(f"❌ הורדת השידור {localbot.code(item['id'])} נכשלה:\n"
+                          + localbot.escape(str(exc))[:600], force=True)
+        raise
+    finally:
+        pipeline.cleanup(work)
+        if item.get("cover"):
+            Path(item["cover"]).unlink(missing_ok=True)
+
+
+async def take_live_cover(chat_id, file_id: str) -> None:
+    """פוסטר לשידור מתוזמן."""
+    from . import record
+    found, why = await localbot.locate(file_id)
+    if found is None:
+        await localbot.say(chat_id, "לא הצלחתי לקרוא את התמונה.\n"
+                           + localbot.code(why))
+        return
+    keep = Path(config.RECORD_STORE).parent / "live-covers" / f"{uuid.uuid4().hex[:8]}{found.suffix or '.jpg'}"
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(found, keep)
+    if record.set_cover(chat_id, keep):
+        await localbot.say(chat_id, "✅ הפוסטר נשמר לשידור.")
+
+
 # צ'אטים שממתינים לתמונת תצוגה מקדימה, והתמונה המוכנה כשהגיעה.
 # אותו דפוס כמו _waiting/_given לכתוביות: התמונה מגיעה כמעט תמיד
 # תוך כדי ההורדה, ובלי מקום להחזיק אותה היא הייתה נזרקת בשקט
@@ -1461,4 +1509,5 @@ def install() -> None:
     botmenu.on_wanting_cover = wanting_cover
     botmenu.on_studio = take_studio
     botmenu.on_audio = take_audio
+    botmenu.on_live_cover = take_live_cover
     botmenu.on_wanting_audio = wanting_audio
