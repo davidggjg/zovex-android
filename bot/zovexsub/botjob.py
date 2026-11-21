@@ -778,6 +778,14 @@ async def deliver_live(item: dict) -> None:
 
     try:
         out = await record.record(item, work, on_progress=say)
+        # קבצי השידור נשמרים בתיקייה קבועה ואינם נמחקים בסוף העבודה —
+        # המנהל מוחק אותם בעצמו, בפקודה
+        keep = Path(config.RECORD_KEEP_DIR)
+        keep.mkdir(parents=True, exist_ok=True)
+        saved = keep / out.name
+        shutil.move(str(out), saved)
+        out = saved
+        log.info("קובץ השידור נשמר ב-%s", saved)
         # דוחסים רק מעל התקרה האמיתית של טלגרם (4GB), לא מעל סף שמרני:
         # קובץ של 3.9GB עולה כמו שהוא. טלגרם אינו דוחס בעצמו — קובץ מעל
         # התקרה פשוט נדחה, ולכן מעליה x265 מוריד לגודל שנכנס
@@ -785,10 +793,11 @@ async def deliver_live(item: dict) -> None:
             megabytes = source.stat().st_size / 1024 ** 2
             await say(f"🗜️ הקובץ {megabytes / 1024:.2f}GB — דוחס ב-x265 "
                       "לגודל שטלגרם מקבל…")
-            small = work / f"{source.stem}.small.mp4"
+            small = keep / f"{source.stem}.small.mp4"
             await media.shrink(source, small, config.UPLOAD_CEILING_MB,
                                on_progress=say)
-            source.unlink(missing_ok=True)
+            # המקור אינו נמחק: הדחיסה מאבדת איכות, והמנהל ביקש שלא יימחק
+            # שום קובץ שידור בלי פקודה ממנו
             return small
 
         if out.stat().st_size / 1024 ** 2 > config.TG_HARD_LIMIT_MB:
