@@ -778,17 +778,21 @@ async def deliver_live(item: dict) -> None:
 
     try:
         out = await record.record(item, work, on_progress=say)
-        # מעל תקרת ההעלאה — דוחסים ב-x265 לגודל שנכנס, במקום שההעלאה
-        # תיכשל אחרי שעה וחצי של הורדה
-        megabytes = out.stat().st_size / 1024 ** 2
-        if megabytes > config.UPLOAD_CEILING_MB:
-            await say(f"🗜️ הקובץ יצא {megabytes / 1024:.2f}GB — מעל התקרה. "
-                      "דוחס ב-x265…")
-            small = work / f"{out.stem}.small.mp4"
-            await media.shrink(out, small, config.UPLOAD_CEILING_MB,
+        # דוחסים רק מעל התקרה האמיתית של טלגרם (4GB), לא מעל סף שמרני:
+        # קובץ של 3.9GB עולה כמו שהוא. טלגרם אינו דוחס בעצמו — קובץ מעל
+        # התקרה פשוט נדחה, ולכן מעליה x265 מוריד לגודל שנכנס
+        async def squeeze(source: Path) -> Path:
+            megabytes = source.stat().st_size / 1024 ** 2
+            await say(f"🗜️ הקובץ {megabytes / 1024:.2f}GB — דוחס ב-x265 "
+                      "לגודל שטלגרם מקבל…")
+            small = work / f"{source.stem}.small.mp4"
+            await media.shrink(source, small, config.UPLOAD_CEILING_MB,
                                on_progress=say)
-            out.unlink(missing_ok=True)
-            out = small
+            source.unlink(missing_ok=True)
+            return small
+
+        if out.stat().st_size / 1024 ** 2 > config.TG_HARD_LIMIT_MB:
+            out = await squeeze(out)
         cover = Path(item.get("cover") or "")
         if cover.is_file():
             # הפוסטר שנשלח בזמן התזמון — כעטיפה מלאה וכתמונה מוקטנת
@@ -796,8 +800,22 @@ async def deliver_live(item: dict) -> None:
             if thumb is not None:
                 _cover[chat] = thumb
                 _cover_full[chat] = cover
-        await _deliver_raw(chat, out, work, screen,
-                           caption="🔴 עלה וקודד ע״י zovex & עולם הדרמות הטורקיות")
+        caption = "🔴 עלה וקודד ע״י zovex & עולם הדרמות הטורקיות"
+        try:
+            await _deliver_raw(chat, out, work, screen, caption=caption)
+        except Exception as exc:
+            # ההעלאה נכשלה ולא דחסנו — כנראה גבולי לתקרה. דוחסים ומנסים שוב
+            if out.name.endswith(".small.mp4"):
+                raise
+            log.warning("העלאת השידור נכשלה (%s) — דוחסים ומנסים שוב", exc)
+            out = await squeeze(out)
+            # הניסיון הראשון כבר צרך את הפוסטר — מחזירים אותו
+            if cover.is_file():
+                thumb = await media.thumb_from_image(cover, work)
+                if thumb is not None:
+                    _cover[chat] = thumb
+                    _cover_full[chat] = cover
+            await _deliver_raw(chat, out, work, screen, caption=caption)
     except Exception as exc:
         await screen.show(f"❌ הורדת השידור {localbot.code(item['id'])} נכשלה:\n"
                           + localbot.escape(str(exc))[:600], force=True)

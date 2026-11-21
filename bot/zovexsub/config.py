@@ -328,6 +328,8 @@ RECORD_MAX_HEIGHT = _int("RECORD_MAX_HEIGHT", 1080)
 # לסטייה של קצב הסיביות ולמכולה
 SHRINK_MARGIN = float(os.getenv("SHRINK_MARGIN") or 0.93)
 SHRINK_PRESET = os.getenv("SHRINK_PRESET") or "fast"
+# התקרה האמיתית של טלגרם לחשבון פרימיום. מתחתיה הקובץ עולה כמו שהוא
+TG_HARD_LIMIT_MB = _int("TG_HARD_LIMIT_MB", 4000)
 # ffmpeg חדש (7.1 ומעלה) לצד הישן, רק להמרת שמע ש-ffmpeg 4.4 לא מכיר —
 # xHE-AAC למשל. ריק = מחפשים ב-/opt/zovexsub/ffmpeg/ffmpeg
 FFMPEG_NEW = os.getenv("FFMPEG_NEW") or "/opt/zovexsub/ffmpeg/ffmpeg"
