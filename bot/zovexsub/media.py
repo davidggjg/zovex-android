@@ -1975,8 +1975,10 @@ async def replace_audio(video: Path, audio: Path | None, dst: Path,
         # ריק = הבדיקה לא מצאה רצועת שמע. זה בדיוק מה שקורה עם xHE-AAC:
         # הבדיקה החלופית של probe בודקת רק וידאו, וקובץ שמע יוצא ממנה בלי
         # רצועות — ואז הבוט המיר במקום להעתיק, וההמרה נכשלה. נמדד אצל המשתמש
-        keeps = kind in ("aac", "mp3", "ac3", "eac3", "opus", "flac", "alac",
-                         "?", "")
+        # מועתק רק מה שכל מכשיר מנגן מתוך MP4: AAC ו-MP3. EAC3/AC3 שהועתקו
+        # יצאו אילמים ברוב המכשירים (נמדד בעבר), ו-Opus/FLAC ב-MP4 נתמכים
+        # רק חלקית. ריק/"?" = לא ניתן לבדוק — מעתיקים, כי גם המרה תיכשל
+        keeps = kind in ("aac", "mp3", "?", "")
         # שמע שה-ffmpeg בשרת אינו מזהה (xHE-AAC) — רוב המכשירים לא יזהו
         # אותו גם הם. אם מותקן ffmpeg חדש, ממירים אותו קודם ל-AAC רגיל,
         # שכל מכשיר מנגן
@@ -2035,7 +2037,10 @@ async def shrink(src: Path, dst: Path, ceiling_mb: float,
            "-maxrate", f"{int(video_kbps * 1.5)}k",
            "-bufsize", f"{video_kbps * 3}k", "-pix_fmt", "yuv420p",
            "-tag:v", "hvc1", "-x265-params", "log-level=error",
-           "-c:a", "copy", "-movflags", "+faststart", str(dst)]
+           # שמע ל-AAC ולא העתקה: EAC3 שהועתק ל-MP4 יצא אילם ברוב
+           # המכשירים (ראו _audio_args)
+           "-c:a", "aac", "-b:a", config.AUDIO_BITRATE,
+           "-movflags", "+faststart", str(dst)]
 
     async def tick(fraction: float, speed: str) -> None:
         if on_progress:
