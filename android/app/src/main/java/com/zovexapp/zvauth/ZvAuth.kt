@@ -6,7 +6,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.security.crypto.MasterKeys
 import com.zovexapp.BuildConfig
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -71,12 +71,13 @@ object ZvAuth {
     }
 
     // ── אחסון מוצפן ───────────────────────────────────────────────────────
+    // ‎MasterKeys‎ ולא ‎MasterKey.Builder‎: ה-API של הבילדר הגיע רק
+    // ב-security-crypto 1.1, שהיא עדיין alpha. 1.0.0 היא היציבה, ובה
+    // המפתח הוא alias כמחרוזת והחתימה של create שונה בסדר הארגומנטים.
     private fun prefs(ctx: Context): SharedPreferences {
-        val mk = MasterKey.Builder(ctx)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
+        val alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
         return EncryptedSharedPreferences.create(
-            ctx, PREFS, mk,
+            PREFS, alias, ctx,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
