@@ -13,7 +13,10 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
+import com.facebook.react.modules.network.OkHttpClientProvider
 import com.facebook.soloader.SoLoader
+import com.zovexapp.zvauth.ZvAuth
+import com.zovexapp.zvauth.ZvInterceptor
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 
@@ -72,6 +75,21 @@ class MainApplication : Application(), ReactApplication {
         // ראשון, לפני כל אתחול אחר: קריסה בעלייה היא בדיוק מה שאין עליו
         // שום מידע היום, ו-handler שנרשם מאוחר לא יתפוס אותה.
         CrashLog.install(this)
+        // zv-auth: מחליפים את ה-OkHttpClient של React Native, כדי שכל
+        // קריאת fetch מה-JS תיחתם אוטומטית. זו הדרך היחידה שבה מסך
+        // חדש לא יכול "לשכוח" לחתום, ובה מפתח הסשן לא עובר ל-JS בכלל.
+        //
+        // חייב לרוץ לפני שה-React host עולה ויוצר לקוח משלו.
+        ZvAuth.init(this)
+        try {
+            OkHttpClientProvider.setOkHttpClientFactory {
+                OkHttpClientProvider.createClientBuilder(this)
+                    .addInterceptor(ZvInterceptor())
+                    .build()
+            }
+        } catch (_: Throwable) {
+            // בלי חתימה עדיף אפליקציה שעובדת מאשר אפליקציה שלא עולה.
+        }
         SoLoader.init(this, false)
         if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) load()
     }

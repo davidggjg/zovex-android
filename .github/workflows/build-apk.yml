@@ -113,6 +113,11 @@ jobs:
       - name: Check TV emulation mode
         run: node scripts/test-dev-tv.js
 
+      # zv-auth: קידוד, נתיבים מוגנים, ערפול הסוד, ותקציב המשיכות. טעות
+      # באחד מהם נראית מהמכשיר כמו "השרת דוחה אותנו", בלי דרך לדעת מי טועה.
+      - name: Check zv-auth protocol
+        run: node scripts/test-zv-auth.js
+
       # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)
@@ -288,7 +293,18 @@ jobs:
           fi
 
       - name: Build Release APK
+        env:
+          # zv-auth. הסוד לעולם לא בגיט — הוא מגיע מכאן ומוזרק ל-BuildConfig
+          # (ראה android/app/build.gradle). בנייה בלי הסוד עוברת ומייצרת
+          # אפליקציה שעובדת; היא פשוט לא תשלח app_proof ותסתמך על
+          # Play Integrity בלבד.
+          ZV_APP_SECRET: ${{ secrets.ZV_APP_SECRET }}
         run: |
+          if [ -z "$ZV_APP_SECRET" ]; then
+            echo "::warning::ZV_APP_SECRET לא מוגדר — האפליקציה תיבנה בלי app_proof"
+          else
+            echo "ZV_APP_SECRET מוגדר (${#ZV_APP_SECRET} תווים)"
+          fi
           cd android
           ./gradlew assembleRelease --no-daemon --no-configuration-cache --stacktrace
 

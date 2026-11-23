@@ -9,7 +9,8 @@ class PipPackage : ReactPackage {
     override fun createNativeModules(ctx: ReactApplicationContext): List<NativeModule> =
         listOf(PipModule(ctx), ApkInstallerModule(ctx), ReminderModule(ctx),
                VideoPickerModule(ctx), UploadModule(ctx), SecureDownloadModule(ctx),
-               CrashLog(ctx), DevTvModule(ctx))
+               CrashLog(ctx), DevTvModule(ctx),
+               com.zovexapp.zvauth.ZvAuthModule(ctx))
 
     override fun createViewManagers(ctx: ReactApplicationContext): List<ViewManager<*, *>> =
         listOf(TvFocusableViewManager())

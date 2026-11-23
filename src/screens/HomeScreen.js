@@ -25,6 +25,7 @@ import {
 import {tvStyles, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
 import {setCurrentEmail} from '../api/access';
+import {setGoogleSub} from '../api/userStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchMovies,
@@ -132,7 +133,16 @@ const TG_TIP_KEY = 'zovex_hide_telegram_tip';
 // כל כמה זמן לשאול את השרת אם התוכן השתנה, בזמן שהמסך פתוח. השאלה עצמה היא
 // ~25 בתים (/content/version), והקטלוג נמשך רק כשהמספר זז — כלומר בפועל
 // אחרי עריכה בפאנל ולא כל דקה.
-const CATALOG_POLL_MS = 60 * 1000;
+// ── למה 180 ולא 60 ────────────────────────────────────────────────────────
+// zv-auth מגביל ל-120 משיכות קטלוג לשעה לסשן, ו-‎/content/version‎ נופל
+// תחת ‎/content*‎ כמו כל השאר. סקר כל 60 שניות הוא 60 בקשות בשעה —
+// **חצי מהתקציב**, רק כדי לשאול "השתנה משהו?", ואפליקציה שנשארת פתוחה
+// הייתה נחסמת אחרי שעתיים בלי שאיש נגע בה.
+//
+// 180 שניות הן 20 בקשות בשעה ומשאירות 100 לכל השאר. המחיר הוא שעריכה
+// בפאנל מופיעה תוך שלוש דקות במקום דקה — ובפועל אף אחד לא יושב מול
+// המסך ומחכה לזה.
+const CATALOG_POLL_MS = 180 * 1000;
 
 GoogleSignin.configure({
   scopes: ['profile', 'email'],
@@ -1420,6 +1430,9 @@ export default function HomeScreen({navigation, route}) {
       // מדווחים ל-App כדי שבדיקת החסימה תרוץ מיד. בלי זה מי שנחסם היה
       // נכנס לחשבון וממשיך לצפות עד ההפעלה הבאה.
       setCurrentEmail(info.email);
+      // ה-sub של גוגל הוא המזהה המשותף עם האתר. בלעדיו מסכים שקוראים
+      // ל-getUserId() היו שומרים תחת מזהה מקומי אחר — ראה api/userStore.
+      setGoogleSub(info.id);
       setShowSignIn(false);
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(info)).catch(() => {});
       await AsyncStorage.setItem(SEEN_LOGIN_KEY, '1').catch(() => {});
@@ -1444,6 +1457,7 @@ export default function HomeScreen({navigation, route}) {
         const info = JSON.parse(saved);
         setUser(info);
         setCurrentEmail(info?.email || null);
+        setGoogleSub(info?.id || null);
         return;
       }
       if (!seen) setShowSignIn(true);
@@ -1453,6 +1467,7 @@ export default function HomeScreen({navigation, route}) {
   const signOut = useCallback(async () => {
     setUser(null);
     setCurrentEmail(null);
+    setGoogleSub(null);
     setHistory([]);
     await AsyncStorage.removeItem(USER_KEY).catch(() => {});
     try { await GoogleSignin.signOut(); } catch {}

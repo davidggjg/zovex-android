@@ -1,0 +1,85 @@
+package com.zovexapp.zvauth
+
+import okhttp3.Interceptor
+import okhttp3.Response
+import org.json.JSONObject
+import java.security.SecureRandom
+
+/**
+ * חותם כל בקשה לנתיבים המוגנים.
+ *
+ * יושב על ה-OkHttpClient של React Native עצמו, ולכן **כל** קריאת fetch
+ * מה-JS נחתמת בלי שאף קובץ ב-JS ידע על כך. זה מה שמונע את הדרך השנייה
+ * שבה דברים כאלה נשברים: מסך חדש שקורא ל-API ושוכח להוסיף כותרות.
+ */
+class ZvInterceptor : Interceptor {
+
+    companion object {
+        private val rnd = SecureRandom()
+
+        /**
+         * הנתיבים המוגנים, בדיוק כפי שהפרוטוקול מגדיר.
+         *
+         * ההתאמה היא על הנתיב המלא ולא על "מתחיל ב-/api", כי חתימה על
+         * נתיב שהשרת לא מצפה לה גם היא נכשלת — ובפרט ‎/api/auth/session‎
+         * עצמו חייב להישאר בלי חתימה.
+         */
+        fun isProtected(path: String): Boolean {
+            if (path.startsWith("/content")) return true
+            if (path == "/feedback/send" || path == "/feedback/mine") return true
+            if (path.startsWith("/api/progress")) return true
+            if (path.startsWith("/api/history")) return true
+            if (path.startsWith("/api/favorites")) return true
+            if (path == "/api/refresh-stream") return true
+            return false
+        }
+    }
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val req = chain.request()
+        if (!isProtected(req.url.encodedPath)) return chain.proceed(req)
+
+        val first = sign(chain, req) ?: return chain.proceed(req)
+        if (first.code != 401) return first
+
+        // 401 עם {"zv":"reauth"} — סשן שפג או נמחק בשרת. לחיצת יד חדשה
+        // וניסיון **אחד** בלבד: לולאה כאן הייתה הופכת שרת שמסרב לכל
+        // בקשה למטח אינסופי מהמכשיר.
+        val marker = peekZv(first)
+        if (marker != "reauth") return first
+        first.close()
+
+        ZvAuth.forceHandshake() ?: return chain.proceed(req)
+        return sign(chain, req) ?: chain.proceed(req)
+    }
+
+    /** חותם ושולח. מחזיר null כשאין סשן — ואז הבקשה נשלחת כמו שהיא. */
+    private fun sign(chain: Interceptor.Chain, req: okhttp3.Request): Response? {
+        val s = ZvAuth.session() ?: return null
+        val ts = System.currentTimeMillis().toString()
+        val nonceBytes = ByteArray(12).also { rnd.nextBytes(it) }
+        val nonce = ZvCrypto.b64url(nonceBytes)
+        val msg = ZvCrypto.signingString(
+            req.method, req.url.encodedPath, req.url.encodedQuery, ts, nonce)
+        val sig = ZvCrypto.b64url(
+            ZvCrypto.hmacSha256(s.key, msg.toByteArray(Charsets.UTF_8)))
+        val signed = req.newBuilder()
+            .header("X-ZV-S", s.sid)
+            .header("X-ZV-T", ts)
+            .header("X-ZV-N", nonce)
+            .header("X-ZV-Sig", sig)
+            .build()
+        return chain.proceed(signed)
+    }
+
+    /**
+     * קורא את שדה ‎zv‎ מהגוף **בלי לצרוך אותו**: peekBody מעתיק, ולכן
+     * התשובה נשארת קריאה למי שקיבל אותה. קריאה רגילה של body הייתה
+     * מרוקנת את הזרם, ואז 401 שאינו reauth היה חוזר ל-JS ריק.
+     */
+    private fun peekZv(res: Response): String? = try {
+        JSONObject(res.peekBody(512).string()).optString("zv", null)
+    } catch (_: Throwable) {
+        null
+    }
+}

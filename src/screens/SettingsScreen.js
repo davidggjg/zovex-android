@@ -7,7 +7,7 @@ import {colors} from '../theme/tokens';
 import {APP_VERSION} from '../api/movies';
 import {TV_SCALE, TV_W, TV_H, IS_TV} from '../theme/tvScale';
 
-const {CrashLog} = NativeModules;
+const {CrashLog, ZvAuth} = NativeModules;
 
 // מסך הגדרות. כרגע שפה בלבד — נבנה כמסך ולא כחלון קופץ כדי שיהיה מקום
 // להגדרות נוספות בלי לשנות מבנה.
@@ -20,6 +20,14 @@ export default function SettingsScreen({navigation}) {
   useEffect(() => {
     CrashLog?.getLastCrash?.().then(setCrash).catch(() => {});
   }, []);
+  // מצב האימות מול השרת. בלי זה "התוכן לא נטען" נראה זהה בין בעיית
+  // רשת, סשן שפג, ו-Play Integrity שלא מוגדר — וזה בדיוק מה שאי אפשר
+  // לאבחן מרחוק.
+  const [zv, setZv] = useState(null);
+  const refreshZv = React.useCallback(() => {
+    ZvAuth?.status?.().then(setZv).catch(() => {});
+  }, []);
+  useEffect(refreshZv, [refreshZv]);
 
   // אין יותר הודעת "צריך להפעיל מחדש": החלפת שפה לא נוגעת בכיוון הפריסה,
   // ולכן היא נכנסת לתוקף מיד ובמלואה. ראה lockLayoutDirection ב-i18n.
@@ -77,6 +85,44 @@ export default function SettingsScreen({navigation}) {
             </TvFocusable>
           </View>
         </View>
+        {!!zv && (
+          <>
+            <Text style={s.section}>אימות מול השרת</Text>
+            <View style={s.card}>
+              <View style={s.row}>
+                <Text style={s.rowTxt}>סשן</Text>
+                <Text style={s.dim}>
+                  {zv.blocked ? 'חסום'
+                    : zv.hasSession ? `${zv.sid} · ${Math.round(zv.expiresInMin)} דק׳`
+                    : 'אין'}
+                </Text>
+              </View>
+              <View style={s.row}>
+                <Text style={s.rowTxt}>Play Integrity</Text>
+                <Text style={s.dim}>{zv.integrity || '—'}</Text>
+              </View>
+              <View style={s.row}>
+                <Text style={s.rowTxt}>סוד אפליקציה</Text>
+                <Text style={s.dim}>{zv.appSecret ? 'מוגדר' : 'לא מוגדר'}</Text>
+              </View>
+              <View style={s.row}>
+                <Text style={s.rowTxt}>מפתח בחומרה</Text>
+                <Text style={s.dim}>{zv.keystoreAgree ? 'כן' : 'תוכנה (אנדרואיד ישן)'}</Text>
+              </View>
+              {!!zv.lastError && (
+                <Text style={s.crashTxt} selectable>{zv.lastError}</Text>
+              )}
+              <TvFocusable style={s.freeBtn}
+                onPress={() => {
+                  setZv(null);
+                  ZvAuth?.handshake?.().finally?.(refreshZv) || refreshZv();
+                }}>
+                <Text style={s.freeBtnTxt}>לחיצת יד מחדש</Text>
+              </TvFocusable>
+            </View>
+          </>
+        )}
+
         {/* אבחון. מוצג רק כשיש מה להציג, כך שבשגרה המסך לא משתנה. */}
         {!!crash && (
           <>
