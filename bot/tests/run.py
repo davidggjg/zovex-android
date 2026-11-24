@@ -5767,6 +5767,16 @@ def _():
     assert sum(asked) == len(lines) and len(asked) == 3, asked    # כל השורות, במנות
 
 
+@check("מילה שמערבבת כתבים נתפסת (משה%gosh, סבahat), ומקף/אחוז/שמות תקינים")
+def _():
+    from zovexsub import cleanup
+    for broken in ("משה%gosh בא", "סבahat, את יכולה?", "אitה! זהו זה.", "הייתי ב#מסיבה"):
+        assert cleanup.has_foreign(broken), broken
+    for fine in ("ה-CIA מעסיקה אותם", "סוכנים ב-FBI", "OK, בסדר", "זה 100% נכון",
+                 "שם: Bela", "מי מורח מיונז על נקניקייה?"):
+        assert not cleanup.mixed_word(fine), fine
+
+
 def main() -> int:
     failed = 0
     for name, fn in CHECKS:

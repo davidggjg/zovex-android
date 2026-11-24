@@ -99,7 +99,22 @@ def has_foreign(text: str) -> bool:
     לטינית אינה כאן בכוונה: שמות, מותגים ו-OK מופיעים בכתוביות
     עבריות באופן לגיטימי. אבל משפט באנגלית הוא לא שם. ראו english_line
     """
-    return bool(FOREIGN.search(text)) or english_line(text)
+    return bool(FOREIGN.search(text)) or english_line(text) or mixed_word(text)
+
+
+# מילה אחת שמערבבת כתבים: אותיות עבריות צמודות לאותיות לטיניות או לסימן
+# כמו % # @ — בלי רווח ובלי מקף ביניהם. נמדד אצל המשתמש: "משה%gosh",
+# מילה שנחתכה באמצע והמשכה יצא בכתב אחר. מילה לטינית בודדת עוברת כאן
+# בכוונה (שמות, OK), ולכן זה לא נתפס קודם. "ה-CIA" ו"ב-FBI" תקינים —
+# שם יש מקף
+_MIXED = re.compile(
+    r"[\u05d0-\u05ea][A-Za-z\u00c0-\u024f%#@^~_|\\]"
+    r"|[A-Za-z\u00c0-\u024f%#@^~_|\\][\u05d0-\u05ea]")
+
+
+def mixed_word(text: str) -> bool:
+    """האם יש מילה שחציה עברית וחציה כתב אחר או סימן."""
+    return bool(_MIXED.search(text))
 
 
 # מילה לטינית של שלוש אותיות ומעלה. "OK" ו-"Bela" הן שמות; "laughing"
