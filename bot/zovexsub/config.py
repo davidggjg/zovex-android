@@ -122,6 +122,12 @@ GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3")
 # מודל גיבוי לתמלול. turbo זול ומהיר יותר, מדויק מעט פחות, ולרוב פחות
 # עמוס — שווה לנסות אותו כששרתי המודל הראשי מחזירים 502
 GROQ_STT_FALLBACK = os.getenv("GROQ_STT_FALLBACK", "whisper-large-v3-turbo")
+# בדיקה אחרונה לפני כל קובץ: שורות עם אותיות זרות שנשארו אחרי התיקון של
+# ג'ימיני נשלחות ל-Groq — שירות נפרד עם מכסה משלו. המודלים לפי הסדר
+GROQ_FIX = os.getenv("GROQ_FIX", "1") != "0"
+GROQ_FIX_MODELS = [m.strip() for m in (os.getenv("GROQ_FIX_MODELS")
+                   or "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(",")
+                   if m.strip()]
 # כמה סבלנות לתת לתקלה זמנית אצל הספק לפני שמנסים דרך אחרת
 STT_ATTEMPTS = _int("STT_ATTEMPTS", 10)
 # כמה קטעים לתמלל במקביל. 0 = לפי מספר המפתחות. כל קטע תופס מפתח אחר,

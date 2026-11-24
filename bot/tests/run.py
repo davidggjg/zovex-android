@@ -5684,6 +5684,49 @@ def _():
     assert '"/record"' in src and "allowlist.owner()" in src
 
 
+@check("בדיקה אחרונה: שורות עם אותיות זרות מתוקנות ב-Groq, ותיקון לא נקי נדחה")
+def _():
+    import json as _json
+    import sys, types
+    from zovexsub import groqfix, hebrew
+    sent = {}
+
+    class Answer:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices": [{"message": {"content": _json.dumps({"lines": [
+                {"i": 3, "he": "אני לא יורה באף אחד, לא משנה כמה הם."},
+                {"i": 7, "he": "עדיין ערבית لعنة"},      # לא נקי — נדחה
+            ]})}}]}
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, headers=None, json=None):
+            sent["model"] = json["model"]
+            return Answer()
+
+    fake = types.ModuleType("httpx"); fake.AsyncClient = Client
+    saved_mod = sys.modules.get("httpx"); sys.modules["httpx"] = fake
+    saved_keys, saved_on = config.GROQ_API_KEYS, config.GROQ_FIX
+    config.GROQ_API_KEYS, config.GROQ_FIX = ["k"], True
+    try:
+        out = asyncio.run(groqfix.fix([(3, "src", "אני לא יורה באף אחד, بغض النظر"),
+                                       (7, "src", "لعنة.")]))
+    finally:
+        config.GROQ_API_KEYS, config.GROQ_FIX = saved_keys, saved_on
+        if saved_mod is not None:
+            sys.modules["httpx"] = saved_mod
+        else:
+            sys.modules.pop("httpx", None)
+    assert out == {3: "אני לא יורה באף אחד, לא משנה כמה הם."}, out
+    assert sent["model"] == config.GROQ_FIX_MODELS[0]
+    body = inspect.getsource(hebrew.build_hebrew)
+    assert body.index("groqfix.fix") < body.index("repair_spelling(")
+
+
 def main() -> int:
     failed = 0
     for name, fn in CHECKS:

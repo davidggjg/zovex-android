@@ -918,6 +918,22 @@ async def build_hebrew(segments: list[Segment], language: str,
                             "סבבים: %s", len(left),
                             " · ".join(lines[i][:40] for i in left[:8]))
 
+    # בדיקה אחרונה לפני כל קובץ: כל שורה שעדיין יש בה אות זרה — ערבית,
+    # סינית, יפנית, רוסית — נשלחת ל-Groq. שירות נפרד עם מכסה משלו, ולכן
+    # הוא מתקן גם כשהמכסה של ג'ימיני נגמרה, וזה בדיוק מה שהשאיר ערבית בקבצים
+    lines, left = cleanup.clean(lines)
+    if left:
+        from . import groqfix
+        if on_step:
+            await on_step("בדיקה אחרונה: מתקן שורות שבורות", QUALITY_TO)
+        mended = await groqfix.fix([(i, segments[i].text, lines[i]) for i in left])
+        for index, text in mended.items():
+            lines[index] = text
+        lines, left = cleanup.clean(lines)
+        if left:
+            log.warning("אחרי Groq נשארו %d שורות עם אותיות זרות: %s",
+                        len(left), " · ".join(lines[i][:40] for i in left[:8]))
+
     # אחרון: שגיאות כתיב. אחרי כל מה שמשנה טקסט, כדי שלא ייווצרו חדשות
     lines = await repair_spelling(segments, lines, notes, on_step)
 
