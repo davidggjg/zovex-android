@@ -125,6 +125,12 @@ GROQ_STT_FALLBACK = os.getenv("GROQ_STT_FALLBACK", "whisper-large-v3-turbo")
 # בדיקה אחרונה לפני כל קובץ: שורות עם אותיות זרות שנשארו אחרי התיקון של
 # ג'ימיני נשלחות ל-Groq — שירות נפרד עם מכסה משלו. המודלים לפי הסדר
 GROQ_FIX = os.getenv("GROQ_FIX", "1") != "0"
+# הגהה מלאה: Groq עובר על כל השורות ומתקן מילים שבורות ושגיאות כתיב.
+# תיקון שמשנה יותר מדי מהשורה נדחה — הגהה, לא ניסוח מחדש
+GROQ_PROOFREAD = os.getenv("GROQ_PROOFREAD", "1") != "0"
+GROQ_PROOF_BATCH = _int("GROQ_PROOF_BATCH", 100)
+GROQ_PROOF_MIN_SIMILARITY = float(os.getenv("GROQ_PROOF_MIN_SIMILARITY") or 0.7)
+GROQ_PROOF_TIMEOUT = float(os.getenv("GROQ_PROOF_TIMEOUT") or 180)
 GROQ_FIX_MODELS = [m.strip() for m in (os.getenv("GROQ_FIX_MODELS")
                    or "openai/gpt-oss-120b,llama-3.3-70b-versatile").split(",")
                    if m.strip()]

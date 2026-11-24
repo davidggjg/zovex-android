@@ -5727,6 +5727,46 @@ def _():
     assert body.index("groqfix.fix") < body.index("repair_spelling(")
 
 
+@check("הגהת Groq: כל השורות נבדקות, תיקון נקודתי מתקבל וניסוח מחדש נדחה")
+def _():
+    import json as _json
+    import sys, types
+    from zovexsub import groqfix
+    asked = []
+
+    class Answer:
+        status_code = 200
+        def __init__(self, rows): self.rows = rows
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices": [{"message": {"content": _json.dumps({"lines": self.rows})}}]}
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, headers=None, json=None):
+            asked.append(json["messages"][1]["content"].count("עברית:"))
+            return Answer([{"i": 0, "he": "תביא גם מטאטא ויעה."},
+                           {"i": 1, "he": "בוא נלך, זה הולך להיות פשוט נהדר ומדהים."}])
+
+    fake = types.ModuleType("httpx"); fake.AsyncClient = Client
+    saved_mod = sys.modules.get("httpx"); sys.modules["httpx"] = fake
+    saved = (config.GROQ_API_KEYS, config.GROQ_FIX, config.GROQ_PROOFREAD, config.GROQ_PROOF_BATCH)
+    config.GROQ_API_KEYS, config.GROQ_FIX, config.GROQ_PROOFREAD, config.GROQ_PROOF_BATCH = ["k"], True, True, 20
+    lines = ["תביא גם מטאטן ויעה.", "יאללה, זה יהיה מעולה."] + ["שורה תקינה."] * 40
+    try:
+        out = asyncio.run(groqfix.proofread(lines, ["src"] * len(lines)))
+    finally:
+        config.GROQ_API_KEYS, config.GROQ_FIX, config.GROQ_PROOFREAD, config.GROQ_PROOF_BATCH = saved
+        if saved_mod is not None:
+            sys.modules["httpx"] = saved_mod
+        else:
+            sys.modules.pop("httpx", None)
+    assert out == {0: "תביא גם מטאטא ויעה."}, out
+    assert sum(asked) == len(lines) and len(asked) == 3, asked    # כל השורות, במנות
+
+
 def main() -> int:
     failed = 0
     for name, fn in CHECKS:

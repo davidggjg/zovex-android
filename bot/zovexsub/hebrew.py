@@ -918,12 +918,28 @@ async def build_hebrew(segments: list[Segment], language: str,
                             "סבבים: %s", len(left),
                             " · ".join(lines[i][:40] for i in left[:8]))
 
+    # הגהה מלאה ב-Groq: כל השורות, במנות במקביל. תופס מה שבדיקה לפי
+    # אותיות אינה רואה — מילים שבורות ושגיאות כתיב בעברית עצמה ("מטאטן",
+    # "שתגעת", "תפקר" — מקובץ אמיתי של המשתמש)
+    from . import groqfix
+    if groqfix.available() and config.GROQ_PROOFREAD:
+        if on_step:
+            await on_step("הגהה: Groq עובר שורה-שורה", QUALITY_TO)
+        try:
+            proof = await asyncio.wait_for(
+                groqfix.proofread(lines, [s.text for s in segments]),
+                timeout=config.GROQ_PROOF_TIMEOUT)
+            for index, text in proof.items():
+                lines[index] = text
+        except asyncio.TimeoutError:
+            log.warning("הגהת Groq עברה %.0f שניות — ממשיכים בלעדיה",
+                        config.GROQ_PROOF_TIMEOUT)
+
     # בדיקה אחרונה לפני כל קובץ: כל שורה שעדיין יש בה אות זרה — ערבית,
     # סינית, יפנית, רוסית — נשלחת ל-Groq. שירות נפרד עם מכסה משלו, ולכן
     # הוא מתקן גם כשהמכסה של ג'ימיני נגמרה, וזה בדיוק מה שהשאיר ערבית בקבצים
     lines, left = cleanup.clean(lines)
     if left:
-        from . import groqfix
         if on_step:
             await on_step("בדיקה אחרונה: מתקן שורות שבורות", QUALITY_TO)
         mended = await groqfix.fix([(i, segments[i].text, lines[i]) for i in left])
