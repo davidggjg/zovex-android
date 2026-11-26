@@ -1397,6 +1397,9 @@ export default function HomeScreen({navigation, route}) {
   const [showDonation, setShowDonation] = useState(false);
   // אישור יציאה — בטלוויזיה בלבד. ראה את המטפל ב-hardwareBackPress.
   const [showExit, setShowExit] = useState(false);
+  // סיבת כשל האימות, אם יש. נבדק רק כשהקטלוג ריק, כדי לא להריץ כלום
+  // בשגרה.
+  const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
   const [showTgTip, setShowTgTip] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
@@ -1554,6 +1557,17 @@ export default function HomeScreen({navigation, route}) {
     }, CATALOG_POLL_MS);
     return () => clearInterval(id);
   }, [syncIfChanged]);
+
+  // רק כשאין תוכן: שואלים את מודול האימות למה. במצב תקין זה לא רץ.
+  useEffect(() => {
+    if (movies.length > 0) { setZvFail(''); return; }
+    NativeModules.ZvAuth?.status?.().then(st => {
+      if (!st || st.hasSession) { setZvFail(''); return; }
+      const why = st.blocked ? 'הגישה נחסמה'
+        : (st.lastError || 'לא הצלחנו לאמת את האפליקציה מול השרת');
+      setZvFail(`${why}\n(${st.keyMode || '?'} · Integrity: ${st.integrity || '—'})`);
+    }).catch(() => {});
+  }, [movies.length]);
 
   const refreshDownloads = useCallback(() => {
     getDownloads().then(setDownloads).catch(() => {});
@@ -2615,9 +2629,18 @@ export default function HomeScreen({navigation, route}) {
           ListHeaderComponent={isLiveMode ? null : heroHeader}
           ListFooterComponent={isLiveMode ? null : homeFooter}
           ListEmptyComponent={
-            <Text style={styles.empty}>
-              {isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
-            </Text>
+            <View>
+              <Text style={styles.empty}>
+                {isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
+              </Text>
+              {/* כשהריק נגרם מכשל אימות — להגיד את זה.
+                  דווח מקופסת TV ישנה: "אין תוכן", בלי שום רמז למה. הסיבה
+                  האמיתית הייתה שלחיצת היד נכשלה במכשיר עצמו, ואי אפשר היה
+                  לדעת את זה בלי גישה פיזית. מוצג כאן ולא נשלח לשרת, כי
+                  ‎/feedback/send‎ עצמו מוגן באותו אימות — כלומר הוא נכשל
+                  בדיוק במכשירים שצריך לאבחן. */}
+              {!!zvFail && <Text style={styles.emptyWhy}>{zvFail}</Text>}
+            </View>
           }
           showsVerticalScrollIndicator={false}
           // אותו נימוק בדיוק כמו בשורה האופקית: מה שמנותק מהעץ אינו יעד
@@ -3132,6 +3155,8 @@ const styles = StyleSheet.create(tvStyles({
   grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
          paddingBottom: IS_TV ? 20 + OVERSCAN_Y : 150},
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
+  emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
+             fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},
   emptySearchWrap: {marginTop: 30, alignItems: 'center'},
   emptyClearBtn: {marginTop: 4, paddingVertical: 10, paddingHorizontal: 20,
                   borderRadius: radius.pill, backgroundColor: colors.hairline},

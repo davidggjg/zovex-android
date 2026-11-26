@@ -49,6 +49,7 @@ object ZvAuth {
     private const val PREFS = "zv_auth_v1"
     private const val KEY_ALIAS = "zovex_zv_device_v1"
     private const val INFO = "zovex-v1"
+    private const val MODE_PREF = "key_mode"
 
     /** מחדשים כשנשארות פחות משתי דקות, כפי שהפרוטוקול מגדיר. */
     private const val RENEW_BEFORE_MS = 2 * 60 * 1000L
@@ -70,11 +71,38 @@ object ZvAuth {
         appCtx = ctx.applicationContext
     }
 
-    // ── אחסון מוצפן ───────────────────────────────────────────────────────
-    // ‎MasterKeys‎ ולא ‎MasterKey.Builder‎: ה-API של הבילדר הגיע רק
-    // ב-security-crypto 1.1, שהיא עדיין alpha. 1.0.0 היא היציבה, ובה
-    // המפתח הוא alias כמחרוזת והחתימה של create שונה בסדר הארגומנטים.
-    private fun prefs(ctx: Context): SharedPreferences {
+    // ── שלוש שכבות אחסון, כי בשטח כל אחת מהן נכשלת איפשהו ────────────────
+    //
+    // דווח: קופסת Android TV ישנה מציגה "אין תוכן", בזמן שמכשיר אחר של
+    // אותו משתמש על אותה גרסה עובד. בשרת: 39 לחיצות יד הצליחו, ו-110
+    // בקשות הגיעו **בלי טוקן בכלל**. כלומר לחיצת היד נכשלה בצד הלקוח
+    // ומעולם לא הגיעה לשרת.
+    //
+    // הסיבה: הקוד הניח ש-AndroidKeyStore עובד. בפועל —
+    //   • ‎PURPOSE_AGREE_KEY‎ קיים רק מ-API 31, וקופסאות TV רבות הן 24–30.
+    //   • גם ב-API 31+, הרבה מכשירי TV לא תומכים ב-ECDH ב-Keystore בכלל.
+    //   • ‎EncryptedSharedPreferences‎ נכשל בקופסאות זולות עם Keystore חלקי.
+    //
+    // כל כשל כזה הפיל את כל לחיצת היד. עכשיו כל שכבה עטופה, ויש נפילה
+    // מסודרת: Keystore → מפתח תוכנה באחסון מוצפן → מפתח תוכנה באחסון
+    // רגיל. השכבה האחרונה פחות מוגנת, אבל אפליקציה שעובדת עדיפה על
+    // אפליקציה ריקה — ובלעדיה המכשיר הזה לא יכול לצפות בכלום.
+    const val MODE_KEYSTORE = "keystore"
+    const val MODE_SOFT_ENC = "soft_enc"
+    const val MODE_SOFT_PLAIN = "soft_plain"
+
+    @Volatile var keyMode: String = "?"
+        private set
+
+    /** אחסון שתמיד עובד. מחזיק את סימון המצב, ובמצב האחרון גם את המפתח. */
+    private fun plainPrefs(ctx: Context): SharedPreferences =
+        ctx.getSharedPreferences(PREFS + "_p", Context.MODE_PRIVATE)
+
+    /**
+     * אחסון מוצפן. זורק במכשירים שבהם Keystore חלקי — ולכן כל קריאה
+     * אליו עטופה, ואף מסלול לא מניח שהוא קיים.
+     */
+    private fun securePrefs(ctx: Context): SharedPreferences {
         val alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
         return EncryptedSharedPreferences.create(
             PREFS, alias, ctx,
@@ -83,16 +111,48 @@ object ZvAuth {
         )
     }
 
+    /** האחסון שבו נשמרים הסשן והמפתח, לפי מה שבאמת עובד במכשיר. */
+    private fun prefs(ctx: Context): SharedPreferences = try {
+        if (keyMode == MODE_SOFT_PLAIN) plainPrefs(ctx) else securePrefs(ctx)
+    } catch (_: Throwable) {
+        plainPrefs(ctx)
+    }
+
     // ── מפתח המכשיר ───────────────────────────────────────────────────────
     private fun keystoreSupportsAgree() = Build.VERSION.SDK_INT >= 31
 
-    private fun loadOrCreateKeyPair(ctx: Context): Pair<PrivateKey, ECPublicKey> {
-        if (keystoreSupportsAgree()) {
+    /**
+     * בודק ש-ECDH באמת עובד עם המפתח הזה.
+     *
+     * זה העיקר: יצירת המפתח ב-Keystore מצליחה גם במכשירים שבהם ההסכמה
+     * עצמה אינה נתמכת, והכשל מגיע רק בלחיצת היד — אחרי שכבר התחייבנו
+     * למסלול. בדיקה מול מפתח זמני כאן מגלה את זה מיד, ומאפשרת ליפול
+     * לתוכנה לפני שמשהו נשבר.
+     */
+    private fun ecdhWorks(priv: PrivateKey, provider: String?): Boolean = try {
+        val probe = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val ka = if (provider != null) KeyAgreement.getInstance("ECDH", provider)
+                 else KeyAgreement.getInstance("ECDH")
+        ka.init(priv)
+        ka.doPhase(probe.public, true)
+        ka.generateSecret().size == 32
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun tryKeystore(ctx: Context): Pair<PrivateKey, ECPublicKey>? {
+        if (!keystoreSupportsAgree()) return null
+        return try {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val existing = ks.getKey(KEY_ALIAS, null) as? PrivateKey
             if (existing != null) {
                 val pub = ks.getCertificate(KEY_ALIAS).publicKey as ECPublicKey
-                return existing to pub
+                if (ecdhWorks(existing, "AndroidKeyStore")) return existing to pub
+                // מפתח קיים שלא עובד — מוחקים כדי שלא ננסה אותו שוב לנצח.
+                try { ks.deleteEntry(KEY_ALIAS) } catch (_: Throwable) {}
+                return null
             }
             val gen = KeyPairGenerator.getInstance(
                 KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
@@ -101,32 +161,72 @@ object ZvAuth {
                     .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                     .build())
             val kp = gen.generateKeyPair()
-            return kp.private to (kp.public as ECPublicKey)
+            if (!ecdhWorks(kp.private, "AndroidKeyStore")) {
+                try { ks.deleteEntry(KEY_ALIAS) } catch (_: Throwable) {}
+                return null
+            }
+            kp.private to (kp.public as ECPublicKey)
+        } catch (_: Throwable) {
+            null
         }
+    }
 
-        // מתחת ל-API 31: אין PURPOSE_AGREE_KEY, ולכן בתוכנה.
-        val p = prefs(ctx)
+    /** מפתח תוכנה מתוך אחסון נתון, או חדש שנשמר בו. null אם האחסון נכשל. */
+    private fun softKey(store: () -> SharedPreferences): Pair<PrivateKey, ECPublicKey>? = try {
+        val p = store()
         val saved = p.getString("sk", null)
-        if (saved != null) {
+        val pubStr = p.getString("pk", null)
+        if (saved != null && pubStr != null) {
             val der = android.util.Base64.decode(saved, android.util.Base64.NO_WRAP)
-            val kf = KeyFactory.getInstance("EC")
-            val priv = kf.generatePrivate(PKCS8EncodedKeySpec(der)) as ECPrivateKey
-            val pubStr = p.getString("pk", null)
-            if (pubStr != null) {
-                val pub = decodePoint(android.util.Base64.decode(pubStr, android.util.Base64.NO_WRAP))
-                return priv to pub
+            val priv = KeyFactory.getInstance("EC")
+                .generatePrivate(PKCS8EncodedKeySpec(der)) as ECPrivateKey
+            priv to decodePoint(android.util.Base64.decode(pubStr, android.util.Base64.NO_WRAP))
+        } else {
+            val kp = KeyPairGenerator.getInstance("EC").apply {
+                initialize(ECGenParameterSpec("secp256r1"))
+            }.generateKeyPair()
+            p.edit()
+                .putString("sk", android.util.Base64.encodeToString(
+                    kp.private.encoded, android.util.Base64.NO_WRAP))
+                .putString("pk", android.util.Base64.encodeToString(
+                    uncompressed(kp.public as ECPublicKey), android.util.Base64.NO_WRAP))
+                .commit()
+            kp.private to (kp.public as ECPublicKey)
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /**
+     * המפתח של המכשיר, מהשכבה הראשונה שעובדת.
+     *
+     * המצב נשמר: מכשיר שכבר נפל לתוכנה לא מנסה שוב את ה-Keystore בכל
+     * הפעלה — זה גם מבזבז וגם היה מחליף מפתח אילו ה-Keystore היה חוזר
+     * לפעול, מה שמבטל את הסשן ומאבד את זהות המכשיר בשרת.
+     */
+    private fun loadOrCreateKeyPair(ctx: Context): Pair<PrivateKey, ECPublicKey> {
+        val remembered = plainPrefs(ctx).getString(MODE_PREF, null)
+
+        if (remembered == null || remembered == MODE_KEYSTORE) {
+            tryKeystore(ctx)?.let {
+                keyMode = MODE_KEYSTORE
+                plainPrefs(ctx).edit().putString(MODE_PREF, MODE_KEYSTORE).commit()
+                return it
             }
         }
-        val gen = KeyPairGenerator.getInstance("EC")
-        gen.initialize(ECGenParameterSpec("secp256r1"))
-        val kp = gen.generateKeyPair()
-        p.edit()
-            .putString("sk", android.util.Base64.encodeToString(
-                kp.private.encoded, android.util.Base64.NO_WRAP))
-            .putString("pk", android.util.Base64.encodeToString(
-                uncompressed(kp.public as ECPublicKey), android.util.Base64.NO_WRAP))
-            .apply()
-        return kp.private to (kp.public as ECPublicKey)
+        if (remembered == null || remembered == MODE_KEYSTORE || remembered == MODE_SOFT_ENC) {
+            softKey { securePrefs(ctx) }?.let {
+                keyMode = MODE_SOFT_ENC
+                plainPrefs(ctx).edit().putString(MODE_PREF, MODE_SOFT_ENC).commit()
+                return it
+            }
+        }
+        // השכבה האחרונה. לא מוגנת כמו הקודמות, אבל בלעדיה המכשיר הזה
+        // לא מצליח לחתום על שום בקשה — כלומר אפליקציה ריקה לגמרי.
+        keyMode = MODE_SOFT_PLAIN
+        plainPrefs(ctx).edit().putString(MODE_PREF, MODE_SOFT_PLAIN).commit()
+        return softKey { plainPrefs(ctx) }
+            ?: throw IllegalStateException("יצירת מפתח נכשלה בכל שלוש השכבות")
     }
 
     /** 0x04 || X(32) || Y(32) — הפורמט הלא-דחוס, 65 בתים בדיוק. */
@@ -320,8 +420,12 @@ object ZvAuth {
             if (exp <= 0L) exp = System.currentTimeMillis() + 24 * 3600 * 1000L
 
             val serverPub = decodePoint(b64urlDecode(spub))
-            val ka = KeyAgreement.getInstance("ECDH",
-                if (keystoreSupportsAgree()) "AndroidKeyStore" else null)
+            // לפי המצב בפועל ולא לפי גרסת אנדרואיד: מכשיר API 31+ שנפל
+            // לתוכנה חייב את ספק ברירת המחדל, ו-"AndroidKeyStore" היה
+            // זורק עליו — בדיוק הכשל שהשאיר קופסאות TV בלי שום תוכן.
+            val ka = if (keyMode == MODE_KEYSTORE)
+                KeyAgreement.getInstance("ECDH", "AndroidKeyStore")
+            else KeyAgreement.getInstance("ECDH")
             ka.init(priv)
             ka.doPhase(serverPub, true)
             val shared = ka.generateSecret()
@@ -353,6 +457,7 @@ object ZvAuth {
             "integrity" to lastIntegrity,
             "appSecret" to hasAppSecret,
             "keystoreAgree" to keystoreSupportsAgree(),
+            "keyMode" to keyMode,
             "blocked" to blocked,
             "lastError" to lastError,
         )

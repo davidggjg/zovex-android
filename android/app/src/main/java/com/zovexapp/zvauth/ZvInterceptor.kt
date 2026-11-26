@@ -1,6 +1,8 @@
 package com.zovexapp.zvauth
 
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Response
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -39,7 +41,7 @@ class ZvInterceptor : Interceptor {
         val req = chain.request()
         if (!isProtected(req.url.encodedPath)) return chain.proceed(req)
 
-        val first = sign(chain, req) ?: return chain.proceed(req)
+        val first = sign(chain, req) ?: return noSession(req)
         if (first.code != 401) return first
 
         // 401 עם {"zv":"reauth"} — סשן שפג או נמחק בשרת. לחיצת יד חדשה
@@ -49,11 +51,39 @@ class ZvInterceptor : Interceptor {
         if (marker != "reauth") return first
         first.close()
 
-        ZvAuth.forceHandshake() ?: return chain.proceed(req)
-        return sign(chain, req) ?: chain.proceed(req)
+        ZvAuth.forceHandshake() ?: return noSession(req)
+        return sign(chain, req) ?: noSession(req)
     }
 
-    /** חותם ושולח. מחזיר null כשאין סשן — ואז הבקשה נשלחת כמו שהיא. */
+    /**
+     * אין סשן — לא שולחים בכלל.
+     *
+     * קודם הבקשה יצאה בלי חתימה, והשרת דחה אותה תמיד. זה ייצר 110
+     * בקשות ‎no_token‎ מקופסה אחת: כל ניסיון טעינה פנה לשרת, נדחה,
+     * ונראה בלוג כאילו מישהו מנסה לעקוף אימות — בזמן שזו פשוט
+     * אפליקציה שלא הצליחה להקים מפתח.
+     *
+     * תשובה מקומית חוסכת את הפנייה, ונושאת את **סיבת הכישלון האמיתית**
+     * במקום 401 גנרי. זה מה שהופך "אין תוכן" למשהו שאפשר לאבחן.
+     */
+    private fun noSession(req: okhttp3.Request): Response {
+        val why = ZvAuth.lastError.ifEmpty { "לא הוקם סשן" }
+        val body = JSONObject()
+            .put("zv", "nosession")
+            .put("detail", why)
+            .put("keyMode", ZvAuth.keyMode)
+            .toString()
+        return Response.Builder()
+            .request(req)
+            .protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(503)
+            .message("zv: no session")
+            .body(body.toByteArray(Charsets.UTF_8)
+                .toResponseBody("application/json".toMediaTypeOrNull()))
+            .build()
+    }
+
+    /** חותם ושולח. מחזיר null כשאין סשן. */
     private fun sign(chain: Interceptor.Chain, req: okhttp3.Request): Response? {
         val s = ZvAuth.session() ?: return null
         val ts = System.currentTimeMillis().toString()

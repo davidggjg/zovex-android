@@ -141,7 +141,32 @@ const mod = read(KT + 'ZvAuthModule.kt');
 t('הגשר לא מחזיר את המפתח', /putString\("key"|\.key\b/.test(mod), false);
 t('status לא כולל את המפתח', /"key" to/.test(read(KT + 'ZvAuth.kt')), false);
 
-console.log('\n9. 401 → לחיצת יד וניסיון אחד בלבד');
+console.log('\n9. נפילה-אחורה במפתח המכשיר (קופסאות TV)');
+const za = read(KT + 'ZvAuth.kt');
+t('שלוש שכבות מוגדרות',
+  /MODE_KEYSTORE/.test(za) && /MODE_SOFT_ENC/.test(za) && /MODE_SOFT_PLAIN/.test(za), true);
+t('מסלול ה-Keystore עטוף ולא זורק', /private fun tryKeystore[\s\S]*?catch \(_: Throwable\) \{\s*null/.test(za), true);
+t('ECDH נבדק בפועל לפני שמתחייבים', /private fun ecdhWorks/.test(za), true);
+t('מפתח Keystore שלא עובד נמחק', /deleteEntry\(KEY_ALIAS\)/.test(za), true);
+t('אחסון מוצפן עטוף בנפילה לרגיל', /catch \(_: Throwable\) \{\s*plainPrefs\(ctx\)/.test(za), true);
+t('המצב נשמר כדי לא לנסות שוב מסלול שבור', /MODE_PREF/.test(za), true);
+t('ספק ה-ECDH נגזר מהמצב ולא מגרסת אנדרואיד',
+  /if \(keyMode == MODE_KEYSTORE\)[\s\S]{0,120}AndroidKeyStore/.test(za), true);
+t('keyMode נחשף לאבחון', /"keyMode" to keyMode/.test(za), true);
+
+console.log('\n10. לא שולחים בקשה מוגנת בלי חתימה');
+t('אין session → תשובה מקומית ולא פנייה לשרת', /return noSession\(req\)/.test(icp), true);
+t('לא נשארה נפילה ל-chain.proceed בלי חתימה',
+  /\?: chain\.proceed\(req\)/.test(icp), false);
+t('התשובה נושאת את סיבת הכישלון', /"detail", why|put\("detail", why\)/.test(icp), true);
+t('ומציינת את מצב המפתח', /ZvAuth\.keyMode/.test(icp), true);
+
+console.log('\n11. הסיבה מוצגת למשתמש');
+t('מסך הבית מציג אותה כשאין תוכן', /zvFail/.test(home), true);
+t('לא נשלח ל-/feedback/send (מוגן באותו אימות)',
+  /feedback\/send/.test(read('src/api/access.js') + home.split('zvFail')[1]?.slice(0,400) || ''), false);
+
+console.log('\n12. 401 → לחיצת יד וניסיון אחד בלבד');
 t('מטפל רק ב-reauth', /marker != "reauth"/.test(icp), true);
 t('קורא את הגוף בלי לצרוך אותו', /peekBody/.test(icp), true);
 const retries = (icp.match(/forceHandshake\(\)/g) || []).length;
