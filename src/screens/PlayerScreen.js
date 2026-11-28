@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useMemo, useState} from 'react';
-import {View, Text, TouchableOpacity, StyleSheet, StatusBar, NativeModules, Platform} from 'react-native';
+import {View, Text, TouchableOpacity, StyleSheet, StatusBar, NativeModules, Platform, AppState} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import {colors} from '../theme/tokens';
 import {WebView} from 'react-native-webview';
@@ -1312,6 +1312,28 @@ export default function PlayerScreen({route, navigation}) {
     // isTv הוא Platform.isTV — קבוע לאורך חיי האפליקציה, ולכן הוספתו כאן לא
     // מריצה את ה-effect מחדש אף פעם. נכלל רק כדי שהרשימה תהיה מלאה ואמיתית.
   }, [movie.id, movie.title, movie.thumbnail_url, userId, isTv]);
+
+  // ── שמירת המיקום כשיוצאים מהאפליקציה ──────────────────────────────
+  //
+  // התלונה הנפוצה ביותר על אפליקציות סטרימינג היא שההמשך לא מדויק —
+  // חוזרים ומוצאים את עצמם לפני המקום שבו עצרו. אצלנו המיקום נשמר
+  // ביציאה מהנגן ובטיק כל 10 שניות, אבל **לא** במעבר לרקע: מי שלוחץ
+  // Home באמצע סרט ואנדרואיד הורג את האפליקציה אחר כך — ניקוי היציאה
+  // לא רץ מעולם, ומה שנשמר הוא הטיק האחרון.
+  //
+  // הרגע שבו האפליקציה יורדת לרקע הוא ההזדמנות האחרונה לכתוב, ולכן
+  // כותבים שם מיד ובלי ההשהיה של עשר השניות.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => {
+      if (st === 'active' || !userId) return;
+      const {position, duration} = progressRef.current;
+      if (position > 5 && duration > 0) {
+        saveProgress(movie.id, Math.floor(progressToSave(position, duration)),
+                     Math.floor(duration), userId);
+      }
+    });
+    return () => sub.remove();
+  }, [movie.id, userId]);
 
   // Offline-download playback decrypts to a short-lived temp file before
   // navigating here (see HomeScreen's playDownloadedItem) - delete it once

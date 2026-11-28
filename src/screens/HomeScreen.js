@@ -1717,8 +1717,6 @@ export default function HomeScreen({navigation, route}) {
     // שאף אחד רואה אותן.
     if (qTokens.length) return [];
     const rows = [];
-    if (liveChannels.length > 0)
-      rows.push({title: t('common.live'), isLiveRow: true, items: liveChannels});
     // /api/history כבר מצרף position/duration לכל שורה (ראה fix_history_resume
     // בשרת) — אבל movies.find מחזיר את פריט ה**קטלוג** הנקי, בלי השדות האלה.
     // בלעדי המיזוג כאן פס ההתקדמות תמיד null, כי שום מקום אחר לא מחזיק את
@@ -1728,8 +1726,16 @@ export default function HomeScreen({navigation, route}) {
       const m = movies.find(x => x.id === h.media_id);
       return m ? {...m, position: h.position, duration: h.duration} : null;
     }).filter(Boolean);
+    // ── "המשך צפייה" ראשון ────────────────────────────────────────────
+    // מחקר על אפליקציות סטרימינג מצביע על גלילה מיותרת כדי למצוא את
+    // השורה הזו כאחת התסכולים הנפוצים. היא הייתה שנייה, אחרי השידורים
+    // החיים — כלומר מי שפתח את האפליקציה כדי להמשיך פרק נדרש לעבור את
+    // הבאנר הראשי **ועוד** שורה שלמה.
+    // זו הכוונה הנפוצה ביותר בפתיחת האפליקציה, ולכן היא ראשונה.
     if (histItems.length > 0)
       rows.push({title: t('home.continueWatching'), items: histItems, showProgress: true});
+    if (liveChannels.length > 0)
+      rows.push({title: t('common.live'), isLiveRow: true, items: liveChannels});
     const favItems = movies.filter(m => m && favIds.has(String(m.id)));
     if (favItems.length > 0) rows.push({title: t('home.myFavorites'), items: favItems});
     allCategories

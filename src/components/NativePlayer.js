@@ -158,9 +158,16 @@ export default function NativePlayer({
   const durRef = useRef(0);
   const barWRef = useRef(1);
 
+  // ── הפקדים נשארים כשמושהה ──────────────────────────────────────────
+  // תלונה חוזרת על נגני וידאו: הפקדים נעלמים "ברגע הלא נכון". הרגע הלא
+  // נכון הוא בדיוק כשעוצרים — אז רוצים לקרוא את השם, לגרור, או למצוא
+  // את הכפתור הבא, והם נעלמים אחרי 3.5 שניות ומחייבים עוד הקשה.
+  // השהיה היא כוונה מפורשת להסתכל על המסך; הסתרה אוטומטית שייכת לניגון.
+  const pausedRef = useRef(false);
   const poke = useCallback(() => {
     setShown(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (pausedRef.current) return;
     hideTimer.current = setTimeout(() => setShown(false), HIDE_AFTER);
   }, []);
 
@@ -170,6 +177,13 @@ export default function NativePlayer({
   }, [poke]);
 
   useEffect(() => { onPlayingChange && onPlayingChange(!paused); }, [paused, onPlayingChange]);
+
+  // מעבר השהיה/ניגון משנה את כלל ההסתרה — מרעננים אותו מיד: עצירה
+  // מבטלת טיימר שכבר רץ, והמשך מתחיל אותו מחדש.
+  useEffect(() => {
+    pausedRef.current = paused;
+    poke();
+  }, [paused, poke]);
 
   useEffect(() => {
     if (!debug) return;
