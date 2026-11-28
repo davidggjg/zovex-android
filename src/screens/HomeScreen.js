@@ -141,6 +141,11 @@ const SEEN_LOGIN_KEY = 'zovex_seen_login';
 // 180 שניות הן 20 בקשות בשעה ומשאירות 100 לכל השאר. המחיר הוא שעריכה
 // בפאנל מופיעה תוך שלוש דקות במקום דקה — ובפועל אף אחד לא יושב מול
 // המסך ומחכה לזה.
+// כמה מהמסך תפוס תמיד בתחתית: באנר הפרסומת (50) + הסרגל הצף
+// (bottom:56, גובה ~62) + מרווח נשימה. כל רשימה שמסתיימת מתחת לזה
+// מסתירה את הפריט האחרון שלה.
+const BOTTOM_CHROME = 132;
+
 const CATALOG_POLL_MS = 180 * 1000;
 
 GoogleSignin.configure({
@@ -907,7 +912,7 @@ function HomeFooter({navigation}) {
 }
 
 const ftStyles = StyleSheet.create(tvStyles({
-  wrap: {borderTopWidth: 1, borderTopColor: '#1c1c1c', marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 220, paddingHorizontal: 16},
+  wrap: {borderTopWidth: 1, borderTopColor: '#1c1c1c', marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 24, paddingHorizontal: 16},
   row: {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 16, marginBottom: 10},
   link: {color: '#888', fontSize: 13},
   note: {color: '#555', fontSize: 11, textAlign: 'center', marginTop: 4},
@@ -2632,6 +2637,15 @@ export default function HomeScreen({navigation, route}) {
           // למצוא ערוץ, וכל פיקסל שלמעלה דוחף את השורות מתחת לקיפול.
           ListHeaderComponent={isLiveMode ? null : heroHeader}
           ListFooterComponent={isLiveMode ? null : homeFooter}
+          // ── למה הריפוד הזה כאן ולא ב-footer ──────────────────────────
+          // התחתית תופסת כ-120dp קבועים: באנר הפרסומת (50) וסרגל הניווט
+          // הצף שמעליו. עד כה הפיצוי על זה הגיע מה-footer — ובמצב
+          // שידורים חיים אין footer כלל, ולכן **השורה האחרונה של
+          // הערוצים יושבת מתחת לסרגל** ואי אפשר להגיע אליה. זה נראה
+          // בסרטון מהשטח.
+          //
+          // ריפוד על הרשימה עצמה חל תמיד, בלי תלות בשאלה אם יש תחתית.
+          contentContainerStyle={styles.rowsListContent}
           ListEmptyComponent={
             <View>
               {/* EmptyState ולא שורת טקסט חשופה: באפליקציה כבר קיים רכיב
@@ -3073,6 +3087,9 @@ const styles = StyleSheet.create(tvStyles({
   menuItemText: {color: '#e5e5e5', fontSize: 15, fontWeight: '600'},
 
   // ── Netflix rows ──
+  // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
+  // מרוכז כאן כדי שלא יתפזרו מספרי קסם שמתיישנים בנפרד.
+  rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME},
   rowWrap: {marginBottom: 24},
   // ‎+OVERSCAN_X‎: טלוויזיות רבות חותכות את שולי התמונה. גוגל מנחה
   // להשאיר 48dp בצדדים ו-27dp למעלה/למטה לכל מה שחייב להיראות.
@@ -3129,7 +3146,7 @@ const styles = StyleSheet.create(tvStyles({
   // + 7 + 6 ≈ 66. יחד ~122, ועוד אוויר כדי שהשם האחרון לא ייצמד לסרגל.
   // בטלוויזיה אין סרגל (BottomNav הוא ‎!IS_TV‎) ולכן שם לא השתנה כלום.
   grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
-         paddingBottom: IS_TV ? 20 + OVERSCAN_Y : 150},
+         paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME},
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
   emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
              fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},
