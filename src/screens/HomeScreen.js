@@ -21,6 +21,7 @@ import {
   Share,
   PanResponder,
   NativeModules,
+  Keyboard,
 } from 'react-native';
 import {tvStyles, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
@@ -1401,6 +1402,21 @@ export default function HomeScreen({navigation, route}) {
   const [showDonation, setShowDonation] = useState(false);
   // אישור יציאה — בטלוויזיה בלבד. ראה את המטפל ב-hardwareBackPress.
   const [showExit, setShowExit] = useState(false);
+  // ── המקלדת מסתירה את הסרגל התחתון ─────────────────────────────────
+  // דווח: פותחים חיפוש, המקלדת עולה, והסרגל הצף נשאר תלוי מעליה
+  // באמצע המסך. זה קורה כי הוא ממוקם מוחלט ב-bottom:56 — אנדרואיד
+  // דוחף אותו מעל המקלדת, והוא נראה כמו רכיב שהשתחרר מהמקום שלו.
+  //
+  // אין לו תפקיד בזמן הקלדה ממילא: המשתמש בתוך פעולה אחת, ולא מנווט.
+  // אותו נימוק חל על באנר הפרסומת שמתחתיו.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    // ב-Android ‎keyboardDidShow/Hide‎ הם האירועים שנורים בפועל;
+    // ‎keyboardWillShow‎ קיים ב-iOS בלבד ולא היה נורה כאן כלל.
+    const a = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
   // סיבת כשל האימות, אם יש. נבדק רק כשהקטלוג ריק, כדי לא להריץ כלום
   // בשגרה.
   const [zvFail, setZvFail] = useState('');
@@ -2333,7 +2349,8 @@ export default function HomeScreen({navigation, route}) {
     setShowSearchScreen(false); clearSearch();
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
-  const BottomNav = !IS_TV && (
+  // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
+  const BottomNav = !IS_TV && !keyboardUp && (
     // סרגל שטוח ברוחב מלא עם קו עליון דק — כמו נטפליקס. הגרסה הקודמת
     // (גלולה צפה + צל elevation 14 + זוהר על האייקון הפעיל) היא מה שנראה
     // "תלת מימד". פעיל = אייקון מלא ולבן; לא פעיל = קו דק באפור.
@@ -2784,7 +2801,9 @@ export default function HomeScreen({navigation, route}) {
       {CatModal}
       {UserMenu}
 
-      <AdBanner />
+      {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
+          חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
+      {(IS_TV || !keyboardUp) && <AdBanner />}
       {BottomNav}
 
       {/* בועת התמיכה הצפה הוסרה — היא עברה לסרגל התחתון. ראה ההערה שם:
