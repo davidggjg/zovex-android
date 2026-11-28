@@ -5,7 +5,6 @@ import {colors} from '../theme/tokens';
 import {WebView} from 'react-native-webview';
 import TvNativePlayer from '../components/TvNativePlayer';
 import NativePlayer, {vtFallbackSrc} from '../components/NativePlayer';
-import LiveMedia3Player from '../components/LiveMedia3Player';
 import TvFocusable from '../components/TvFocusable';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
@@ -1370,7 +1369,14 @@ export default function PlayerScreen({route, navigation}) {
   const useNative = !isIframe && !!src && !nativeFailed;
   // שידור חי בטלפון משתמש באותו Media3 / ExoPlayer כמו שאר התוכן הישיר.
   // אין יותר libVLC ואין שומר-קריסה ייעודי למנוע נפרד.
-  const useMedia3Live = isLive && !isTv && !isIframe && !!src && !nativeFailed;
+  // ── נגן אחד לשידור חי ולסרטים ──────────────────────────────────────────
+  // היה כאן מסלול נפרד ל-LiveMedia3Player, כלומר נגן שני עם פקדים
+  // משלו: אותו ExoPlayer, אותה לוגיקה, מראה אחר לגמרי. המעבר מסרט
+  // לערוץ חי החליף למשתמש את הממשק מתחת לידיים.
+  //
+  // NativePlayer כבר מטפל בשידור חי במלואו — באפר ייעודי, שומר-זמן
+  // נגד ספינר נצחי, הסתרת סרגל הגרירה והדילוג, תג ● LIVE, ואותה
+  // נפילה-אחורה של סוג הזרם. הנגן השני היה מימוש כפול, ולכן נמחק.
   // מיקום התחלה לנגן הנייטיב: startTime מפורש, אחרת "המשך צפייה" שנטען מהשרת.
   const [nativeStart, setNativeStart] = useState(startTime || 0);
   // אין כאן עוד מסך שגיאה משלנו: כשהנייטיב נכשל הוא נופל ל-WebView,
@@ -1500,20 +1506,10 @@ export default function PlayerScreen({route, navigation}) {
           ±10, גלגל המהירות וסרגל הגרירה. זה היה עד כה רק מסלול תיקון-הקול,
           ומעכשיו זה המסלול הרגיל: אחרת תוכן רגיל היה נופל לענף הטלוויזיה
           ומקבל את הפקדים המובנים של ExoPlayer, שנראים כמו אפליקציה אחרת.
-          בטלוויזיה כן ממשיכים עם המובנים — הם אלה שעובדים עם השלט. */}
-      {useMedia3Live ? (
-        <LiveMedia3Player
-          src={src}
-          title={movie.title}
-          onClose={() => navigation.goBack()}
-          onPlayingChange={v => PipModule?.setVideoPlaying(!!v)}
-          onFullscreen={enter => {
-            StatusBar.setHidden(enter, 'fade');
-            PipModule?.setFullscreen(enter);
-            PipModule?.setLandscape(enter);
-          }}
-        />
-      ) : useNative && !isTv ? (
+          בטלוויזיה עדיין רצים הפקדים המובנים של ExoPlayer — הם אלה
+          שעובדים עם השלט, והחלפתם דורשת להפוך את הפקדים שלנו לנגישים
+          ל-D-pad. זה השלב הבא, והוא צריך בדיקה על מכשיר. */}
+      {useNative && !isTv ? (
         <NativePlayer
           // ה-key חייב להשתנות בכל מעבר מסלול. ExoPlayer ממשיך עם המקור
           // הישן כשהוא מקבל רק source חדש, ולכן מעבר ל-/vh היה נראה

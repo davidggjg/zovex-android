@@ -112,8 +112,9 @@ t('ניסיון 4', variantLabel(U, 3), 'HLS');
 
 console.log('\n9. שלושת הנגנים באמת משתמשים בזה');
 const root = path.resolve(__dirname, '..');
-for (const f of ['src/components/LiveMedia3Player.js',
-                 'src/components/NativePlayer.js',
+// LiveMedia3Player נמחק: הוא היה נגן שני לשידור חי, עם פקדים משלו,
+// בזמן ש-NativePlayer כבר טיפל בשידור חי במלואו. ראה ההערה ב-PlayerScreen.
+for (const f of ['src/components/NativePlayer.js',
                  'src/components/TvNativePlayer.js']) {
   const code = fs.readFileSync(path.join(root, f), 'utf8');
   t(`${path.basename(f)} מייבא buildStreamSource`,
@@ -122,6 +123,16 @@ for (const f of ['src/components/LiveMedia3Player.js',
     l => !/^\s*(\/\/|\*)/.test(l) && /type:\s*'m3u8'/.test(l));
   t(`${path.basename(f)} בלי type:'m3u8' מקובע`, hardcoded, []);
 }
+
+console.log('\n10. נגן אחד, לא שניים');
+t('LiveMedia3Player אינו קיים יותר',
+  fs.existsSync(path.join(root, 'src/components/LiveMedia3Player.js')), false);
+t('אף אחד לא מייבא אותו',
+  /from '.*LiveMedia3Player'/.test(
+    fs.readFileSync(path.join(root, 'src/screens/PlayerScreen.js'), 'utf8')), false);
+t('שידור חי עובר דרך NativePlayer',
+  /isLive=\{isLive\}/.test(
+    fs.readFileSync(path.join(root, 'src/screens/PlayerScreen.js'), 'utf8')), true);
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
