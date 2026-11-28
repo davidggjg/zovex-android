@@ -61,7 +61,6 @@ import TvFocusable from '../components/TvFocusable';
 import {colors, font, elevation, radius, UI_SCALE} from '../theme/tokens';
 import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/components';
 import LiveChannelModal from '../components/LiveChannelModal';
-import AdBanner from '../components/AdBanner';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
@@ -142,10 +141,10 @@ const SEEN_LOGIN_KEY = 'zovex_seen_login';
 // 180 שניות הן 20 בקשות בשעה ומשאירות 100 לכל השאר. המחיר הוא שעריכה
 // בפאנל מופיעה תוך שלוש דקות במקום דקה — ובפועל אף אחד לא יושב מול
 // המסך ומחכה לזה.
-// כמה מהמסך תפוס תמיד בתחתית: באנר הפרסומת (50) + הסרגל הצף
-// (bottom:56, גובה ~62) + מרווח נשימה. כל רשימה שמסתיימת מתחת לזה
-// מסתירה את הפריט האחרון שלה.
-const BOTTOM_CHROME = 132;
+// כמה מהמסך תפוס תמיד בתחתית. היה 132 — באנר פרסומת (50) ועוד סרגל צף
+// שריחף מעליו. הבאנר הוסר והסרגל יושב עכשיו על הקצה, ולכן נשאר רק
+// גובהו: ריפוד 8+10 + אייקון 24 + תווית ~13 ≈ 56, ועוד אוויר.
+const BOTTOM_CHROME = 72;
 
 const CATALOG_POLL_MS = 180 * 1000;
 
@@ -2468,56 +2467,76 @@ export default function HomeScreen({navigation, route}) {
         activeOpacity={1}
         onPress={() => setShowUserMenu(false)}>
         <View style={styles.userMenuBox} onStartShouldSetResponder={() => true}>
-          {user?.picture ? (
-            <Image source={{uri: user.picture}} style={styles.menuAvatar} />
-          ) : (
-            <View style={styles.menuAvatarFallback}>
-              <Text style={{color:'#fff', fontSize:22, fontWeight:'800'}}>
-                {(user?.given_name || user?.name || '?')[0]}
+          {/* ── הכותרת ─────────────────────────────────────────────────
+              שורה אחת: תמונה, ולצידה השם והמייל. קודם הכול היה מרוכז
+              אחד מתחת לשני, וזה בזבז שליש מהגובה על כותרת. */}
+          <View style={styles.menuHead}>
+            <View style={styles.menuHeadTxt}>
+              <Text style={styles.menuName} numberOfLines={1}>
+                {user?.name || user?.given_name || ''}
               </Text>
+              <Text style={styles.menuEmail} numberOfLines={1}>{user?.email || ''}</Text>
             </View>
-          )}
-          <Text style={styles.menuName}>{user?.name || user?.given_name || ''}</Text>
-          <Text style={styles.menuEmail}>{user?.email || ''}</Text>
-          <View style={styles.menuDivider} />
-          {/* Modal של RN הוא **חלון חדש**, והפוקוס לא עובר אליו מעצמו —
-              ה-D-pad ממשיך לנווט במסך שמאחור, ולמשתמש זה נראה כאילו השלט
-              מת. hasFocus מבקש את הפוקוס ההתחלתי פעם אחת (הצד הנייטיבי
-              קורא requestFocus רק כשה-prop משתנה ל-true), ומשם הניווט בין
-              הפריטים חופשי. */}
-          <TvFocusable
-            hasFocus={showUserMenu}
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); setCategory('היסטוריה'); clearSearch(); }}>
-            <Text style={styles.menuItemText}>📋  היסטוריית צפייה</Text>
-          </TvFocusable>
-          {/* נקה היסטוריה — מופיע רק כשיש מה לנקות, ודורש אישור. */}
-          {user?.id && history.length > 0 && (
+            {user?.picture ? (
+              <Image source={{uri: user.picture}} style={styles.menuAvatar} />
+            ) : (
+              <View style={styles.menuAvatarFallback}>
+                <Text style={styles.menuAvatarLetter}>
+                  {(user?.given_name || user?.name || '?')[0]}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* ── הפריטים ────────────────────────────────────────────────
+              בלי אימוג'י. 📋 ⚙️ 📄 💬 🚪 נראים אחרת בכל מכשיר — גודל,
+              צבע ועובי שונים — ולכן הרשימה נראתה כאוסף של דברים זרים.
+              שורות טקסט עם שברון אחיד הן מה שמערכות ההפעלה עצמן עושות
+              ברשימות הגדרות, והן נסרקות מהר יותר.
+              הטקסט מיושר לימין כי קוראים אותו מימין; רשימה ממורכזת
+              מחייבת את העין לחפש את תחילת כל שורה מחדש. */}
+          <View style={styles.menuGroup}>
+            <TvFocusable
+              hasFocus={showUserMenu}
+              style={styles.menuItem}
+              onPress={() => { setShowUserMenu(false); setCategory('היסטוריה'); clearSearch(); }}>
+              <Text style={styles.menuChev}>‹</Text>
+              <Text style={styles.menuItemText}>היסטוריית צפייה</Text>
+            </TvFocusable>
+            {user?.id && history.length > 0 && (
+              <TvFocusable
+                style={styles.menuItem}
+                onPress={() => { setShowUserMenu(false); handleClearHistory(); }}>
+                <Text style={styles.menuChev}>‹</Text>
+                <Text style={styles.menuItemText}>נקה היסטוריה</Text>
+              </TvFocusable>
+            )}
             <TvFocusable
               style={styles.menuItem}
-              onPress={() => { setShowUserMenu(false); handleClearHistory(); }}>
-              <Text style={styles.menuItemText}>🧹  נקה היסטוריה</Text>
+              onPress={() => { setShowUserMenu(false); navigation.navigate('Settings'); }}>
+              <Text style={styles.menuChev}>‹</Text>
+              <Text style={styles.menuItemText}>הגדרות</Text>
             </TvFocusable>
-          )}
+            <TvFocusable
+              style={styles.menuItem}
+              onPress={() => { setShowUserMenu(false); navigation.navigate('Legal'); }}>
+              <Text style={styles.menuChev}>‹</Text>
+              <Text style={styles.menuItemText}>מידע ותנאים</Text>
+            </TvFocusable>
+            <TvFocusable
+              style={[styles.menuItem, styles.menuItemLast]}
+              onPress={() => { setShowUserMenu(false); Linking.openURL(DISCORD_URL).catch(() => {}); }}>
+              <Text style={styles.menuChev}>‹</Text>
+              <Text style={styles.menuItemText}>שרת הדיסקורד</Text>
+            </TvFocusable>
+          </View>
+
+          {/* יציאה בקבוצה נפרדת: היא לא ניווט, והיא היחידה שאי אפשר
+              לבטל בלחיצה אחת. ערבוב שלה ברשימה הופך אותה ליעד קל מדי. */}
           <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); navigation.navigate('Settings'); }}>
-            <Text style={styles.menuItemText}>⚙️  הגדרות</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); navigation.navigate('Legal'); }}>
-            <Text style={styles.menuItemText}>📄  מידע ותנאים</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); Linking.openURL(DISCORD_URL).catch(() => {}); }}>
-            <Text style={styles.menuItemText}>💬  שרת הדיסקורד</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
+            style={[styles.menuItem, styles.menuGroup, styles.menuItemLast]}
             onPress={() => { setShowUserMenu(false); signOut(); }}>
-            <Text style={[styles.menuItemText, {color: colors.primary}]}>🚪  יציאה מהחשבון</Text>
+            <Text style={[styles.menuItemText, styles.menuSignOut]}>יציאה מהחשבון</Text>
           </TvFocusable>
         </View>
       </OverlayWrap>
@@ -2804,7 +2823,6 @@ export default function HomeScreen({navigation, route}) {
 
       {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
           חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
-      {(IS_TV || !keyboardUp) && <AdBanner />}
       {BottomNav}
 
       {/* בועת התמיכה הצפה הוסרה — היא עברה לסרגל התחתון. ראה ההערה שם:
@@ -2885,7 +2903,7 @@ export default function HomeScreen({navigation, route}) {
         </View>
       </Modal>
 
-      {/* אחרון בעץ בכוונה — כך הוא מצויר מעל כל שאר התוכן (כולל AdBanner,
+      {/* אחרון בעץ בכוונה — כך הוא מצויר מעל כל שאר התוכן (כולל
           BottomNav והבועה הצפה) בלי תלות ב-zIndex. ראה ההסבר המלא ליד
           PhoneSearchScreen. */}
       {PhoneSearchScreen}
@@ -3072,9 +3090,10 @@ const styles = StyleSheet.create(tvStyles({
   catsModalBtnTxt: {color: colors.text, fontSize: Math.round(14 * UI_SCALE), fontWeight: '700'},
 
   // ── Modal shared ──
+  // ‎flex-end‎: הגיליון נצמד לתחתית. משמש רק את תפריט המשתמש.
   modalOverlay: {
     flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'center', alignItems: 'center',
+    justifyContent: 'flex-end',
   },
 
   // ── Netflix-style category overlay ──
@@ -3103,20 +3122,37 @@ const styles = StyleSheet.create(tvStyles({
   catCloseTxt: {color: '#000', fontSize: 22, fontWeight: '700'},
 
   // ── User menu modal ──
+  // גיליון תחתון ולא תיבה מרחפת במרכז: הוא נפתח מלשונית "שלי" שנמצאת
+  // בתחתית, ולכן זה גם המקום שאליו האצבע כבר שם.
   userMenuBox: {
-    backgroundColor: '#1a1a1a', borderRadius: 20, width: SW * 0.76,
-    paddingVertical: 22, paddingHorizontal: 20, alignItems: 'center',
+    backgroundColor: colors.surface, width: '100%',
+    borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    paddingTop: 18, paddingBottom: 28, paddingHorizontal: 16,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
   },
-  menuAvatar: {width: 64, height: 64, borderRadius: 32, marginBottom: 10},
+  menuHead: {flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
+             paddingHorizontal: 4, paddingBottom: 16},
+  menuHeadTxt: {flex: 1, alignItems: 'flex-end'},
+  menuAvatarLetter: {color: '#fff', fontSize: 20, fontWeight: '800'},
+  menuGroup: {backgroundColor: colors.surfaceElevated, borderRadius: 14,
+              overflow: 'hidden', marginBottom: 12},
+  menuChev: {color: colors.textMuted, fontSize: 20, lineHeight: 22},
+  menuSignOut: {color: colors.primary, fontWeight: '800'},
+  menuAvatar: {width: 48, height: 48, borderRadius: 24},
   menuAvatarFallback: {
-    width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary,
-    justifyContent: 'center', alignItems: 'center', marginBottom: 10,
+    width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary,
+    justifyContent: 'center', alignItems: 'center',
   },
-  menuName: {color: '#fff', fontSize: 16, fontWeight: '800', marginBottom: 2},
-  menuEmail: {color: '#888', fontSize: 12, marginBottom: 14},
-  menuDivider: {width: '100%', height: 1, backgroundColor: '#2a2a2a', marginBottom: 10},
-  menuItem: {width: '100%', paddingVertical: 14, alignItems: 'center'},
-  menuItemText: {color: '#e5e5e5', fontSize: 15, fontWeight: '600'},
+  menuName: {color: colors.text, fontSize: 16, fontWeight: '800'},
+  menuEmail: {color: colors.textMuted, fontSize: 12, marginTop: 2},
+  // ‎row-reverse‎: הטקסט נצמד לימין והשברון לשמאל, בכל שורה באותו מקום.
+  menuItem: {flexDirection: 'row-reverse', alignItems: 'center',
+             justifyContent: 'space-between',
+             paddingVertical: 15, paddingHorizontal: 16,
+             borderBottomWidth: StyleSheet.hairlineWidth,
+             borderBottomColor: colors.border},
+  menuItemLast: {borderBottomWidth: 0},
+  menuItemText: {color: colors.text, fontSize: 15, fontWeight: '600'},
 
   // ── Netflix rows ──
   // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
@@ -3197,7 +3233,7 @@ const styles = StyleSheet.create(tvStyles({
   },
   prepTxt: {color: '#ccc', fontSize: 14, marginTop: 12},
 
-  // ── Telegram floating bubble ──
+  // ── סרגל התחתית ─────────────────────────────────────────────────────
   // React Native mirrors absolute left/right positioning when the device
   // locale is RTL (unlike CSS on the web, where "left" always means the
   // physical left edge). Pick the side explicitly so this always ends up
@@ -3207,18 +3243,27 @@ const styles = StyleSheet.create(tvStyles({
   // קפסולת זכוכית צפה (כמו בנטפליקס לנייד): שוליים מהצדדים, פינות מעוגלות
   // לגמרי, קו דק, וגלולה מסביב לפריט הפעיל. אותו מבנה ואותן פעולות כמו קודם —
   // רק הציור השתנה. bottom:56 = 50 (באנר פרסומת) + 6 מרווח.
+  // ── מחובר לתחתית, לא צף באוויר ──────────────────────────────────────
+  // היה גלולה צפה עם שוליים מכל הצדדים ב-bottom:56 (מעל באנר שכבר לא
+  // קיים). גלולה שמרחפת באמצע שום מקום היא מה שגרם לתחושה שהסרגל
+  // "לא שייך למסך": היא לא נוגעת בכלום, התוכן נראה מתחתיה, והיא זזה
+  // עם המקלדת.
+  //
+  // עכשיו הוא יושב על הקצה התחתון לרוחב מלא, עם קו דק מעליו שמפריד
+  // אותו מהתוכן. זה גם מה שנטפליקס, יוטיוב וכל אפליקציה אחרת עושות —
+  // שורת הניווט היא הרצפה של המסך, לא עצם שמרחף מעליו.
   bottomNavWrap: {
-    position: 'absolute', left: 14, right: 14, bottom: 56, zIndex: 999,
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 999,
   },
   bottomNav: {
     flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
-    backgroundColor: colors.glass, borderRadius: 34, padding: 6,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
-    elevation: 12, shadowColor: '#000',
+    backgroundColor: 'rgba(10,11,16,0.98)',
+    paddingTop: 8, paddingBottom: 10, paddingHorizontal: 4,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
   },
   bottomNavItem: {flex: 1, alignItems: 'center', justifyContent: 'center',
                   paddingVertical: 7, borderRadius: 28},
-  bottomNavItemActive: {backgroundColor: colors.glassActive},
+  bottomNavItemActive: {backgroundColor: 'transparent'},
   bottomNavIcon: {width: 24, height: 24, tintColor: colors.textMuted},
   bottomNavIconActive: {tintColor: colors.text},
   bottomNavEmoji: {fontSize: 20, lineHeight: 24, textAlign: 'center'},
