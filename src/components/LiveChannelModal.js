@@ -155,7 +155,8 @@ export default function LiveChannelModal({channel, onPlay, onClose}) {
 const s = StyleSheet.create(tvStyles({
   overlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#0a0a0a'},
   closeBtn: {
-    position: 'absolute', top: 14, right: 14, zIndex: 10,
+    // שמאל, כמו בשאר המסכים — ראה ההערה ב-LegalScreen.
+    position: 'absolute', top: 14, left: 14, zIndex: 10,
     backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 20,
     width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
   },

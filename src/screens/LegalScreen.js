@@ -75,7 +75,10 @@ export default function LegalScreen({route, navigation}) {
 const styles = StyleSheet.create(tvStyles({
   container: {flex: 1, backgroundColor: '#0b0b0b'},
   topBar: {
-    flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between',
+    // ✕ בשמאל, כמו בנגן ובהגדרות. היה כאן row-reverse, ולכן הוא נחת
+    // בימין — שני מסכים מלאים שנפתחים מאותו תפריט, והכפתור לסגור
+    // בצדדים הפוכים. המשתמש לומד איפה סוגרים ואז זה זז.
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 12, paddingVertical: 12,
     borderBottomWidth: 1, borderBottomColor: '#1c1c1c',
   },

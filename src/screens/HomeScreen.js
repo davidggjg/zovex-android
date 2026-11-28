@@ -750,7 +750,8 @@ const mdStyles = StyleSheet.create(tvStyles({
   },
   sheet: {flex: 1, overflow: 'hidden', backgroundColor: colors.bg},
   closeBtn: {
-    position: 'absolute', top: 14, right: 14, zIndex: 10,
+    // שמאל, כמו בנגן ובהגדרות — ראה ההערה ב-LegalScreen.
+    position: 'absolute', top: 14, left: 14, zIndex: 10,
     backgroundColor: colors.overlay, borderRadius: 20,
     width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
   },
