@@ -129,7 +129,6 @@ const HERO_H = IS_TV
 
 const USER_KEY = 'zovex_google_user';
 const SEEN_LOGIN_KEY = 'zovex_seen_login';
-const TG_TIP_KEY = 'zovex_hide_telegram_tip';
 // כל כמה זמן לשאול את השרת אם התוכן השתנה, בזמן שהמסך פתוח. השאלה עצמה היא
 // ~25 בתים (/content/version), והקטלוג נמשך רק כשהמספר זז — כלומר בפועל
 // אחרי עריכה בפאנל ולא כל דקה.
@@ -1401,7 +1400,6 @@ export default function HomeScreen({navigation, route}) {
   // בשגרה.
   const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
-  const [showTgTip, setShowTgTip] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const [downloads, setDownloads] = useState([]);
@@ -1476,10 +1474,6 @@ export default function HomeScreen({navigation, route}) {
     try { await GoogleSignin.signOut(); } catch {}
   }, []);
 
-  // Show Telegram tip unless user has dismissed it before
-  useEffect(() => {
-    AsyncStorage.getItem(TG_TIP_KEY).then(v => { if (!v) setShowTgTip(true); }).catch(() => {});
-  }, []);
 
   // ── Data loading ──
   // טעינה דו-שלבית: קודם fetchMoviesFast() מביא רק את 800 החדשים (payload קטן,
@@ -2362,6 +2356,16 @@ export default function HomeScreen({navigation, route}) {
           )}
           <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>שלי</Text>
         </TvFocusable>
+        {/* ── תמיכה ───────────────────────────────────────────────────────
+            הייתה בועה כחולה צפה ב-bottom:136 — כלומר באמצע אזור התוכן.
+            בצילומים היא יושבת על פוסטרים ועל תגי LIVE ומסתירה אותם, היא
+            בצבע של טלגרם ולא של האפליקציה, והיא שכבה רביעית בערימה
+            שכוללת כבר תוכן, באנר וסרגל.
+            מקומה הטבעי הוא כאן: פעולה קבועה במקום צפוי, שלא מכסה כלום. */}
+        <TvFocusable style={styles.bottomNavItem} onPress={openSupport}>
+          <Text style={styles.bottomNavEmoji}>💬</Text>
+          <Text style={styles.bottomNavLabel}>תמיכה</Text>
+        </TvFocusable>
       </View>
     </View>
   );
@@ -2630,9 +2634,15 @@ export default function HomeScreen({navigation, route}) {
           ListFooterComponent={isLiveMode ? null : homeFooter}
           ListEmptyComponent={
             <View>
-              <Text style={styles.empty}>
-                {isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
-              </Text>
+              {/* EmptyState ולא שורת טקסט חשופה: באפליקציה כבר קיים רכיב
+                  למצב ריק (אייקון, כותרת, הסבר), וחלק מהמסכים פשוט לא
+                  השתמשו בו — ולכן אותו מצב נראה שונה לגמרי לפי המסך שבו
+                  נתקלת בו. */}
+              <EmptyState
+                emoji={isLiveMode ? '📡' : '🎬'}
+                title={isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
+                desc={isLiveMode ? 'נסו שוב בעוד רגע' : 'משכו למטה כדי לרענן'}
+              />
               {/* כשהריק נגרם מכשל אימות — להגיד את זה.
                   דווח מקופסת TV ישנה: "אין תוכן", בלי שום רמז למה. הסיבה
                   האמיתית הייתה שלחיצת היד נכשלה במכשיר עצמו, ואי אפשר היה
@@ -2697,7 +2707,8 @@ export default function HomeScreen({navigation, route}) {
                   </TvFocusable>
                 </View>
               ) : (
-                <Text style={styles.empty}>לא נמצאו תוצאות</Text>
+                <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
+                  desc="נסו מילה אחרת או בדקו את האיות" />
               )
             }
           />
@@ -2750,43 +2761,8 @@ export default function HomeScreen({navigation, route}) {
       <AdBanner />
       {BottomNav}
 
-      {/* הבועה הצפה נשארת לטלפון בלבד. בטלוויזיה הכפתור עבר לסרגל העליון
-          (ראה TopBar) — שם אפשר להגיע אליו עם השלט, וכאן אי אפשר היה. */}
-      {!IS_TV && (
-      <View
-        style={[styles.tgBubbleWrap, isRTL() ? pinRight(14) : pinLeft(14)]}
-        pointerEvents="box-none">
-        {/* הטיפ הצף הוא רכיב מגע: הוא יושב מעל התוכן ויש לו X קטן שאי אפשר
-            להגיע אליו בשלט ("אי אפשר ללחוץ עליו כי זה לא טאצ'"). בטלוויזיה
-            פשוט לא מציגים אותו — כפתור התמיכה עצמו נשאר נגיש בניווט. */}
-        {showTgTip && !IS_TV && (
-          <View style={styles.tgTip}>
-            <TvFocusable
-              style={styles.tgTipClose}
-              onPress={() => {
-                setShowTgTip(false);
-                AsyncStorage.setItem(TG_TIP_KEY, '1').catch(() => {});
-              }}
-              hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
-              <Text style={styles.tgTipCloseTxt}>✕</Text>
-            </TvFocusable>
-            <Text style={styles.tgTipTitle}>לחצו כאן לתמיכה 💬</Text>
-            <Text style={styles.tgTipSub}>או להוספת סרט חדש</Text>
-          </View>
-        )}
-        <TvFocusable
-          style={styles.tgBtn}
-          activeOpacity={0.85}
-          onPress={() => {
-            setShowTgTip(false);
-            AsyncStorage.setItem(TG_TIP_KEY, '1').catch(() => {});
-            setShowSupport(true);
-          }}>
-          <Text style={styles.tgBtnIcon}>➤</Text>
-          <Text style={styles.tgBtnLabel}>{t('home.support')}</Text>
-        </TvFocusable>
-      </View>
-      )}
+      {/* בועת התמיכה הצפה הוסרה — היא עברה לסרגל התחתון. ראה ההערה שם:
+          היא כיסתה פוסטרים ותגי LIVE, והתחתית כבר נשאה שלוש שכבות. */}
 
       <SupportModal
         visible={showSupport}
@@ -3196,33 +3172,10 @@ const styles = StyleSheet.create(tvStyles({
   bottomNavItemActive: {backgroundColor: colors.glassActive},
   bottomNavIcon: {width: 24, height: 24, tintColor: colors.textMuted},
   bottomNavIconActive: {tintColor: colors.text},
+  bottomNavEmoji: {fontSize: 20, lineHeight: 24, textAlign: 'center'},
   bottomNavLabel: {color: colors.textMuted, fontSize: Math.round(10 * UI_SCALE), fontWeight: '600', marginTop: 3},
   bottomNavLabelActive: {color: colors.text, fontWeight: '800'},
   bottomNavAvatar: {width: 24, height: 24, borderRadius: 12},
-  tgBubbleWrap: {
-    // bottom מוגבה כדי לא להיחסם ע"י באנר הפרסומת (50) וכעת גם ע"י
-    // הסרגל הצף (עוד ~64, ראה bottomNavWrap) — אותו נימוק בדיוק, שכבה
-    // שלישית על אותה ערימה.
-    position: 'absolute', bottom: 136, zIndex: 1000,
-    flexDirection: 'row', alignItems: 'flex-end', gap: 8,
-    // הצד נקבע בזמן הציור — ראה tgBubbleWrap ב-render.
-  },
-  tgTip: {
-    position: 'relative', backgroundColor: 'rgba(26,26,26,0.92)',
-    borderRadius: 14, borderBottomLeftRadius: 4,
-    padding: 8, paddingRight: 24, maxWidth: 150,
-  },
-  tgTipClose: {position: 'absolute', top: 3, right: 4, padding: 2},
-  tgTipCloseTxt: {color: '#777', fontSize: 10, fontWeight: '700'},
-  tgTipTitle: {color: '#eee', fontSize: 11, fontWeight: '700', marginBottom: 2},
-  tgTipSub: {color: '#888', fontSize: 10, lineHeight: 14},
-  tgBtn: {
-    height: 42, paddingHorizontal: 14, borderRadius: 21,
-    backgroundColor: '#229ED9',
-    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
-  },
-  tgBtnIcon: {color: '#fff', fontSize: 16},
-  tgBtnLabel: {color: '#fff', fontSize: 12, fontWeight: '700'},
 
   // ── Donation modal ──
   donOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.88)', justifyContent: 'center', alignItems: 'center', padding: 20},

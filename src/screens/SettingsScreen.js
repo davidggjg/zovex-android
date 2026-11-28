@@ -6,6 +6,7 @@ import TvFocusable from '../components/TvFocusable';
 import {colors} from '../theme/tokens';
 import {APP_VERSION} from '../api/movies';
 import {TV_SCALE, TV_W, TV_H, IS_TV} from '../theme/tvScale';
+import {IS_TV_EMULATED} from '../theme/isTv';
 
 const {CrashLog, ZvAuth} = NativeModules;
 
@@ -85,40 +86,44 @@ export default function SettingsScreen({navigation}) {
             </TvFocusable>
           </View>
         </View>
-        {!!zv && (
+        {/* ── מצב האימות ───────────────────────────────────────────────
+            היה כאן בלוק אבחון מלא — שם סשן, מצב מפתח, ומחרוזת השגיאה
+            הגולמית של Play Integrity באנגלית, חתוכה באמצע השורה. זה
+            הוצג לכל משתמש. אבחון הוא כלי שלי, לא תוכן למסך של מישהו
+            שרק רצה לראות סרט.
+            עכשיו: משפט אחד בעברית, ורק כשיש בעיה. הפרטים הטכניים
+            נשארים — אבל במצב הבדיקה בלבד. */}
+        {!!zv && !zv.hasSession && (
           <>
-            <Text style={s.section}>אימות מול השרת</Text>
+            <Text style={s.section}>חיבור</Text>
             <View style={s.card}>
-              <View style={s.row}>
-                <Text style={s.rowTxt}>סשן</Text>
-                <Text style={s.dim}>
-                  {zv.blocked ? 'חסום'
-                    : zv.hasSession ? `${zv.sid} · ${Math.round(zv.expiresInMin)} דק׳`
-                    : 'אין'}
-                </Text>
-              </View>
-              <View style={s.row}>
-                <Text style={s.rowTxt}>Play Integrity</Text>
-                <Text style={s.dim}>{zv.integrity || '—'}</Text>
-              </View>
-              <View style={s.row}>
-                <Text style={s.rowTxt}>סוד אפליקציה</Text>
-                <Text style={s.dim}>{zv.appSecret ? 'מוגדר' : 'לא מוגדר'}</Text>
-              </View>
-              <View style={s.row}>
-                <Text style={s.rowTxt}>מפתח בחומרה</Text>
-                <Text style={s.dim}>{zv.keystoreAgree ? 'כן' : 'תוכנה (אנדרואיד ישן)'}</Text>
-              </View>
-              {!!zv.lastError && (
-                <Text style={s.crashTxt} selectable>{zv.lastError}</Text>
+              <Text style={s.connTxt}>
+                {zv.blocked
+                  ? 'הגישה לחשבון הזה נחסמה.'
+                  : 'לא הצלחנו להתחבר לשרת. בדוק את החיבור לאינטרנט ונסה שוב.'}
+              </Text>
+              {!zv.blocked && (
+                <TvFocusable style={s.freeBtn}
+                  onPress={() => { setZv(null); ZvAuth?.handshake?.().finally?.(refreshZv) || refreshZv(); }}>
+                  <Text style={s.freeBtnTxt}>נסה שוב</Text>
+                </TvFocusable>
               )}
-              <TvFocusable style={s.freeBtn}
-                onPress={() => {
-                  setZv(null);
-                  ZvAuth?.handshake?.().finally?.(refreshZv) || refreshZv();
-                }}>
-                <Text style={s.freeBtnTxt}>לחיצת יד מחדש</Text>
-              </TvFocusable>
+            </View>
+          </>
+        )}
+
+        {/* הפרטים הטכניים — במצב הבדיקה בלבד. */}
+        {IS_TV_EMULATED && !!zv && (
+          <>
+            <Text style={s.section}>אבחון · אימות</Text>
+            <View style={s.card}>
+              <Text style={s.diagTxt} selectable>
+                {`session: ${zv.hasSession ? zv.sid + ' · ' + Math.round(zv.expiresInMin) + 'm' : 'none'}\n` +
+                 `keyMode: ${zv.keyMode}\n` +
+                 `integrity: ${zv.integrity}\n` +
+                 `appSecret: ${zv.appSecret}\n` +
+                 (zv.lastError ? `error: ${zv.lastError}` : '')}
+              </Text>
             </View>
           </>
         )}
@@ -143,7 +148,7 @@ export default function SettingsScreen({navigation}) {
         {/* פרטי התצוגה. זה מה שמאפשר לדעת אם המכשיר מדווח 960dp כמו
             שגוגל מצפה או 1920dp, ולכן באיזה מקדם הפריסה רצה — בדיוק
             השאלה שאי אפשר לענות עליה מרחוק. */}
-        {IS_TV && (
+        {IS_TV_EMULATED && (
           <>
             <Text style={s.section}>תצוגה</Text>
             <View style={s.card}>
@@ -164,8 +169,14 @@ export default function SettingsScreen({navigation}) {
 }
 
 const s = StyleSheet.create(tvStyles({
+  // טקסט טכני: LTR, קטן, ולא נחתך — הוא נקרא רק במצב בדיקה.
   crashTxt: {color: '#c9ccd4', fontSize: 11, lineHeight: 16, padding: 12,
              writingDirection: 'ltr', textAlign: 'left'},
+  diagTxt: {color: '#9aa0a6', fontSize: 11, lineHeight: 17, padding: 12,
+            writingDirection: 'ltr', textAlign: 'left'},
+  // טקסט למשתמש: בגודל קריא, בעברית, עם אוויר.
+  connTxt: {color: colors.text, fontSize: 15, lineHeight: 23,
+            paddingHorizontal: 14, paddingTop: 14, textAlign: 'right'},
   wrap: {flex: 1, backgroundColor: colors.bg},
   top: {flexDirection: 'row', alignItems: 'center', paddingTop: 14, paddingBottom: 12,
         paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth,
