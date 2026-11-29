@@ -359,7 +359,11 @@ const styles = StyleSheet.create(tvStyles({
           paddingHorizontal: 24, paddingTop: 28, paddingBottom: 18, gap: 12},
   top: {width: '100%', alignItems: 'center', gap: 10},
   // רק האמצע מתכווץ: הכפתורים למטה לא זזים לעולם.
-  mid: {flex: 1, width: '100%', justifyContent: 'center', gap: 12},
+  //
+  // flex-start ולא center: במרכוז נוצר חלל ריק בין הגלולות ל"מה חדש"
+  // והמסך נראה חצוי לשניים. כאן התוכן ממשיך ישר מתחת לכותרת, והאוויר
+  // שנשאר יושב כולו מעל הכפתורים — שם הוא נראה כמו נשימה ולא כמו חור.
+  mid: {flex: 1, width: '100%', justifyContent: 'flex-start', gap: 12},
   actions: {width: '100%', gap: 6},
 
   chip: {color: colors.warning, fontSize: 13, fontWeight: '800', paddingVertical: 5,
