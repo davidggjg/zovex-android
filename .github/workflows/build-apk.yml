@@ -127,6 +127,9 @@ jobs:
       - name: בדיקת קישורי שיתוף
         run: node scripts/test-share-link.js
 
+      - name: בדיקת מסך העדכון
+        run: node scripts/test-update-screen.js
+
       # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)
