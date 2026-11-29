@@ -132,7 +132,7 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
 
               {/* היסטוריית ההודעות */}
               {loading ? (
-                <View style={styles.loadingBox}><ActivityIndicator color="#e50914" /></View>
+                <View style={styles.loadingBox}><ActivityIndicator color="#E50924" /></View>
               ) : (
                 <ScrollView ref={scrollRef} style={styles.chat} contentContainerStyle={{paddingVertical: 8}}>
                   {messages.length === 0 ? (
@@ -210,7 +210,7 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
     backgroundColor: '#222', borderWidth: 1, borderColor: '#333',
   },
-  kindBtnOn: {backgroundColor: '#e50914', borderColor: '#e50914'},
+  kindBtnOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
   kindTxt: {color: '#bbb', fontSize: 13, fontWeight: '600'},
   kindTxtOn: {color: '#fff'},
   gateBox: {alignItems: 'center', paddingVertical: 34, paddingHorizontal: 20, gap: 12},
@@ -229,10 +229,10 @@ const styles = StyleSheet.create(tvStyles({
   rowRight: {justifyContent: 'flex-end'},
   rowLeft: {justifyContent: 'flex-start'},
   bubble: {maxWidth: '82%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8},
-  bubbleMine: {backgroundColor: '#e50914', borderBottomRightRadius: 4},
+  bubbleMine: {backgroundColor: '#E50924', borderBottomRightRadius: 4},
   bubbleAdmin: {backgroundColor: '#262626', borderBottomLeftRadius: 4},
   bubbleKind: {color: 'rgba(255,255,255,0.75)', fontSize: 11, marginBottom: 2, textAlign: 'right'},
-  adminName: {color: '#e50914', fontSize: 11, fontWeight: '700', marginBottom: 2},
+  adminName: {color: '#E50924', fontSize: 11, fontWeight: '700', marginBottom: 2},
   bubbleTxt: {color: '#eee', fontSize: 14, textAlign: 'right', lineHeight: 20},
   bubbleTxtMine: {color: '#fff'},
   inputRow: {flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 8},
@@ -241,7 +241,7 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 14, paddingVertical: 10, maxHeight: 100, fontSize: 14,
     borderWidth: 1, borderColor: '#2a2a2a',
   },
-  sendBtn: {backgroundColor: '#e50914', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12},
+  sendBtn: {backgroundColor: '#E50924', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12},
   sendBtnOff: {backgroundColor: '#3a1416'},
   sendTxt: {color: '#fff', fontWeight: '800', fontSize: 14},
   tgRow: {alignItems: 'center', paddingTop: 12},

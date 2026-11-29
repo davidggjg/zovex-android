@@ -91,7 +91,7 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, marginLeft: 8,
     backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#2a2a2a',
   },
-  tabOn: {backgroundColor: '#e50914', borderColor: '#e50914'},
+  tabOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
   tabTxt: {color: '#aaa', fontSize: 13, fontWeight: '700'},
   tabTxtOn: {color: '#fff'},
 

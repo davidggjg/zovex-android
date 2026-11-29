@@ -23,7 +23,7 @@ import {
   fetchJobStatus, fmtBytes, fmtEta,
 } from '../api/savedUpload';
 
-const RED = '#e50914';
+const RED = '#E50924';
 
 function Bar({pct, color}) {
   return (

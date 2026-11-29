@@ -974,9 +974,9 @@ const FreeBar = memo(function FreeBar({onSupport}) {
 const fbStyles = StyleSheet.create(tvStyles({
   wrap: {
     alignItems: 'center',
-    backgroundColor: 'rgba(229,9,20,0.10)',
+    backgroundColor: 'rgba(229,9,36,0.10)',
     borderTopWidth: 1, borderBottomWidth: 1,
-    borderColor: 'rgba(229,9,20,0.35)',
+    borderColor: 'rgba(229,9,36,0.35)',
     paddingHorizontal: 12, paddingVertical: 7,
   },
   main: {flex: 1, paddingVertical: 2, paddingHorizontal: 4},
@@ -3079,7 +3079,7 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 14, paddingBottom: 6, gap: 8,
   },
   activeCatChip: {
-    backgroundColor: 'rgba(229,9,20,0.18)', borderWidth: 1, borderColor: colors.primary,
+    backgroundColor: 'rgba(229,9,36,0.18)', borderWidth: 1, borderColor: colors.primary,
     borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
   },
   activeCatChipTxt: {color: colors.primary, fontSize: 13, fontWeight: '700'},

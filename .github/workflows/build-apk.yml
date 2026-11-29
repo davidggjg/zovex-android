@@ -118,6 +118,12 @@ jobs:
       - name: Check zv-auth protocol
         run: node scripts/test-zv-auth.js
 
+      # עקביות ויזואלית. אף אחת מהתקלות שם אינה שבורה בפני עצמה, ולכן
+      # אף אחת לא נתפסת בעין — הן מצטברות לתחושת "לא נוח" שאי אפשר
+      # לנקוב בשמה.
+      - name: Check design consistency
+        run: node scripts/test-design.js
+
       # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)

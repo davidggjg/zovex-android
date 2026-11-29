@@ -128,7 +128,7 @@ export default function TvNativePlayer({
         }}
       />
       {!ready && !failed && (
-        <ActivityIndicator style={styles.center} color="#e50914" size="large" />
+        <ActivityIndicator style={styles.center} color="#E50924" size="large" />
       )}
       {failed && (
         <View style={styles.center}>

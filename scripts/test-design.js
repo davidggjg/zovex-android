@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+/**
+ * test-design — עקביות ויזואלית.
+ *
+ * למה בדיקה אוטומטית ולא עין: אף אחת מהתקלות כאן אינה שבורה בפני
+ * עצמה, ולכן אף אחת מהן לא נתפסת בבדיקה ידנית. הן מצטברות לתחושה
+ * של "לא נוח" שאי אפשר לנקוב בשמה — וזה בדיוק מה שדווח מהשטח.
+ *
+ *     node scripts/test-design.js
+ */
+const fs = require('fs');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+let pass = 0, fail = 0;
+const t = (name, cond, extra) => {
+  if (cond) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; console.log('  ✗ ' + name + (extra ? '\n      ' + extra : '')); }
+};
+
+// המסכים שמשתמש רואה. מסכי האדמין אינם חלק מהמוצר ואינם נבדקים כאן.
+function userFacing() {
+  const out = [];
+  const walk = d => {
+    for (const e of fs.readdirSync(d, {withFileTypes: true})) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { walk(p); continue; }
+      if (!e.name.endsWith('.js')) continue;
+      if (/Admin|SavedUpload/.test(e.name)) continue;
+      out.push(p);
+    }
+  };
+  walk(path.join(root, 'src'));
+  return out;
+}
+const files = userFacing();
+const read = p => fs.readFileSync(p, 'utf8');
+const rel = p => path.relative(root, p);
+
+console.log('\n1. אדום אחד, לא שניים');
+// אדום המותג הוא #E50924. #e50914 (האדום של נטפליקס) נבדל ממנו בספרה
+// אחת, והיה פזור בשבעה קבצים. שני אדומים כמעט-זהים על אותו מסך הם
+// חוסר דיוק שמרגישים בלי לדעת לנקוב בשמו.
+const reds = [];
+for (const f of files) {
+  read(f).split('\n').forEach((l, i) => {
+    if (/^\s*(\/\/|\*)/.test(l)) return;
+    if (/#[eE]50914\b/.test(l) || /rgba\(\s*229,\s*9,\s*20\s*,/.test(l)) {
+      reds.push(`${rel(f)}:${i + 1}`);
+    }
+  });
+}
+t('אין #e50914 בשום מקום', reds, []);
+t('הפלטה מגדירה #E50924', /primary: '#E50924'/.test(read(path.join(root, 'src/theme/tokens.js'))), true);
+
+console.log('\n2. ה-✕ באותה פינה בכל מסך');
+// המשתמש לומד איפה סוגרים. כשזה זז בין מסכים הוא מפסיק לסמוך על מה
+// שהוא כבר יודע.
+const right = [];
+for (const f of files) {
+  const s = read(f);
+  for (const m of s.matchAll(/\{[^{}]*position:\s*'absolute'[^{}]*\}/g)) {
+    const blk = m.group ? m.group(0) : m[0];
+    if (!/\bright:\s*\d/.test(blk) || /left:\s*0/.test(blk)) continue;
+    // רק כפתורי סגירה/חזרה
+    const name = (s.slice(0, m.index).match(/(\w+):\s*$/m) || [])[1] || '';
+    if (/close|back/i.test(name)) right.push(`${rel(f)} → ${name}`);
+  }
+}
+t('אין כפתור סגירה שמוצב מימין', right, []);
+for (const [f, re] of [
+  ['src/screens/LegalScreen.js', /topBar: \{[\s\S]{0,400}?flexDirection: 'row'/],
+  ['src/screens/SettingsScreen.js', /top: \{flexDirection: 'row'/],
+]) {
+  t(`${path.basename(f)} — ✕ בשמאל`, re.test(read(path.join(root, f))), true);
+}
+
+console.log('\n3. בלי אימוג\'י כאייקוני ממשק');
+// כל מכשיר מצייר אימוג'י בגודל, בצבע ובעובי משלו, ולכן רשימה שמשתמשת
+// בהם נראית כאוסף של דברים זרים. בטקסט שהמשתמש קורא הם בסדר גמור.
+// מפשיטים הערות לפני הסריקה: ההערה בתפריט *מונה* את האימוג'י שהוסרו
+// ומסבירה למה, וסריקה נאיבית נופלת בדיוק על ההסבר. זו אותה מלכודת
+// שתפסה את בדיקת ה-TvFocusable, ולכן היא מטופלת כאן מראש.
+const stripComments = txt => txt
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+const menu = stripComments(read(path.join(root, 'src/screens/HomeScreen.js')));
+const block = menu.slice(menu.indexOf('userMenuBox'), menu.indexOf('userMenuBox') + 4000);
+for (const e of ['📋', '⚙️', '📄', '💬', '🚪', '🧹']) {
+  t(`אין ${e} בתפריט המשתמש`, !block.includes(e));
+}
+
+console.log('\n4. התחתית לא מכסה תוכן');
+const home = read(path.join(root, 'src/screens/HomeScreen.js'));
+const bc = Number((home.match(/const BOTTOM_CHROME = (\d+)/) || [])[1] || 0);
+t('BOTTOM_CHROME מוגדר', bc > 0, String(bc));
+t('כל רשימה אנכית מפנה לו מקום',
+  /rowsListContent: \{paddingBottom: IS_TV \? \d+ : BOTTOM_CHROME\}/.test(home)
+  && /grid: \{[\s\S]{0,200}BOTTOM_CHROME\}/.test(home), true);
+t('באנר הפרסומת הוסר', !fs.existsSync(path.join(root, 'src/components/AdBanner.js')), true);
+t('הסרגל מחובר לקצה ולא מרחף',
+  /bottomNavWrap: \{\s*position: 'absolute', left: 0, right: 0, bottom: 0/.test(home), true);
+
+console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
+process.exit(fail === 0 ? 0 : 1);

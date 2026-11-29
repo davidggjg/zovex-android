@@ -110,7 +110,7 @@ export default function LiveChannelModal({channel, onPlay, onClose}) {
 
             {programs === null ? (
               <View style={s.loading}>
-                <ActivityIndicator color="#e50914" />
+                <ActivityIndicator color="#E50924" />
                 <Text style={s.loadingTxt}>טוען לוח שידורים…</Text>
               </View>
             ) : upcoming.length > 0 ? (
@@ -167,7 +167,7 @@ const s = StyleSheet.create(tvStyles({
   title: {color: '#fff', fontSize: 20, fontWeight: '800', textAlign: 'right', marginBottom: 8},
   liveTag: {
     flexDirection: 'row-reverse', alignItems: 'center', alignSelf: 'flex-end',
-    backgroundColor: '#e50914', borderRadius: 20, paddingHorizontal: 12,
+    backgroundColor: '#E50924', borderRadius: 20, paddingHorizontal: 12,
     paddingVertical: 4, marginBottom: 14, gap: 6,
   },
   liveDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff'},
@@ -175,9 +175,9 @@ const s = StyleSheet.create(tvStyles({
   nowBox: {marginBottom: 16},
   nowLabel: {color: '#ddd', fontSize: 13, fontWeight: '700', textAlign: 'right', marginBottom: 4},
   nowTitle: {color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'right'},
-  nowTime: {color: '#e50914', fontSize: 13, textAlign: 'right', marginTop: 2},
+  nowTime: {color: '#E50924', fontSize: 13, textAlign: 'right', marginTop: 2},
   nowDesc: {color: '#bbb', fontSize: 13, lineHeight: 20, textAlign: 'right', marginTop: 6},
-  playBtn: {backgroundColor: '#e50914', borderRadius: 12, paddingVertical: 14, alignItems: 'center'},
+  playBtn: {backgroundColor: '#E50924', borderRadius: 12, paddingVertical: 14, alignItems: 'center'},
   playTxt: {color: '#fff', fontSize: 16, fontWeight: '800'},
   loading: {flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginTop: 22},
   loadingTxt: {color: '#888', fontSize: 13},
@@ -188,19 +188,19 @@ const s = StyleSheet.create(tvStyles({
     backgroundColor: '#1a1a1a', borderRadius: 12, padding: 10, marginBottom: 8,
     borderWidth: 1, borderColor: '#2a2a2a',
   },
-  rowNow: {backgroundColor: 'rgba(229,9,20,0.12)', borderColor: '#e50914'},
+  rowNow: {backgroundColor: 'rgba(229,9,36,0.12)', borderColor: '#E50924'},
   rowTime: {color: '#888', fontSize: 14, fontWeight: '800', width: 46, textAlign: 'center'},
-  rowTimeNow: {color: '#e50914'},
+  rowTimeNow: {color: '#E50924'},
   rowBody: {flex: 1},
   rowTitle: {color: '#fff', fontSize: 14, fontWeight: '700', textAlign: 'right'},
   rowTitleNow: {fontWeight: '800'},
   rowDesc: {color: '#888', fontSize: 12, textAlign: 'right', marginTop: 2},
-  rowLive: {color: '#e50914', fontSize: 12, fontWeight: '800'},
+  rowLive: {color: '#E50924', fontSize: 12, fontWeight: '800'},
   remindBtn: {
     borderWidth: 1, borderColor: '#444', borderRadius: 8,
     paddingHorizontal: 10, paddingVertical: 6,
   },
-  remindBtnOn: {backgroundColor: '#e50914', borderColor: '#e50914'},
+  remindBtnOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
   remindTxt: {color: '#bbb', fontSize: 12, fontWeight: '700'},
   remindTxtOn: {color: '#fff'},
 }));

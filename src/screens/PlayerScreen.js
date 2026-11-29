@@ -326,7 +326,7 @@ function postMsg(m){try{window.ReactNativeWebView&&window.ReactNativeWebView.pos
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes fadeInOut{0%{opacity:0;transform:translateY(-50%) scale(.7)}25%{opacity:1;transform:translateY(-50%) scale(1.1)}70%{opacity:1}100%{opacity:0}}
 @keyframes resumeFade{0%{opacity:0;transform:translateX(-50%) translateY(-8px)}15%{opacity:1;transform:translateX(-50%) translateY(0)}80%{opacity:1}100%{opacity:0}}
-@keyframes liveDot{0%,100%{box-shadow:0 0 0 0 rgba(229,9,20,.6)}50%{box-shadow:0 0 0 6px rgba(229,9,20,0)}}
+@keyframes liveDot{0%,100%{box-shadow:0 0 0 0 rgba(229,9,36,.6)}50%{box-shadow:0 0 0 6px rgba(229,9,36,0)}}
 /* דילוג: הדיסקית נכנסת רכה וגדלה קלות ביציאה — אותה תנועה שיש לנגן
    הנייטיב, כדי ששני הנגנים יראו זהים. אין יותר ריבוע קופץ. */
 @keyframes skipPulse{0%{opacity:0;transform:scale(.82)}18%{opacity:1;transform:scale(1)}62%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}
@@ -377,7 +377,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
   display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;font-size:20px}
 #timestr{color:rgba(255,255,255,.75);font:12px Arial;white-space:nowrap}
 .livedot{display:inline-flex;align-items:center;gap:6px;color:#fff;font:900 12px Arial}
-.livedot span{width:8px;height:8px;border-radius:50%;background:#e50914;display:inline-block;animation:liveDot 1.5s ease-in-out infinite}
+.livedot span{width:8px;height:8px;border-radius:50%;background:#E50924;display:inline-block;animation:liveDot 1.5s ease-in-out infinite}
 /* חלון המהירות. יושב מעל הפקדים ונסגר בלחיצה מחוץ לו. */
 #ratesheet{display:none;position:absolute;right:16px;bottom:96px;z-index:60;
   background:rgba(22,24,30,0.97);border-radius:14px;padding:12px 10px;min-width:170px;
