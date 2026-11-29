@@ -3029,12 +3029,6 @@ const styles = StyleSheet.create(tvStyles({
   },
   catsModalBtnTxt: {color: colors.text, fontSize: Math.round(14 * UI_SCALE), fontWeight: '700'},
 
-  // ── Modal shared ──
-  // ‎flex-end‎: הגיליון נצמד לתחתית. משמש רק את תפריט המשתמש.
-  modalOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
 
   // ── Netflix-style category overlay ──
   catOverlay: {
@@ -3061,38 +3055,6 @@ const styles = StyleSheet.create(tvStyles({
   },
   catCloseTxt: {color: '#000', fontSize: 22, fontWeight: '700'},
 
-  // ── User menu modal ──
-  // גיליון תחתון ולא תיבה מרחפת במרכז: הוא נפתח מלשונית "שלי" שנמצאת
-  // בתחתית, ולכן זה גם המקום שאליו האצבע כבר שם.
-  userMenuBox: {
-    backgroundColor: colors.surface, width: '100%',
-    borderTopLeftRadius: 22, borderTopRightRadius: 22,
-    paddingTop: 18, paddingBottom: 28, paddingHorizontal: 16,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
-  },
-  menuHead: {flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
-             paddingHorizontal: 4, paddingBottom: 16},
-  menuHeadTxt: {flex: 1, alignItems: 'flex-end'},
-  menuAvatarLetter: {color: '#fff', fontSize: 20, fontWeight: '800'},
-  menuGroup: {backgroundColor: colors.surfaceElevated, borderRadius: 14,
-              overflow: 'hidden', marginBottom: 12},
-  menuChev: {color: colors.textMuted, fontSize: 20, lineHeight: 22},
-  menuSignOut: {color: colors.primary, fontWeight: '800'},
-  menuAvatar: {width: 48, height: 48, borderRadius: 24},
-  menuAvatarFallback: {
-    width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  menuName: {color: colors.text, fontSize: 16, fontWeight: '800'},
-  menuEmail: {color: colors.textMuted, fontSize: 12, marginTop: 2},
-  // ‎row-reverse‎: הטקסט נצמד לימין והשברון לשמאל, בכל שורה באותו מקום.
-  menuItem: {flexDirection: 'row-reverse', alignItems: 'center',
-             justifyContent: 'space-between',
-             paddingVertical: 15, paddingHorizontal: 16,
-             borderBottomWidth: StyleSheet.hairlineWidth,
-             borderBottomColor: colors.border},
-  menuItemLast: {borderBottomWidth: 0},
-  menuItemText: {color: colors.text, fontSize: 15, fontWeight: '600'},
 
   // ── Netflix rows ──
   // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
