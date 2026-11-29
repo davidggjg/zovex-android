@@ -31,8 +31,15 @@ export default function LegalScreen({route, navigation}) {
         <View style={styles.backBtn} />
       </View>
 
+      {/* ── למה ה-style הזה חובה ────────────────────────────────────────
+          ScrollView **אופקי** בתוך מיכל אנכי לא יודע מה הגובה שלו: הוא
+          נמתח על השטח הפנוי במקום לתפוס את גובה השורה שלו, והתוכן
+          שמתחתיו נדרס עליו. בסרטון מהשטח רואים את הטקסט של "אודות
+          ZOVEX" יושב על גבי הצ'יפים.
+          ‎flexGrow:0‎ + ‎flexShrink:0‎ מצמידים אותו לגובה התוכן. */}
       <ScrollView
         horizontal
+        style={styles.tabsWrap}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tabs}>
         {LEGAL_DOCS.map((d, i) => (
@@ -86,6 +93,7 @@ const styles = StyleSheet.create(tvStyles({
   backTxt: {color: '#fff', fontSize: 20},
   topTitle: {color: '#fff', fontSize: 16, fontWeight: '800'},
 
+  tabsWrap: {flexGrow: 0, flexShrink: 0},
   tabs: {flexDirection: 'row-reverse', paddingHorizontal: 12, paddingVertical: 12, gap: 8},
   tab: {
     paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, marginLeft: 8,

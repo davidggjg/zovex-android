@@ -17,6 +17,7 @@ import {tvStyles} from './theme/tvScale';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import SettingsScreen from './screens/SettingsScreen';
+import AccountScreen from './screens/AccountScreen';
 import {initLanguage, onLanguageChange} from './i18n';
 import messaging from '@react-native-firebase/messaging';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
@@ -408,6 +409,7 @@ export default function App() {
         <Stack.Screen name="SavedUpload" component={SavedUploadScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Account" component={AccountScreen} />
       </Stack.Navigator>
     </NavigationContainer>
     </CrashBoundary>

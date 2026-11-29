@@ -551,7 +551,10 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
             {cast.length > 0 && (
               <View style={mdStyles.castSection}>
                 <Text style={mdStyles.castHeader}>שחקנים</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                {/* ‎hScroll‎: ScrollView אופקי במיכל אנכי נמתח על השטח
+                    הפנוי במקום לתפוס את גובה השורה שלו. ראה LegalScreen. */}
+                <ScrollView horizontal style={styles.hScroll}
+                  showsHorizontalScrollIndicator={false}
                   contentContainerStyle={mdStyles.castRow}>
                   {cast.map((c, i) => (
                     <View key={i} style={mdStyles.castItem}>
@@ -1393,8 +1396,7 @@ export default function HomeScreen({navigation, route}) {
   }, [user]);
   const [showSignIn, setShowSignIn] = useState(false);
   const [showCatModal, setShowCatModal] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  // סימון focus לפקדי הסרגל העליון בטלוויזיה (בטלפון נשאר תמיד false)
+    // סימון focus לפקדי הסרגל העליון בטלוויזיה (בטלפון נשאר תמיד false)
   // ארבעת מצבי ה-focus של פקדי הסרגל הוסרו. הם ישבו ב-state של מסך הבית
   // כולו, ולכן כל תזוזת חץ אל כפתור בסרגל או ממנו רינדרה מחדש את **כל**
   // המסך — כל השורות, כל הכרטיסים. הטבעת הלבנה מצוירת עכשיו בנייטיב,
@@ -1807,7 +1809,6 @@ export default function HomeScreen({navigation, route}) {
         return true;
       }
       if (showCatModal) { setShowCatModal(false); return true; }
-      if (showUserMenu) { setShowUserMenu(false); return true; }
       if (showSupport) { setShowSupport(false); return true; }
       // [tv_keyboard] יציאה ממצב הקלדה קודמת לניקוי החיפוש.
       // זהו הצעד שמחליף את ה-onBlur שהיה מכבה את מצב ההקלדה מעצמו (ראה
@@ -1824,10 +1825,20 @@ export default function HomeScreen({navigation, route}) {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showUserMenu, showSupport, search, searchTyping, category, showExit, showSearchScreen]);
+  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen]);
 
   // יציב, כי FreeBar עטוף ב-memo: פונקציה חדשה בכל רינדור הייתה מבטלת
   // את ה-memo ומצייר את הסרגל מחדש בכל לחיצה ובכל שינוי חיפוש.
+  // ── "שלי" פותח מסך, לא תפריט ──────────────────────────────────────
+  // תפריט קופץ הוא לבחירת פעולה מהירה, לא למקום שבו מנהלים חשבון.
+  // כמסך הוא נכנס להיסטוריית הניווט ("אחורה" עובד כצפוי), יש בו מקום
+  // לנשום, ואפשר להוסיף לו דברים בלי שייגמר הגובה.
+  const openAccount = useCallback(() => {
+    navigation.navigate('Account', {
+      user, historyCount: history.length, discordUrl: DISCORD_URL,
+    });
+  }, [navigation, user, history.length]);
+
   const openSupport = useCallback(() => setShowSupport(true), []);
 
   const showDonationModal = useCallback(cb => {
@@ -1939,6 +1950,21 @@ export default function HomeScreen({navigation, route}) {
     setShowSupport(true);
     navigation.setParams({openSupport: undefined});
   }, [route?.params?.openSupport, navigation]);
+
+  // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
+  // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
+  // הפעולות האלה כבר קיימות ונבדקו. כך אין עותק שני של אותה לוגיקה.
+  // הפרמטר מנוקה מיד, אחרת חזרה למסך הבית הייתה מריצה אותו שוב.
+  useEffect(() => {
+    const a = route?.params?.accountAction;
+    if (!a) return;
+    navigation.setParams({accountAction: undefined});
+    if (a === 'history') { setCategory('היסטוריה'); clearSearch(); }
+    else if (a === 'favorites') { setCategory('מועדפים'); clearSearch(); }
+    else if (a === 'downloads') { setCategory(DOWNLOADS_CATEGORY); clearSearch(); }
+    else if (a === 'clearHistory') handleClearHistory();
+    else if (a === 'signOut') signOut();
+  }, [route?.params?.accountAction, navigation, clearSearch, handleClearHistory, signOut]);
 
   const handlePlayDirect = useCallback(item => {
     const userId = user?.id || null;
@@ -2215,7 +2241,7 @@ export default function HomeScreen({navigation, route}) {
   // ראה למטה) — בלי שינוי בהתנהגות, רק מקום אחד להגדיר אותו.
   const UserAvatarBtn = user ? (
     <TvFocusable
-      onPress={() => setShowUserMenu(true)}
+      onPress={openAccount}
       style={styles.userBtn}>
       {user.picture ? (
         <Image source={{uri: user.picture}} style={styles.userAvatar} />
@@ -2340,7 +2366,8 @@ export default function HomeScreen({navigation, route}) {
   // "שלי". לפני התיקון נשארה "בית" מודגשת גם בתוך החיפוש, ויציאה הייתה
   // רק ב-✕ למעלה.
   const isSearchActive = showSearchScreen;
-  const isMineActive = showUserMenu;
+  // "שלי" הוא מסך נפרד, ולכן הוא אף פעם לא ה"פעיל" במסך הבית.
+  const isMineActive = false;
   const isHomeActive = category === 'הכל' && !search && !showSearchScreen;
   const isFavActive = category === 'מועדפים' && !showSearchScreen;
   // סוגר את דף החיפוש ומאפס אותו — אותה סגירה בדיוק כמו כפתור ה-✕ שבדף.
@@ -2375,7 +2402,7 @@ export default function HomeScreen({navigation, route}) {
           <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
         </TvFocusable>
         <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
-          onPress={() => (user ? setShowUserMenu(true) : startSignIn())}>
+          onPress={() => (user ? openAccount() : startSignIn())}>
           {user && user.picture ? (
             <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
           ) : (
@@ -2452,96 +2479,6 @@ export default function HomeScreen({navigation, route}) {
   );
 
   // ── User menu modal ──
-  const UserMenu = (
-    <Modal
-      visible={showUserMenu}
-      transparent
-      animationType="fade"
-      onRequestClose={() => setShowUserMenu(false)}>
-      {/* בטלפון השכבה סוגרת בלחיצה מחוץ לתפריט. בטלוויזיה היא View רגיל:
-          TouchableOpacity שמכסה מסך מלא הוא עוד יעד focus אפשרי שיכול
-          לבלוע את ה-D-pad, ואין בו צורך — יציאה היא כפתור Back, שכבר
-          מטופל. */}
-      <OverlayWrap
-        style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => setShowUserMenu(false)}>
-        <View style={styles.userMenuBox} onStartShouldSetResponder={() => true}>
-          {/* ── הכותרת ─────────────────────────────────────────────────
-              שורה אחת: תמונה, ולצידה השם והמייל. קודם הכול היה מרוכז
-              אחד מתחת לשני, וזה בזבז שליש מהגובה על כותרת. */}
-          <View style={styles.menuHead}>
-            <View style={styles.menuHeadTxt}>
-              <Text style={styles.menuName} numberOfLines={1}>
-                {user?.name || user?.given_name || ''}
-              </Text>
-              <Text style={styles.menuEmail} numberOfLines={1}>{user?.email || ''}</Text>
-            </View>
-            {user?.picture ? (
-              <Image source={{uri: user.picture}} style={styles.menuAvatar} />
-            ) : (
-              <View style={styles.menuAvatarFallback}>
-                <Text style={styles.menuAvatarLetter}>
-                  {(user?.given_name || user?.name || '?')[0]}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* ── הפריטים ────────────────────────────────────────────────
-              בלי אימוג'י. 📋 ⚙️ 📄 💬 🚪 נראים אחרת בכל מכשיר — גודל,
-              צבע ועובי שונים — ולכן הרשימה נראתה כאוסף של דברים זרים.
-              שורות טקסט עם שברון אחיד הן מה שמערכות ההפעלה עצמן עושות
-              ברשימות הגדרות, והן נסרקות מהר יותר.
-              הטקסט מיושר לימין כי קוראים אותו מימין; רשימה ממורכזת
-              מחייבת את העין לחפש את תחילת כל שורה מחדש. */}
-          <View style={styles.menuGroup}>
-            <TvFocusable
-              hasFocus={showUserMenu}
-              style={styles.menuItem}
-              onPress={() => { setShowUserMenu(false); setCategory('היסטוריה'); clearSearch(); }}>
-              <Text style={styles.menuChev}>‹</Text>
-              <Text style={styles.menuItemText}>היסטוריית צפייה</Text>
-            </TvFocusable>
-            {user?.id && history.length > 0 && (
-              <TvFocusable
-                style={styles.menuItem}
-                onPress={() => { setShowUserMenu(false); handleClearHistory(); }}>
-                <Text style={styles.menuChev}>‹</Text>
-                <Text style={styles.menuItemText}>נקה היסטוריה</Text>
-              </TvFocusable>
-            )}
-            <TvFocusable
-              style={styles.menuItem}
-              onPress={() => { setShowUserMenu(false); navigation.navigate('Settings'); }}>
-              <Text style={styles.menuChev}>‹</Text>
-              <Text style={styles.menuItemText}>הגדרות</Text>
-            </TvFocusable>
-            <TvFocusable
-              style={styles.menuItem}
-              onPress={() => { setShowUserMenu(false); navigation.navigate('Legal'); }}>
-              <Text style={styles.menuChev}>‹</Text>
-              <Text style={styles.menuItemText}>מידע ותנאים</Text>
-            </TvFocusable>
-            <TvFocusable
-              style={[styles.menuItem, styles.menuItemLast]}
-              onPress={() => { setShowUserMenu(false); Linking.openURL(DISCORD_URL).catch(() => {}); }}>
-              <Text style={styles.menuChev}>‹</Text>
-              <Text style={styles.menuItemText}>שרת הדיסקורד</Text>
-            </TvFocusable>
-          </View>
-
-          {/* יציאה בקבוצה נפרדת: היא לא ניווט, והיא היחידה שאי אפשר
-              לבטל בלחיצה אחת. ערבוב שלה ברשימה הופך אותה ליעד קל מדי. */}
-          <TvFocusable
-            style={[styles.menuItem, styles.menuGroup, styles.menuItemLast]}
-            onPress={() => { setShowUserMenu(false); signOut(); }}>
-            <Text style={[styles.menuItemText, styles.menuSignOut]}>יציאה מהחשבון</Text>
-          </TvFocusable>
-        </View>
-      </OverlayWrap>
-    </Modal>
-  );
 
   // ── דף חיפוש ייעודי (טלפון בלבד) ─────────────────────────────────────────
   //
@@ -2583,7 +2520,8 @@ export default function HomeScreen({navigation, route}) {
       {/* חיפוש חכם יותר: ז'אנר ושנה, מצטרפים לטקסט ולא מחליפים אותו.
           דוד: "שאפשר לחפש לפי ז'אנרים שנת יציאה... חיפוש חכם יותר". */}
       <View style={styles.searchFilters}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        <ScrollView horizontal style={styles.hScroll}
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           <TvFocusable
             style={[styles.filterChip, searchFilterCat === 'הכל' && styles.filterChipActive]}
@@ -2602,7 +2540,8 @@ export default function HomeScreen({navigation, route}) {
             </TvFocusable>
           ))}
         </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        <ScrollView horizontal style={styles.hScroll}
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           {YEAR_FILTERS.map(f => (
             <TvFocusable key={f.key}
@@ -2819,7 +2758,6 @@ export default function HomeScreen({navigation, route}) {
       )}
 
       {CatModal}
-      {UserMenu}
 
       {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
           חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
@@ -3064,6 +3002,8 @@ const styles = StyleSheet.create(tvStyles({
   },
   // ── צ'יפי סינון (ז'אנר/שנה)) בדף החיפוש ──
   searchFilters: {paddingBottom: 6},
+  // כל ScrollView אופקי במיכל אנכי חייב את זה — ראה LegalScreen.
+  hScroll: {flexGrow: 0, flexShrink: 0},
   filterRow: {flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 5},
   filterChip: {
     paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill,
