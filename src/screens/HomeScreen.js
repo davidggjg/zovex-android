@@ -27,6 +27,7 @@ import {tvStyles, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
 import {setCurrentEmail} from '../api/access';
 import {setGoogleSub} from '../api/userStore';
+import {shareUrlFor} from '../utils/shareLink';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchMovies,
@@ -376,9 +377,7 @@ function MovieDetailModal({
   // שמבלבלת את React ומייצרת התנהגות לא צפויה בדיוק במסך הזה.
   const onShare = useCallback(() => {
     if (!item) return;
-    const base = item.custom_slug
-      ? `${MAIN_SITE}/${item.custom_slug}/watch`
-      : `${MAIN_SITE}/watch?id=${encodeURIComponent(item.id || '')}`;
+    const base = shareUrlFor(item);
     Share.share({message: `${displayTitle}\n${base}`}).catch(() => {});
   }, [item, displayTitle]);
 
