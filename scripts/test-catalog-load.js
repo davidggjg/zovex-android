@@ -82,7 +82,22 @@ const reset = () => { hits = []; release = []; api.clearCache(); };
   t('ריענון יזום כן פונה לרשת', hits.length, 2);
   await flush(); await p2;
 
-  console.log('\n4. כשל נשמר ונגיש למסך הריק');
+  console.log('\n4. המיפוי לא יוצר עותק של הקטלוג');
+  // 27,000 פריטים. עותק שני שחי במקביל לראשון הוא שיא זיכרון מיותר,
+  // וזה בדיוק מה שמפיל קופסת טלוויזיה ישנה.
+  reset();
+  const src = [{id: 'a', thumbnail_url: '/p.png'}, {id: 'b', thumbnail_url: 'https://x/p.png'}];
+  global.fetch = async () => ({
+    ok: true, status: 200, headers: {get: () => '7'}, json: async () => src,
+  });
+  const got = await api.fetchMovies();
+  t('אותו מערך, לא חדש', got === src, true);
+  t('אותם אובייקטים', got[0] === src[0], true);
+  t('ונתיב יחסי הפך לכתובת מלאה',
+    got[0].thumbnail_url, 'https://zovex.duckdns.org/p.png');
+  t('וכתובת מלאה לא נגעו בה', got[1].thumbnail_url, 'https://x/p.png');
+
+  console.log('\n5. כשל נשמר ונגיש למסך הריק');
   reset();
   global.fetch = async () => ({ok: false, status: 503});
   const empty = await api.fetchMovies();

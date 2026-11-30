@@ -54,8 +54,19 @@ function resolveImage(url) {
   return url;
 }
 
+// במקום, ולא ‎map‎ עם העתק.
+//
+// הקטלוג הוא 27,000 פריטים. ‎{...m}‎ יצר עותק של כל אחד מהם, כלומר מערך
+// שני שלם שחי במקביל לראשון עד שאוסף הזבל מגיע. המערך שהתקבל מ-JSON.parse
+// שייך לנו בלבד ואיש לא ראה אותו עדיין, ולכן שינוי במקום הוא בטוח כאן —
+// והוא חוסך את השיא הזה. על טלפון זה בזבוז; על קופסת טלוויזיה ישנה זה
+// ההבדל בין לעבוד לבין להיגמר בזיכרון.
 function _mapImages(raw) {
-  return raw.map(m => (m && m.thumbnail_url ? {...m, thumbnail_url: resolveImage(m.thumbnail_url)} : m));
+  for (let i = 0; i < raw.length; i++) {
+    const m = raw[i];
+    if (m && m.thumbnail_url) m.thumbnail_url = resolveImage(m.thumbnail_url);
+  }
+  return raw;
 }
 
 // הקטלוג המלא (בלי description — נמשך לפי דרישה). בלי ?t=<now> כדי שה-ETag
@@ -306,7 +317,7 @@ export async function fetchFavoriteIds(userId) {
 // לכיבוי בדיקת העדכונים: הוא היה 1.0.42 מול 1.0.43 בבנייה, והשרת הכריז
 // על 1.0.41 — כלומר כל משתמש נענה "אתה מעודכן" לנצח.
 // שלב check-version-sync ב-build-apk.yml מפיל את הבנייה אם השניים נפרדים.
-export const APP_VERSION = '1.0.83';
+export const APP_VERSION = '1.0.84';
 
 export async function sendFeedback({userId, name, email, text, kind}) {
   if (!userId || !text) return false;
