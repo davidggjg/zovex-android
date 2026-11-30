@@ -18,6 +18,29 @@ let _moviesCacheTime = 0;
 let _moviesCacheVersion = null;
 const CACHE_MS = 5 * 60 * 1000;
 
+// ── בקשה אחת בכל רגע נתון ───────────────────────────────────────────────────
+//
+// הקטלוג המלא שוקל כ-18MB. המטמון מונע משיכה *חוזרת*, אבל הוא לא מונע שתי
+// משיכות **במקביל**: כל עוד הראשונה לא חזרה, ‎_moviesCache‎ עדיין null וכל
+// קריאה נוספת יוצאת לדרך בעצמה.
+//
+// זה בדיוק מה שקרה למשתמש מחובר. מסך הבית טוען בעקבות ‎user‎, והמשתמש השמור
+// נקרא מהאחסון אחרי הרינדור הראשון — כלומר הטעינה רצה פעמיים: פעם כאורח
+// ופעם כמחובר, בהפרש של מילישניות. שתי משיכות של 18MB בו-זמנית, ושני פענוחי
+// JSON של אותו גודל, הן יותר ממה שמכשיר חלש מחזיק — והתוצאה היא בדיוק מה
+// שדווח: מחובר אין תכנים, מנותק יש. מנותק אין משתמש שמור, ולכן יש טעינה אחת.
+//
+// המנעול כאן מצרף כל קורא נוסף לבקשה שכבר בדרך. זה נכון לכל הקוראים, גם
+// לחזרה מהרקע ולסקר הגרסה, ולא רק למקרה שהתגלה.
+const _inflight = new Map();
+function once(key, run) {
+  const live = _inflight.get(key);
+  if (live) return live;
+  const p = run().finally(() => { _inflight.delete(key); });
+  _inflight.set(key, p);
+  return p;
+}
+
 // Some thumbnail_url values (mainly live-channel logos) are root-relative
 // paths like "/zovex/live-logos/kan11.png" - that's fine for the web app
 // (same origin), but React Native's <Image> needs a real absolute URL or it
@@ -40,32 +63,40 @@ function _mapImages(raw) {
 export async function fetchMovies() {
   const now = Date.now();
   if (_moviesCache && now - _moviesCacheTime < CACHE_MS) return _moviesCache;
-  try {
-    const res = await fetch(LITE_URL);
-    if (!res.ok) throw new Error('fetch failed');
-    const raw = await res.json();
-    const data = _mapImages(raw);
-    _moviesCache = data;
-    _moviesCacheTime = now;
-    _moviesCacheVersion = _headerVersion(res);
-    return data;
-  } catch {
-    return _moviesCache || [];
-  }
+  return once('full', async () => {
+    try {
+      const res = await fetch(LITE_URL);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const raw = await res.json();
+      const data = _mapImages(raw);
+      _moviesCache = data;
+      _moviesCacheTime = Date.now();
+      _moviesCacheVersion = _headerVersion(res);
+      _lastError = '';
+      return data;
+    } catch (e) {
+      _lastError = String((e && e.message) || e);
+      return _moviesCache || [];
+    }
+  });
 }
 
 // ציור ראשון מהיר: 800 הפריטים החדשים ביותר בלבד. משמש לפריים הראשון של
 // מסך הבית; ברקע קוראים ל-fetchMovies() כדי להשלים את השאר. לא נכתב ל-cache
 // כדי לא לדרוס את הקטלוג המלא.
 export async function fetchMoviesFast() {
-  try {
-    const res = await fetch(LITE_URL + '?limit=800');
-    if (!res.ok) throw new Error('fetch failed');
-    const raw = await res.json();
-    return _mapImages(raw);
-  } catch {
-    return _moviesCache || [];
-  }
+  return once('fast', async () => {
+    try {
+      const res = await fetch(LITE_URL + '?limit=800');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const raw = await res.json();
+      _lastError = '';
+      return _mapImages(raw);
+    } catch (e) {
+      _lastError = String((e && e.message) || e);
+      return _moviesCache || [];
+    }
+  });
 }
 
 // פריט בודד עם ה-description המלא, נמשך כשפותחים סרט. השרת מחזיר Cache-Control
@@ -91,6 +122,19 @@ export function clearCache() {
   _moviesCache = null;
   _moviesCacheTime = 0;
   _moviesCacheVersion = null;
+  // גם הבקשות שבדרך: ריענון יזום של המשתמש אמור להביא נתונים חדשים, לא
+  // להצטרף לבקשה שיצאה לפני השינוי שהוא בא לראות.
+  _inflight.clear();
+}
+
+// ── למה אין תוכן ────────────────────────────────────────────────────────────
+// כל כשל כאן מוחזר כרשימה ריקה, וזה נכון — מסך ריק עדיף על קריסה. אבל בלי
+// לשמור את הסיבה, "אין תכנים" הוא מסך שאי אפשר לאבחן, ובדיוק זה קרה: דווח
+// שאין תוכן ולא היה שום מידע על מה נכשל. הסיבה האחרונה נשמרת כאן ומוצגת
+// במסך הריק.
+let _lastError = '';
+export function lastLoadError() {
+  return _lastError;
 }
 
 // ── זיהוי שינוי בקטלוג ───────────────────────────────────────────────────────
@@ -262,7 +306,7 @@ export async function fetchFavoriteIds(userId) {
 // לכיבוי בדיקת העדכונים: הוא היה 1.0.42 מול 1.0.43 בבנייה, והשרת הכריז
 // על 1.0.41 — כלומר כל משתמש נענה "אתה מעודכן" לנצח.
 // שלב check-version-sync ב-build-apk.yml מפיל את הבנייה אם השניים נפרדים.
-export const APP_VERSION = '1.0.82';
+export const APP_VERSION = '1.0.83';
 
 export async function sendFeedback({userId, name, email, text, kind}) {
   if (!userId || !text) return false;

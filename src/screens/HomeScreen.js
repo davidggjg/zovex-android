@@ -43,6 +43,7 @@ import {
   removeFavorite,
   clearCache,
   isCatalogStale,
+  lastLoadError,
 } from '../api/movies';
 import {WebView} from 'react-native-webview';
 import {catName, genreName, isRTL, pinLeft, pinRight, t} from '../i18n';
@@ -1529,7 +1530,11 @@ export default function HomeScreen({navigation, route}) {
     setRefreshing(false);
   }, []);
 
-  useEffect(() => { load(false, user); }, [load, user]);
+  // ‎user‎ הוא אובייקט, ומזהה האובייקט משתנה בכל קריאה מהאחסון — ולכן תלות
+  // בו גררה טעינה נוספת של הקטלוג בכל פעם שהמשתמש נטען מחדש, גם כשמדובר
+  // באותו אדם בדיוק. התלות היא במזהה עצמו, שהוא מחרוזת.
+  const uid = user?.id || null;
+  useEffect(() => { load(false, user); }, [load, uid]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // The app process often stays alive in the background for a long time on
   // Android, and nothing was refetching movies.json in that case - once
@@ -1565,7 +1570,7 @@ export default function HomeScreen({navigation, route}) {
       if (state === 'active') { load(false, user); syncIfChanged(); }
     });
     return () => sub.remove();
-  }, [load, user, syncIfChanged]);
+  }, [load, uid, syncIfChanged]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -1574,15 +1579,25 @@ export default function HomeScreen({navigation, route}) {
     return () => clearInterval(id);
   }, [syncIfChanged]);
 
-  // רק כשאין תוכן: שואלים את מודול האימות למה. במצב תקין זה לא רץ.
+  // רק כשאין תוכן: אומרים למה. במצב תקין זה לא רץ.
+  //
+  // קודם נבדק כאן רק האימות, ולכן כשהסשן היה תקין והמשיכה עצמה נכשלה
+  // המסך נשאר ריק בלי מילה — וזה בדיוק המצב שדווח. שתי הסיבות נבדקות
+  // עכשיו, לפי הסדר: קודם אימות, ואם הוא תקין — הכשל האחרון של המשיכה.
   useEffect(() => {
     if (movies.length > 0) { setZvFail(''); return; }
-    NativeModules.ZvAuth?.status?.().then(st => {
-      if (!st || st.hasSession) { setZvFail(''); return; }
+    const net = () => {
+      const e = lastLoadError();
+      setZvFail(e ? `לא הצלחנו למשוך את הקטלוג\n(${e})` : '');
+    };
+    const mod = NativeModules.ZvAuth?.status;
+    if (!mod) { net(); return; }
+    mod().then(st => {
+      if (!st || st.hasSession) { net(); return; }
       const why = st.blocked ? 'הגישה נחסמה'
         : (st.lastError || 'לא הצלחנו לאמת את האפליקציה מול השרת');
       setZvFail(`${why}\n(${st.keyMode || '?'} · Integrity: ${st.integrity || '—'})`);
-    }).catch(() => {});
+    }).catch(net);
   }, [movies.length]);
 
   const refreshDownloads = useCallback(() => {
