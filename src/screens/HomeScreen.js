@@ -1337,6 +1337,12 @@ export default function HomeScreen({navigation, route}) {
   // ‎closeSearchScreen‎ מוגדר הרבה אחרי openAccount בקובץ הזה; ref שומר
   // הפניה אליו בלי להזיז את אחד מהם ובלי להעתיק את גוף הסגירה פעמיים.
   const closeSearchScreenRef = useRef(null);
+  // אותה סיבה בדיוק כמו closeSearchScreenRef, ראה שם: goPage מוגדר לפני
+  // ה-return המוקדם (אחרת סדר ההוקים משתנה), אבל clearSearch מוגדר הרבה
+  // אחריו. ‎const‎ במצב TDZ אינו "עדיין לא מוגדר" אלא **זריקה**, ומערך
+  // התלויות נקרא בכל רינדור — ולכן ‎[..., clearSearch]‎ שם הפיל את מסך
+  // הבית מיד עם העלייה. ref נקרא רק כשלוחצים, וזה אחרי שהכול אותחל.
+  const clearSearchRef = useRef(null);
   // סינון "חיפוש חכם" בדף החיפוש הייעודי — ז'אנר ושנה, בנוסף לטקסט.
   // 'הכל'/'all' הם ברירת המחדל: בלי סינון, בדיוק כמו היום.
   const [searchFilterCat, setSearchFilterCat] = useState('הכל');
@@ -2031,8 +2037,8 @@ export default function HomeScreen({navigation, route}) {
     }
     setShowProfile(false);
     setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
-    clearSearch();
-  }, [showProfile, category, user, startSignIn, clearSearch]);   // eslint-disable-line react-hooks/exhaustive-deps
+    clearSearchRef.current?.();
+  }, [showProfile, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -2051,7 +2057,11 @@ export default function HomeScreen({navigation, route}) {
     // בחירה שמשנה את מה שמוצג בבית — סוגרת את הפרופיל, אחרת המשתמש היה
     // לוחץ "ההורדות שלי" ונשאר מול אותו עמוד בלי שקרה כלום.
     setShowProfile(false);
-  }, [clearSearch, handleClearHistory, signOut]);
+    // ‎clearSearch‎ איננו כאן בכוונה: הוא מוגדר בהמשך הקובץ, ו-const לפני
+    // ההגדרה זורק — מערך התלויות נקרא בכל רינדור, ולכן זה היה מפיל את
+    // המסך. בגוף הפונקציה הקריאה בטוחה (היא קורית אחרי האתחול), והוא
+    // יציב ממילא (useCallback עם מערך ריק). scripts/check-tdz.js אוכף.
+  }, [handleClearHistory, signOut]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const a = route?.params?.accountAction;
@@ -2144,6 +2154,7 @@ export default function HomeScreen({navigation, route}) {
     setSearch('');
     if (IS_TV) searchRef.current?.clear();
   }, []);
+  clearSearchRef.current = clearSearch;
 
   // מצב בדיקה: מדליק את מסלול הטלוויזיה על הטלפון ומפעיל מחדש. ההפעלה
   // מחדש אינה פשרה אלא חלק מהמנגנון — IS_TV נקרא בזמן טעינת המודולים
