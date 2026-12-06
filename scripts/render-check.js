@@ -88,16 +88,21 @@ const GENERIC=new Proxy(function(){},{get:(t,k)=>{
   if(k==='toString')return ()=>'mock';
   if(typeof k==='symbol')return undefined;
   return GENERIC;},apply:()=>GENERIC,construct:()=>({})});
+// כל חבילה חיצונית נטענת מהמוק, גם אם היא מותקנת. בלי זה הבדיקה
+// מתנהגת אחרת מקומית (אין node_modules) ובשרת הבנייה (יש), ושם היא
+// נופלת על קוד Flow שאינו JavaScript תקני — למשל react-native-fs.
+const ALLOW=new Set(['react','react-test-renderer','path','fs','module','util']);
+const EXTERNAL=r=>!/^[./]/.test(r)&&!ALLOW.has(r)&&!r.startsWith('@babel/');
 const origResolve=Module._resolveFilename;
 Module._resolveFilename=function(req,...a){
   if(MOCKS[req])return 'MOCK:'+req;
-  try{return origResolve.call(this,req,...a);}catch(e){
-    if(/^[.\/]/.test(req))throw e; return 'GENERIC:'+req;}
+  if(EXTERNAL(req))return 'GENERIC:'+req;
+  return origResolve.call(this,req,...a);
 };
 const origLoad=Module._load;
 Module._load=function(req,...a){
   if(MOCKS[req])return MOCKS[req];
-  try{origResolve.call(this,req,a[0]);}catch(e){if(!/^[.\/]/.test(req))return GENERIC;}
+  if(EXTERNAL(req))return GENERIC;
   return origLoad.call(this,req,...a);
 };
 const ext=Module._extensions['.js'];
