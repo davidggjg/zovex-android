@@ -1983,6 +1983,29 @@ export default function HomeScreen({navigation, route}) {
     navigation.setParams({openSupport: undefined});
   }, [route?.params?.openSupport, navigation]);
 
+  // ── החלקה בין העמודים ────────────────────────────────────────────────
+  // אותם עמודים ובאותו סדר כמו בסרגל התחתון, משמאל לימין. "חיפוש" ו"תמיכה"
+  // אינם כאן בכוונה: הראשון פותח מקלדת והשני חלון, ושניהם אינם מקום שמחליקים
+  // אליו בטעות ונתקעים בו.
+  //
+  // מוגדר כאן, לפני ה-return המוקדם של מסך הכניסה, ולא ליד הסרגל שאליו הוא
+  // שייך בתוכן: hook שיושב אחרי return מוקדם משנה את סדר ההוקים בין רינדורים
+  // ומפיל את המסך. השומר בבנייה תפס בדיוק את זה.
+  const PAGES = ['profile', 'home', 'favorites'];
+  const goPage = useCallback(dir => {
+    const at = showProfile ? 0 : category === 'מועדפים' ? 2 : 1;
+    const next = PAGES[at + dir];
+    if (!next) return;                  // קצה — אין לאן
+    if (next === 'profile') {
+      if (!user) { startSignIn(); return; }
+      setShowProfile(true);
+      return;
+    }
+    setShowProfile(false);
+    setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
+    clearSearch();
+  }, [showProfile, category, user, startSignIn, clearSearch]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
   // הפעולות האלה כבר קיימות ונבדקו. כך אין עותק שני של אותה לוגיקה.
@@ -2421,25 +2444,6 @@ export default function HomeScreen({navigation, route}) {
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
   closeSearchScreenRef.current = closeSearchScreen;
-  // ── החלקה בין העמודים ────────────────────────────────────────────────
-  // אותם עמודים ובאותו סדר כמו בסרגל התחתון, משמאל לימין. "חיפוש" ו"תמיכה"
-  // אינם כאן בכוונה: הראשון פותח מקלדת והשני חלון, ושניהם אינם מקום שמחליקים
-  // אליו בטעות ונתקעים בו.
-  const PAGES = ['profile', 'home', 'favorites'];
-  const pageNow = showProfile ? 0 : isFavActive ? 2 : 1;
-  const goPage = useCallback(dir => {
-    const next = PAGES[pageNow + dir];
-    if (!next) return;                  // קצה — אין לאן
-    if (next === 'profile') {
-      if (!user) { startSignIn(); return; }
-      setShowProfile(true);
-      return;
-    }
-    setShowProfile(false);
-    setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
-    clearSearch();
-  }, [pageNow, user, startSignIn, clearSearch]);   // eslint-disable-line react-hooks/exhaustive-deps
-
   // כשמשהו פתוח מעל המסך, החלקה שייכת לו ולא לניווט.
   const swipeEnabled = !IS_TV && !showSearchScreen && !detailItem &&
                        !liveChannel && !showCatModal && !showSupport && !showDonation;
