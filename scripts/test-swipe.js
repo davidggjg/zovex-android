@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+/**
+ * test-swipe — ההחלקה בין העמודים לא גוזלת את שורות התוכן.
+ *
+ * מסך הבית בנוי משורות שגוללות לרוחב. החלקה חופשית בכל מקום במסך הייתה
+ * גוזלת להן את התנועה — המשתמש מגלגל סרטים בשורה ומוצא את עצמו בעמוד אחר.
+ * לכן התנועה נתפסת רק כשהיא מתחילה בשוליים.
+ *
+ * הבדיקה כאן היא על ההחלטה עצמה, כי היא מה שקל לשבור בלי לשים לב: די
+ * בלהרחיב את אזור השוליים או להוריד את יחס הרוחב/גובה, והגלילה האופקית
+ * מפסיקה לעבוד בלי ששום דבר אחר ישתנה.
+ *
+ *     node scripts/test-swipe.js
+ */
+const babel = require('@babel/core');
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+
+const root = path.resolve(__dirname, '..');
+const f = path.join(root, 'src/components/EdgeSwipe.js');
+let src = fs.readFileSync(f, 'utf8');
+src = src.slice(0, src.indexOf('export default function EdgeSwipe'));
+src = src.replace(/^import .*?;\n/gm, '');
+const out = babel.transformSync(src, {
+  configFile: false, babelrc: false, filename: f,
+  presets: [[require.resolve('@babel/preset-env'), {targets: {node: 'current'}, modules: 'commonjs'}]],
+}).code;
+const m = new Module(f, null);
+m.filename = f; m.paths = Module._nodeModulePaths(path.dirname(f));
+m._compile(out, f);
+const {isPageSwipe, swipeDirection, EDGE, MIN_SWIPE} = m.exports;
+
+let pass = 0, fail = 0;
+const t = (name, got, want) => {
+  if (JSON.stringify(got) === JSON.stringify(want)) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; console.log(`  ✗ ${name}\n      התקבל ${JSON.stringify(got)} ציפינו ${JSON.stringify(want)}`); }
+};
+const W = 390;
+const sw = (x0, dx, dy = 0) => isPageSwipe({x0, dx, dy, width: W});
+
+console.log('\n1. החלקה מהשוליים נתפסת');
+t('מהשוליים השמאליים ימינה', sw(8, 90), true);
+t('מהשוליים הימניים שמאלה', sw(W - 8, -90), true);
+t('בדיוק על הקצה של האזור', sw(EDGE, 90), true);
+
+console.log('\n2. מה שאסור לגזול');
+// זה הלב: אצבע באמצע המסך שייכת לשורת הסרטים שמתחתיה.
+t('גרירה באמצע המסך — שייכת לשורה', sw(W / 2, 200), false);
+t('ממש מחוץ לאזור השוליים', sw(EDGE + 1, 200), false);
+t('גלילה אנכית מהשוליים', sw(8, 10, 120), false);
+t('אלכסון שהוא בעיקר אנכי', sw(8, 40, 40), false);
+t('רעד קטן', sw(8, 9), false);
+
+console.log('\n3. כיוון');
+t('גרירה שמאלה → הבא', swipeDirection(-MIN_SWIPE), 1);
+t('גרירה ימינה → הקודם', swipeDirection(MIN_SWIPE), -1);
+t('קצר מדי → כלום', swipeDirection(MIN_SWIPE - 1), 0);
+t('קצר מדי לצד השני → כלום', swipeDirection(-MIN_SWIPE + 1), 0);
+
+console.log('\n4. אזור השוליים נשאר צר');
+// אזור רחב מדי הופך חלק מהשורה ללא-גליל. 40dp הוא הגבול הסביר.
+t('אזור השוליים ≤ 40dp', EDGE <= 40, true);
+t('ו-90% מרוחב המסך נשאר לשורות', (W - 2 * EDGE) / W > 0.8, true);
+
+console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
+process.exit(fail === 0 ? 0 : 1);

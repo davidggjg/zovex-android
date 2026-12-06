@@ -65,6 +65,8 @@ import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/compo
 import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
+import ProfilePanel from '../components/ProfilePanel';
+import EdgeSwipe from '../components/EdgeSwipe';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
         NAV_USER, NAV_USER_ON} from '../components/navIcons';
 import {DISCORD_URL, TELEGRAM_URL} from '../config/links';
@@ -1328,6 +1330,11 @@ export default function HomeScreen({navigation, route}) {
   // דף חיפוש ייעודי לטלפון בלבד (ראה showSearchScreen למטה, ליד PhoneSearchScreen).
   // בטלוויזיה הסרגל העליון נשאר כפי שהיה.
   const [showSearchScreen, setShowSearchScreen] = useState(false);
+  // עמוד הפרופיל (טלפון בלבד). ראה openAccount.
+  const [showProfile, setShowProfile] = useState(false);
+  // ‎closeSearchScreen‎ מוגדר הרבה אחרי openAccount בקובץ הזה; ref שומר
+  // הפניה אליו בלי להזיז את אחד מהם ובלי להעתיק את גוף הסגירה פעמיים.
+  const closeSearchScreenRef = useRef(null);
   // סינון "חיפוש חכם" בדף החיפוש הייעודי — ז'אנר ושנה, בנוסף לטקסט.
   // 'הכל'/'all' הם ברירת המחדל: בלי סינון, בדיוק כמו היום.
   const [searchFilterCat, setSearchFilterCat] = useState('הכל');
@@ -1822,6 +1829,9 @@ export default function HomeScreen({navigation, route}) {
         setSearchFilterCat('הכל'); setSearchFilterYear('all');
         return true;
       }
+      // הפרופיל הוא עמוד ולא חלון, ולכן "אחורה" מחזיר ממנו הביתה —
+      // בדיוק כמו שהיה קורה אילו הוא היה מסך בערימת הניווט.
+      if (showProfile) { setShowProfile(false); return true; }
       if (showCatModal) { setShowCatModal(false); return true; }
       if (showSupport) { setShowSupport(false); return true; }
       // [tv_keyboard] יציאה ממצב הקלדה קודמת לניקוי החיפוש.
@@ -1839,18 +1849,26 @@ export default function HomeScreen({navigation, route}) {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen]);
+  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile]);
 
   // יציב, כי FreeBar עטוף ב-memo: פונקציה חדשה בכל רינדור הייתה מבטלת
   // את ה-memo ומצייר את הסרגל מחדש בכל לחיצה ובכל שינוי חיפוש.
-  // ── "שלי" פותח מסך, לא תפריט ──────────────────────────────────────
+  // ── "פרופיל" הוא עמוד, לא תפריט ───────────────────────────────────
   // תפריט קופץ הוא לבחירת פעולה מהירה, לא למקום שבו מנהלים חשבון.
   // כמסך הוא נכנס להיסטוריית הניווט ("אחורה" עובד כצפוי), יש בו מקום
   // לנשום, ואפשר להוסיף לו דברים בלי שייגמר הגובה.
+  // בטלפון: עמוד בתוך מסך הבית, כדי שסרגל הניווט התחתון יישאר מוצג
+  // ושלא יידרש ✕ כדי לצאת — פרופיל הוא לשונית, לא חלון שנפתח מעל.
+  // בטלוויזיה: מסך מלא כמקודם, כי שם אין סרגל תחתון בכלל.
   const openAccount = useCallback(() => {
-    navigation.navigate('Account', {
-      user, historyCount: history.length, discordUrl: DISCORD_URL,
-    });
+    if (IS_TV) {
+      navigation.navigate('Account', {
+        user, historyCount: history.length, discordUrl: DISCORD_URL,
+      });
+      return;
+    }
+    closeSearchScreenRef.current?.();
+    setShowProfile(true);
   }, [navigation, user, history.length]);
 
   const openSupport = useCallback(() => setShowSupport(true), []);
@@ -1969,16 +1987,27 @@ export default function HomeScreen({navigation, route}) {
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
   // הפעולות האלה כבר קיימות ונבדקו. כך אין עותק שני של אותה לוגיקה.
   // הפרמטר מנוקה מיד, אחרת חזרה למסך הבית הייתה מריצה אותו שוב.
+  //
+  // בטלפון הפרופיל הוא עמוד כאן ולא מסך נפרד, ולכן הוא קורא לפונקציה
+  // הזו ישירות; בטלוויזיה הוא עדיין מסך, ולכן הוא חוזר דרך הפרמטר.
+  // שתי הדרכים מגיעות לאותו קוד בדיוק.
+  const runAccountAction = useCallback(a => {
+    if (a === 'history') { setCategory('היסטוריה'); clearSearch(); }
+    else if (a === 'favorites') { setCategory('מועדפים'); clearSearch(); }
+    else if (a === 'downloads') { setCategory(DOWNLOADS_CATEGORY); clearSearch(); }
+    else if (a === 'clearHistory') { handleClearHistory(); return; }
+    else if (a === 'signOut') { signOut(); return; }
+    // בחירה שמשנה את מה שמוצג בבית — סוגרת את הפרופיל, אחרת המשתמש היה
+    // לוחץ "ההורדות שלי" ונשאר מול אותו עמוד בלי שקרה כלום.
+    setShowProfile(false);
+  }, [clearSearch, handleClearHistory, signOut]);
+
   useEffect(() => {
     const a = route?.params?.accountAction;
     if (!a) return;
     navigation.setParams({accountAction: undefined});
-    if (a === 'history') { setCategory('היסטוריה'); clearSearch(); }
-    else if (a === 'favorites') { setCategory('מועדפים'); clearSearch(); }
-    else if (a === 'downloads') { setCategory(DOWNLOADS_CATEGORY); clearSearch(); }
-    else if (a === 'clearHistory') handleClearHistory();
-    else if (a === 'signOut') signOut();
-  }, [route?.params?.accountAction, navigation, clearSearch, handleClearHistory, signOut]);
+    runAccountAction(a);
+  }, [route?.params?.accountAction, navigation, runAccountAction]);
 
   const handlePlayDirect = useCallback(item => {
     const userId = user?.id || null;
@@ -2380,16 +2409,41 @@ export default function HomeScreen({navigation, route}) {
   // "שלי". לפני התיקון נשארה "בית" מודגשת גם בתוך החיפוש, ויציאה הייתה
   // רק ב-✕ למעלה.
   const isSearchActive = showSearchScreen;
-  // "שלי" הוא מסך נפרד, ולכן הוא אף פעם לא ה"פעיל" במסך הבית.
-  const isMineActive = false;
-  const isHomeActive = category === 'הכל' && !search && !showSearchScreen;
-  const isFavActive = category === 'מועדפים' && !showSearchScreen;
+  // בטלפון הפרופיל הוא עמוד כאן, ולכן יש לו מצב "פעיל" אמיתי. בטלוויזיה
+  // הוא עדיין מסך נפרד, ושם אין בכלל סרגל תחתון.
+  const isMineActive = showProfile;
+  const isHomeActive = category === 'הכל' && !search && !showSearchScreen && !showProfile;
+  const isFavActive = category === 'מועדפים' && !showSearchScreen && !showProfile;
   // סוגר את דף החיפוש ומאפס אותו — אותה סגירה בדיוק כמו כפתור ה-✕ שבדף.
   const closeSearchScreen = () => {
     if (!showSearchScreen) return;
     setShowSearchScreen(false); clearSearch();
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
+  closeSearchScreenRef.current = closeSearchScreen;
+  // ── החלקה בין העמודים ────────────────────────────────────────────────
+  // אותם עמודים ובאותו סדר כמו בסרגל התחתון, משמאל לימין. "חיפוש" ו"תמיכה"
+  // אינם כאן בכוונה: הראשון פותח מקלדת והשני חלון, ושניהם אינם מקום שמחליקים
+  // אליו בטעות ונתקעים בו.
+  const PAGES = ['profile', 'home', 'favorites'];
+  const pageNow = showProfile ? 0 : isFavActive ? 2 : 1;
+  const goPage = useCallback(dir => {
+    const next = PAGES[pageNow + dir];
+    if (!next) return;                  // קצה — אין לאן
+    if (next === 'profile') {
+      if (!user) { startSignIn(); return; }
+      setShowProfile(true);
+      return;
+    }
+    setShowProfile(false);
+    setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
+    clearSearch();
+  }, [pageNow, user, startSignIn, clearSearch]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // כשמשהו פתוח מעל המסך, החלקה שייכת לו ולא לניווט.
+  const swipeEnabled = !IS_TV && !showSearchScreen && !detailItem &&
+                       !liveChannel && !showCatModal && !showSupport && !showDonation;
+
   // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
   const BottomNav = !IS_TV && !keyboardUp && (
     // סרגל שטוח ברוחב מלא עם קו עליון דק — כמו נטפליקס. הגרסה הקודמת
@@ -2397,24 +2451,11 @@ export default function HomeScreen({navigation, route}) {
     // "תלת מימד". פעיל = אייקון מלא ולבן; לא פעיל = קו דק באפור.
     <View style={styles.bottomNavWrap} pointerEvents="box-none">
       <View style={styles.bottomNav}>
-        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setCategory('הכל'); clearSearch(); }}>
-          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
-            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
-          onPress={() => setShowSearchScreen(true)}>
-          <Image source={NAV_SEARCH}
-            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setCategory('מועדפים'); clearSearch(); }}>
-          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
-            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
-        </TvFocusable>
+        {/* ── פרופיל, ראשון ובקצה השמאלי ─────────────────────────────
+            קודם הוא נקרא "שלי" וישב כמעט בסוף. "שלי" לא אומר מה יש שם,
+            ובקצה הימני הוא נקרא אחרון. "פרופיל" הוא מה שאנשים מחפשים
+            כשהם רוצים את החשבון שלהם, והמקום הראשון הוא המקום שבו
+            מסתכלים קודם. */}
         <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
           onPress={() => (user ? openAccount() : startSignIn())}>
           {user && user.picture ? (
@@ -2423,7 +2464,25 @@ export default function HomeScreen({navigation, route}) {
             <Image source={NAV_USER}
               style={[styles.bottomNavIcon, isMineActive && styles.bottomNavIconActive]} />
           )}
-          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>שלי</Text>
+          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>פרופיל</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('הכל'); clearSearch(); }}>
+          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
+            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
+          onPress={() => { setShowProfile(false); setShowSearchScreen(true); }}>
+          <Image source={NAV_SEARCH}
+            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('מועדפים'); clearSearch(); }}>
+          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
+            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
         </TvFocusable>
         {/* ── תמיכה ───────────────────────────────────────────────────────
             הייתה בועה כחולה צפה ב-bottom:136 — כלומר באמצע אזור התוכן.
@@ -2506,6 +2565,26 @@ export default function HomeScreen({navigation, route}) {
   // (ראה ההסבר המלא ליד seasonPickerWrap). כ-View, חלון ה-Dialog היחיד
   // שנפתח הוא זה של MovieDetailModal עצמו, ודף החיפוש פשוט ממשיך להתקיים
   // מתחתיו — כך שסגירת הפרטים מחזירה בדיוק לתוצאות החיפוש כפי שהיו.
+  // ── עמוד הפרופיל (טלפון) ─────────────────────────────────────────────
+  // מצויר **לפני** BottomNav בעץ, ולכן הסרגל נשאר מעליו ונראה כל הזמן.
+  // אין כאן ✕: היציאה היא לחיצה על לשונית אחרת, או "אחורה" — בדיוק כמו
+  // בכל עמוד אחר. מרווח תחתון בגובה הסרגל, כדי שהשורה האחרונה לא תיחתך.
+  const ProfilePage = !IS_TV && showProfile && (
+    <View style={styles.profilePage}>
+      <View style={styles.profileHeader}>
+        <Text style={styles.profileTitle}>פרופיל</Text>
+      </View>
+      <ProfilePanel
+        user={user}
+        historyCount={history.length}
+        discordUrl={DISCORD_URL}
+        onPick={runAccountAction}
+        onNavigate={(screen, params) => navigation.navigate(screen, params)}
+        contentStyle={styles.profileBody}
+      />
+    </View>
+  );
+
   const PhoneSearchScreen = !IS_TV && showSearchScreen && (
     <View style={styles.searchScreen}>
       <View style={styles.searchScreenHeader}>
@@ -2605,7 +2684,7 @@ export default function HomeScreen({navigation, route}) {
   );
 
   return (
-    <View style={styles.container}>
+    <EdgeSwipe style={styles.container} enabled={swipeEnabled} onSwipe={goPage}>
       {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
           רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
       <AuroraBackdrop />
@@ -2773,6 +2852,8 @@ export default function HomeScreen({navigation, route}) {
 
       {CatModal}
 
+      {ProfilePage}
+
       {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
           חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
       {BottomNav}
@@ -2862,7 +2943,7 @@ export default function HomeScreen({navigation, route}) {
       {/* שלט הבדיקה. אחרון מכולם, כדי שיהיה מעל הכול, ורק במצב הבדיקה —
           על מכשיר של משתמש הוא לא קיים בעץ בכלל. */}
       {IS_TV_EMULATED && <TvRemote />}
-    </View>
+    </EdgeSwipe>
   );
 }
 
@@ -2998,6 +3079,14 @@ const styles = StyleSheet.create(tvStyles({
   searchScreen: {
     ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
   },
+  // zIndex נמוך מזה של הסרגל (999), ולכן הסרגל נשאר מעליו — וזו כל
+  // הנקודה: הפרופיל הוא עמוד מתחת לניווט, לא חלון שמכסה אותו.
+  profilePage: {
+    ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
+  },
+  profileHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6},
+  profileTitle: {color: colors.text, fontSize: 26, fontWeight: '900', textAlign: 'right'},
+  profileBody: {paddingBottom: 96},
   searchScreenHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,
