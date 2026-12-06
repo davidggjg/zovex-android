@@ -66,6 +66,7 @@ import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
 import ProfilePanel from '../components/ProfilePanel';
+import {reviewUserId, fetchAdminFlag} from '../api/reviews';
 import EdgeSwipe from '../components/EdgeSwipe';
 import HomeSkeleton from '../components/Skeleton';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
@@ -1432,6 +1433,9 @@ export default function HomeScreen({navigation, route}) {
   const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
   const [showSupport, setShowSupport] = useState(false);
+  // האם המשתמש המחובר הוא מנהל. נקבע בשרת (ראה api/reviews/fetchAdminFlag),
+  // ומשמש רק להצגת שורת הניהול בפרופיל. אין כאן רשימת אימיילים בקוד.
+  const [isReviewAdmin, setIsReviewAdmin] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const [downloads, setDownloads] = useState([]);
   const [downloadingId, setDownloadingId] = useState(null);
@@ -1495,6 +1499,15 @@ export default function HomeScreen({navigation, route}) {
       if (!seen) setShowSignIn(true);
     }).catch(() => { setShowSignIn(true); });
   }, []);
+
+  // נבדק פעם אחת לכל התחברות, ולא בכל פתיחה של הפרופיל.
+  useEffect(() => {
+    const id = reviewUserId(user);
+    if (!id) { setIsReviewAdmin(false); return; }
+    let alive = true;
+    fetchAdminFlag(id).then(f => { if (alive) setIsReviewAdmin(!!f); });
+    return () => { alive = false; };
+  }, [user]);
 
   const signOut = useCallback(async () => {
     setUser(null);
@@ -1872,7 +1885,18 @@ export default function HomeScreen({navigation, route}) {
     setShowProfile(true);
   }, [navigation, user, history.length]);
 
-  const openSupport = useCallback(() => setShowSupport(true), []);
+  // ── תמיכה: עמוד בטלפון, חלונית בטלוויזיה ──────────────────────────
+  //
+  // בטלפון זה עמוד מלא (screens/SupportScreen) — שם יש ביקורות, דירוג
+  // ודיווח תקלה, ושלושת אלה לא נכנסים לחלונית שעולה מלמטה.
+  //
+  // בטלוויזיה החלונית נשארת כפי שהיא. שם אין מקלדת אמיתית, הניווט
+  // בחצים, והחומרה חלשה — והחלפת מה שעובד שם במסך חדש עם שלוש לשוניות
+  // ושני שדות טקסט היא סיכון בלי תמורה. אותו יעד בשרת בשני המקרים.
+  const openSupport = useCallback(() => {
+    if (IS_TV) { setShowSupport(true); return; }
+    navigation.navigate('Support', {user});
+  }, [navigation, user]);
 
   const showDonationModal = useCallback(cb => {
     donationCallback.current = cb;
@@ -1992,15 +2016,18 @@ export default function HomeScreen({navigation, route}) {
   // מוגדר כאן, לפני ה-return המוקדם של מסך הכניסה, ולא ליד הסרגל שאליו הוא
   // שייך בתוכן: hook שיושב אחרי return מוקדם משנה את סדר ההוקים בין רינדורים
   // ומפיל את המסך. השומר בבנייה תפס בדיוק את זה.
-  const PAGES = ['profile', 'home', 'favorites'];
+  // סדר ההחלקה הוא סדר הסרגל, מימין לשמאל: בית → מועדפים → פרופיל.
+  // חיפוש ותמיכה אינם בשרשרת הזאת בכוונה: החיפוש הוא שכבה עם סגירה
+  // משלה, והתמיכה היא מסך בערימת הניווט. החלקה שמכניסה לשם היא החלקה
+  // שהמשתמש לא יודע איך לבטל.
+  const PAGES = ['home', 'favorites', 'profile'];
   const goPage = useCallback(dir => {
-    const at = showProfile ? 0 : category === 'מועדפים' ? 2 : 1;
+    const at = showProfile ? 2 : category === 'מועדפים' ? 1 : 0;
     const next = PAGES[at + dir];
-    if (!next) return;                  // קצה — אין לאן
+    if (!next) return;
     if (next === 'profile') {
       if (!user) { startSignIn(); return; }
-      setShowProfile(true);
-      return;
+      setShowProfile(true); return;
     }
     setShowProfile(false);
     setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
@@ -2465,40 +2492,12 @@ export default function HomeScreen({navigation, route}) {
     // (גלולה צפה + צל elevation 14 + זוהר על האייקון הפעיל) היא מה שנראה
     // "תלת מימד". פעיל = אייקון מלא ולבן; לא פעיל = קו דק באפור.
     <View style={styles.bottomNavWrap} pointerEvents="box-none">
-      <View style={styles.bottomNav}>
-        {/* ── פרופיל, ראשון ובקצה השמאלי ─────────────────────────────
-            קודם הוא נקרא "שלי" וישב כמעט בסוף. "שלי" לא אומר מה יש שם,
-            ובקצה הימני הוא נקרא אחרון. "פרופיל" הוא מה שאנשים מחפשים
-            כשהם רוצים את החשבון שלהם, והמקום הראשון הוא המקום שבו
-            מסתכלים קודם. */}
-        <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
-          onPress={() => (user ? openAccount() : startSignIn())}>
-          {user && user.picture ? (
-            <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
-          ) : (
-            <Image source={NAV_USER}
-              style={[styles.bottomNavIcon, isMineActive && styles.bottomNavIconActive]} />
-          )}
-          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>פרופיל</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('הכל'); clearSearch(); }}>
-          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
-            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
-          onPress={() => { setShowProfile(false); setShowSearchScreen(true); }}>
-          <Image source={NAV_SEARCH}
-            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('מועדפים'); clearSearch(); }}>
-          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
-            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
-        </TvFocusable>
+      <View style={styles.bottomNav}>        {/* ── סדר הלשוניות ──────────────────────────────────────────────
+            מבוקש, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה.
+            מנוע הפריסה נעול כאן על LTR בכוונה (ראה i18n/lockLayoutDirection:
+            forceRTL הפך בעבר את כל המסך ולא רק את הטקסט), ולכן **הילד
+            הראשון הוא השמאלי** — והסדר בקוד הוא ההפוך מהסדר שרואים.
+            scripts/test-reviews.js נועל את זה. */}
         {/* ── תמיכה ───────────────────────────────────────────────────────
             הייתה בועה כחולה צפה ב-bottom:136 — כלומר באמצע אזור התוכן.
             בצילומים היא יושבת על פוסטרים ועל תגי LIVE ומסתירה אותם, היא
@@ -2508,6 +2507,39 @@ export default function HomeScreen({navigation, route}) {
         <TvFocusable style={styles.bottomNavItem} onPress={openSupport}>
           <Text style={styles.bottomNavEmoji}>💬</Text>
           <Text style={styles.bottomNavLabel}>תמיכה</Text>
+        </TvFocusable>
+        {/* ── פרופיל ──────────────────────────────────────────────────────
+            הסדר בסרגל נקבע לפי בקשה: מימין לשמאל — בית, חיפוש, מועדפים,
+            פרופיל, תמיכה. בעברית העין מתחילה מימין, ולכן "בית" הוא
+            הראשון שנקרא, והפעולות האישיות (פרופיל, תמיכה) יושבות בקצה
+            שאליו מגיעים אחרון. השם הוא "פרופיל" ולא "שלי": "שלי" לא אומר
+            מה יש שם. */}        <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
+          onPress={() => (user ? openAccount() : startSignIn())}>
+          {user && user.picture ? (
+            <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
+          ) : (
+            <Image source={NAV_USER}
+              style={[styles.bottomNavIcon, isMineActive && styles.bottomNavIconActive]} />
+          )}
+          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>פרופיל</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('מועדפים'); clearSearch(); }}>
+          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
+            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
+          onPress={() => { setShowProfile(false); setShowSearchScreen(true); }}>
+          <Image source={NAV_SEARCH}
+            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('הכל'); clearSearch(); }}>
+          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
+            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
         </TvFocusable>
       </View>
     </View>
@@ -2595,6 +2627,8 @@ export default function HomeScreen({navigation, route}) {
         discordUrl={DISCORD_URL}
         onPick={runAccountAction}
         onNavigate={(screen, params) => navigation.navigate(screen, params)}
+        onSupport={openSupport}
+        isAdmin={isReviewAdmin}
         contentStyle={styles.profileBody}
       />
     </View>

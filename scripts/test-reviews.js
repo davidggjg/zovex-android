@@ -1,0 +1,264 @@
+// בדיקות למערכת הביקורות.
+//
+// שני סוגים, ובכוונה:
+//
+// 1. פונקציות טהורות מתוך api/reviews.js (סיכום, זמן יחסי, מזהה, טקסט
+//    שגיאה) — נטענות ונקראות באמת.
+// 2. שומרים על הגבולות שהוגדרו בבקשה: שדיווחי התקלות ממשיכים לאותו יעד,
+//    שאין תקשורת בין משתמשים, שסדר הסרגל הוא מה שנקבע, ושאין אימייל
+//    מנהל בקוד האפליקציה. אלה הדברים שאפשר לשבור בלי לשים לב, ולכן הם
+//    נבדקים אוטומטית ולא בעין.
+
+const fs = require('fs');
+const path = require('path');
+const babel = require('@babel/core');
+
+const ROOT = path.join(__dirname, '..');
+const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+// הערות מוסרות לפני כל חיפוש טקסט. פעמיים בעבר בדיקה "עברה" בגלל שהמשפט
+// שחיפשתי הופיע בהערה שמסבירה למה לא לעשות אותו דבר.
+function strip(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+let pass = 0, fail = 0;
+const t = (name, fn) => {
+  try { fn(); pass++; }
+  catch (e) { fail++; console.log('✗ ' + name + '\n   ' + e.message); }
+};
+const eq = (a, b, m) => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) {
+    throw new Error((m || '') + `\n   צפוי: ${JSON.stringify(b)}\n   קיבלתי: ${JSON.stringify(a)}`);
+  }
+};
+const ok = (c, m) => { if (!c) throw new Error(m); };
+
+// ── טעינת המודול ────────────────────────────────────────────────────────
+const api = (() => {
+  const src = read('src/api/reviews.js');
+  const out = babel.transformSync(src, {
+    filename: 'reviews.js',
+    sourceType: 'module',
+    presets: [[require.resolve('@babel/preset-env'),
+               {targets: {node: '18'}, modules: 'commonjs'}]],
+    configFile: false, babelrc: false,
+  }).code;
+  const mod = {exports: {}};
+  // אין כאן fetch אמיתי: הבדיקות נוגעות בפונקציות הטהורות בלבד.
+  new Function('module', 'exports', 'fetch', out)(mod, mod.exports, () => {
+    throw new Error('לא אמור לצאת לרשת בבדיקה');
+  });
+  return mod.exports;
+})();
+
+// ── מזהה ────────────────────────────────────────────────────────────────
+t('מזהה זהה לפאנל התמיכה: g:<email>', () => {
+  eq(api.reviewUserId({email: 'a@b.com'}), 'g:a@b.com');
+});
+t('בלי אימייל אין מזהה', () => {
+  eq(api.reviewUserId({}), null);
+  eq(api.reviewUserId(null), null);
+});
+
+// ── סיכום הדירוגים ──────────────────────────────────────────────────────
+t('ממוצע מחושב מהתפלגות כשהשרת לא שלח אותו', () => {
+  const s = api.normalizeSummary({histogram: {5: 3, 4: 1}});
+  eq(s.count, 4);
+  eq(s.avg, 4.8);
+});
+t('ממוצע מהשרת מנצח', () => {
+  eq(api.normalizeSummary({avg: 4.25, count: 8}).avg, 4.3);
+});
+t('התפלגות תמיד מלאה 1..5', () => {
+  eq(Object.keys(api.normalizeSummary({}).histogram), ['1', '2', '3', '4', '5']);
+});
+t('מפתחות כמחרוזת (JSON) נקראים נכון', () => {
+  eq(api.normalizeSummary({histogram: {'5': 2}}).count, 2);
+});
+t('אין ביקורות — אפס, לא NaN', () => {
+  const s = api.normalizeSummary({});
+  ok(s.avg === 0 && s.count === 0, 'ריק צריך להיות אפס, קיבלתי ' + JSON.stringify(s));
+});
+t('סיכום ריק הוא אותה צורה', () => {
+  eq(Object.keys(api.emptySummary()).sort(), ['avg', 'count', 'histogram']);
+});
+
+// ── זמן יחסי ────────────────────────────────────────────────────────────
+const NOW = 1700000000000;
+t('עכשיו', () => eq(api.timeAgo(NOW - 5000, NOW), 'עכשיו'));
+t('דקות', () => eq(api.timeAgo(NOW - 5 * 60000, NOW), 'לפני 5 דק׳'));
+t('שעות', () => eq(api.timeAgo(NOW - 3 * 3600000, NOW), 'לפני 3 שע׳'));
+t('אתמול', () => eq(api.timeAgo(NOW - 26 * 3600000, NOW), 'אתמול'));
+t('מקבל גם ISO וגם מילישניות', () => {
+  ok(api.timeAgo(new Date(NOW - 7200000).toISOString(), NOW) === 'לפני 2 שע׳',
+     'ISO לא נקרא');
+});
+t('זמן לא תקין לא מפיל ולא מדפיס זבל', () => {
+  eq(api.timeAgo(undefined, NOW), '');
+  eq(api.timeAgo('לא תאריך', NOW), '');
+});
+
+// ── טקסט למשתמש ─────────────────────────────────────────────────────────
+t('אין פרט טכני בטקסט שהמשתמש רואה', () => {
+  for (const s of ['offline', 'missing', 'denied', 'error']) {
+    const txt = api.statusText(s);
+    ok(txt.length > 5, 'חסר טקסט ל-' + s);
+    ok(!/40\d|50\d|HTTP|fetch|null|undefined/i.test(txt),
+       `הטקסט ל-${s} מכיל פרט טכני: ${txt}`);
+  }
+});
+t('404 נקרא כ"עוד לא זמין" ולא כ"אין ביקורות"', () => {
+  ok(/זמינה/.test(api.statusText('missing')),
+     'חייב להיות ברור שזו המערכת ולא היעדר ביקורות');
+});
+
+// ── הגבולות של הבקשה ────────────────────────────────────────────────────
+const support = strip(read('src/screens/SupportScreen.js'));
+
+t('דיווחי תקלה ממשיכים לאותו יעד: sendFeedback מ-api/movies', () => {
+  ok(/from '\.\.\/api\/movies'/.test(support), 'לא מיובא מ-api/movies');
+  ok(/sendFeedback\(\{/.test(support), 'לא קורא ל-sendFeedback');
+  ok(/kind: 'support'/.test(support), "חייב לשלוח kind: 'support' כמו החלונית");
+});
+t('אין נתיב חדש לדיווחי תקלה', () => {
+  ok(!/\/feedback\//.test(support), 'הנתיב נבנה כאן במקום לעבור דרך api/movies');
+});
+t('השרשור הקיים (תשובות המנהל) נשמר', () => {
+  ok(/fetchMyFeedback/.test(support), 'בלי זה תשובות המנהל לא מוצגות');
+});
+
+t('אין תקשורת בין משתמשים: אין תגובה לביקורת ואין הודעה פרטית', () => {
+  ok(!/replyTo|onReply|\breply\b|שלח הודעה פרטית|הודעה למשתמש/i.test(support),
+     'נמצא משהו שנראה כמו תגובה או הודעה בין משתמשים');
+});
+t('המסך אומר במפורש שאין תגובות', () => {
+  ok(/אין תגובות ואין הודעות בין משתמשים/.test(support),
+     'ההחלטה הזאת צריכה להיות כתובה למשתמש, לא רק בקוד');
+});
+
+t('ביקורות הן על האפליקציה, לא על תוכן', () => {
+  ok(!/media_id|movie_id|item_id/.test(support),
+     'מזהה תוכן בעמוד הביקורות פירושו ביקורת על סרט');
+  ok(!/media_id|movie_id/.test(read('src/api/reviews.js')),
+     'ל-API של הביקורות אין מה לדעת על פריטי תוכן');
+});
+
+t('אין אימייל מנהל בקוד האפליקציה', () => {
+  const client = ['src/api/reviews.js', 'src/screens/SupportScreen.js',
+                  'src/screens/AdminReviewsScreen.js', 'src/components/ProfilePanel.js'];
+  for (const f of client) {
+    ok(!/ADMIN_EMAIL|@gmail\.com/.test(strip(read(f))),
+       'נמצא אימייל/רשימת מנהלים ב-' + f);
+  }
+});
+t('הרשאת הניהול נבדקת בשרת', () => {
+  const r = read('server/reviews_router.py');
+  ok(/_require_admin/.test(r) && /ZV_ADMIN_EMAILS/.test(r),
+     'הראוטר לא בודק הרשאת מנהל');
+  ok(/@router\.delete\("\/admin\/\{review_id\}"\)/.test(r), 'חסר נתיב מחיקה לניהול');
+});
+t('השרת לא מפרסם אימיילים לציבור', () => {
+  const r = read('server/reviews_router.py');
+  const pub = r.slice(r.indexOf('def _public'), r.indexOf('def _admin_view'));
+  ok(!/"email"/.test(pub), 'האימייל יוצא בתשובה הציבורית');
+});
+t('ביקורת אחת לכל משתמש — נאכף במפתח ראשי', () => {
+  ok(/user_id\s+TEXT PRIMARY KEY/.test(read('server/reviews_router.py')),
+     'בלי מפתח ראשי אפשר לשלוח עשר ביקורות ולהטות את הממוצע');
+});
+
+// ── החלונית לא הוסרה ────────────────────────────────────────────────────
+t('SupportModal נשאר בפרויקט ומחובר (טלוויזיה)', () => {
+  ok(fs.existsSync(path.join(ROOT, 'src/components/SupportModal.js')),
+     'הקובץ נמחק — בטלוויזיה אין תמיכה');
+  const home = strip(read('src/screens/HomeScreen.js'));
+  ok(/<SupportModal/.test(home), 'החלונית לא מוצגת יותר באף מקום');
+  ok(/if \(IS_TV\) \{ setShowSupport\(true\); return; \}/.test(home),
+     'בטלוויזיה חייבת להיפתח החלונית ולא העמוד');
+  ok(/navigation\.navigate\('Support'/.test(home), 'בטלפון חייב להיפתח העמוד');
+});
+t('העמוד רשום בערימת הניווט', () => {
+  const app = strip(read('src/App.js'));
+  ok(/name="Support" component=\{SupportScreen\}/.test(app), 'Support לא רשום');
+  ok(/name="AdminReviews"/.test(app), 'AdminReviews לא רשום');
+});
+
+// ── סדר הסרגל התחתון ────────────────────────────────────────────────────
+// מבוקש, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה.
+//
+// מנוע הפריסה נעול על LTR (i18n/lockLayoutDirection), ולכן הילד הראשון
+// בקוד הוא **השמאלי** על המסך. כלומר הסדר בקוד הוא ההפוך מהסדר הנראה.
+// זאת בדיוק הטעות שקל לעשות כאן, ולכן יש בדיקה.
+t('סדר הלשוניות על המסך, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה', () => {
+  const home = strip(read('src/screens/HomeScreen.js'));
+  const bar = home.slice(home.indexOf('const BottomNav ='),
+                         home.indexOf('const NAV_CATEGORIES'));
+  const order = [];
+  const re = />([^<>{}]*?)<\/Text>/g;
+  let m;
+  while ((m = re.exec(bar))) {
+    const label = m[1].trim();
+    if (['בית', 'חיפוש', 'מועדפים', 'פרופיל', 'תמיכה'].includes(label)) order.push(label);
+  }
+  // order הוא סדר הקוד = שמאל לימין. ההיפוך שלו הוא מה שרואים.
+  eq(order.slice().reverse(), ['בית', 'חיפוש', 'מועדפים', 'פרופיל', 'תמיכה'],
+     'הסדר שנראה על המסך (מימין לשמאל) אינו מה שנקבע');
+});
+t('סדר ההחלקה תואם את סדר הסרגל', () => {
+  const home = strip(read('src/screens/HomeScreen.js'));
+  ok(/const PAGES = \['home', 'favorites', 'profile'\]/.test(home),
+     'ההחלקה והסרגל חייבים להסכים על הסדר, אחרת החלקה מרגישה שבורה');
+});
+t('אין "הרשימה שלי" ואין "שלי" בסרגל', () => {
+  const home = strip(read('src/screens/HomeScreen.js'));
+  const bar = home.slice(home.indexOf('const BottomNav ='),
+                         home.indexOf('const NAV_CATEGORIES'));
+  ok(!/>שלי</.test(bar) && !/הרשימה שלי/.test(bar), 'השם הישן נשאר בסרגל');
+});
+
+// ── הפרופיל ─────────────────────────────────────────────────────────────
+t('בפרופיל יש הפניה לתמיכה וביקורות', () => {
+  ok(/תמיכה וביקורות/.test(strip(read('src/components/ProfilePanel.js'))),
+     'חסרה הפניה מהפרופיל');
+});
+t('שורת הניהול מוצגת רק למנהל, לפי דגל מהשרת', () => {
+  const pp = strip(read('src/components/ProfilePanel.js'));
+  ok(/isAdmin \? \(/.test(pp), 'שורת הניהול לא מותנית');
+  ok(/fetchAdminFlag/.test(strip(read('src/screens/HomeScreen.js'))),
+     'הדגל לא נקרא מהשרת');
+});
+t('מדיניות הפרטיות נשארה בפרופיל', () => {
+  ok(/מדיניות פרטיות/.test(strip(read('src/components/ProfilePanel.js'))),
+     'נשברה בקשה קודמת');
+});
+
+// ── דברים שאסור להם להישבר ──────────────────────────────────────────────
+t('המנוע נעול על LTR — השורות בעמוד מסובבות מפורשות', () => {
+  // row ולא row-reverse בשורה שיש לה התחלה עברית = אווטאר בצד הלא נכון.
+  const must = ['header', 'tabs', 'sumCard', 'cardTop', 'cardMeta', 'inputRow'];
+  for (const k of must) {
+    const m = new RegExp(k + ": \\{flexDirection: 'row-reverse'").test(support);
+    ok(m, `${k} חייב להיות row-reverse`);
+  }
+});
+
+t('אין אנימציה על ה-JS thread בעמוד החדש', () => {
+  ok(!/useNativeDriver:\s*false/.test(support), 'אנימציה על JS thread');
+});
+t('כפתורים בעמוד עוברים דרך TvFocusable', () => {
+  ok(/TvFocusable/.test(support), 'בלי זה אין תגובה ללחיצה ואין שלט');
+  ok(!/TouchableOpacity/.test(support), 'TouchableOpacity לא מגיב ולא נגיש בשלט');
+});
+t('הדירוג חסום ל-1..5 בשני הצדדים', () => {
+  const r = read('src/api/reviews.js');
+  ok(/n < 1 \|\| n > 5/.test(r), 'הלקוח לא בודק טווח');
+  ok(/ge=1, le=5/.test(read('server/reviews_router.py')), 'השרת לא בודק טווח');
+});
+t('אורך הביקורת מוגבל בשני הצדדים', () => {
+  ok(/MAX_TEXT/.test(support), 'אין הגבלה בלקוח');
+  ok(/MAX_TEXT = 600/.test(read('server/reviews_router.py')), 'אין הגבלה בשרת');
+});
+
+console.log(`\nreviews: ${pass} עברו, ${fail} נכשלו`);
+process.exit(fail ? 1 : 0);

@@ -18,6 +18,8 @@ import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import SettingsScreen from './screens/SettingsScreen';
 import AccountScreen from './screens/AccountScreen';
+import SupportScreen from './screens/SupportScreen';
+import AdminReviewsScreen from './screens/AdminReviewsScreen';
 import {initLanguage, onLanguageChange} from './i18n';
 import messaging from '@react-native-firebase/messaging';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
@@ -435,6 +437,8 @@ export default function App() {
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Account" component={AccountScreen} />
+        <Stack.Screen name="Support" component={SupportScreen} />
+        <Stack.Screen name="AdminReviews" component={AdminReviewsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
     </CrashBoundary>

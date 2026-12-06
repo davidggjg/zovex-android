@@ -139,6 +139,14 @@ jobs:
       - name: בדיקת תחושת הממשק
         run: node scripts/test-feel.js
 
+      - name: בדיקת מערכת הביקורות
+        run: node scripts/test-reviews.js
+
+      # הראוטר רץ אצל דוד על ה-VPS ולא כאן, אבל שגיאת תחביר בו מתגלה רק
+      # בהתקנה — ואז היא נראית כמו "השרת נפל". קומפילציה היא שנייה אחת.
+      - name: בדיקת תחביר של ראוטר הביקורות (שרת)
+        run: python3 -m py_compile server/reviews_router.py
+
       # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)

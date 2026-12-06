@@ -36,6 +36,8 @@ export default function ProfilePanel({
   discordUrl = '',
   onPick = () => {},
   onNavigate = () => {},
+  onSupport = null,
+  isAdmin = false,
   contentStyle,
 }) {
   return (
@@ -75,6 +77,14 @@ export default function ProfilePanel({
       <Text style={s.section}>האפליקציה</Text>
       <View style={s.card}>
         <Row label="הגדרות" onPress={() => onNavigate('Settings')} />
+        {/* תמיכה וביקורות — אותו עמוד שהסרגל התחתון מוביל אליו.
+            שתי דרכים לאותו מקום הן לא כפילות: מי שמחפש "איפה מדווחים על
+            תקלה" מחפש את זה בפרופיל, ומי שרוצה לקרוא דעות נתקל בזה
+            בסרגל. */}
+        {onSupport ? (
+          <Row label="תמיכה וביקורות" hint="דעות המשתמשים, דירוג ודיווח תקלות"
+               onPress={onSupport} />
+        ) : null}
         {/* מדיניות הפרטיות קיבלה שורה משלה.
             היא הייתה קבורה בתוך "מידע ותנאים" — מסך עם ארבע לשוניות שצריך
             לדעת מראש שהיא שם. זכות של המשתמש לא אמורה לדרוש חיפוש, ולכן
@@ -87,6 +97,20 @@ export default function ProfilePanel({
         <Row label="שרת הדיסקורד"
              onPress={() => discordUrl && Linking.openURL(discordUrl).catch(() => {})} last />
       </View>
+
+      {/* ── ניהול ─────────────────────────────────────────────────────
+          מוצג רק למי שהשרת אישר שהוא מנהל (ראה fetchAdminFlag). הדגל
+          מגיע מהשרת ולא מרשימה בקוד, ולכן אין כאן שום סוד להדליף — ומי
+          שיצליח להציג את השורה בכוח יקבל סירוב מהשרת על כל מחיקה. */}
+      {isAdmin ? (
+        <>
+          <Text style={s.section}>ניהול</Text>
+          <View style={s.card}>
+            <Row label="ניהול ביקורות" hint="צפייה ומחיקה של ביקורות שפורסמו"
+                 onPress={() => onNavigate('AdminReviews')} last />
+          </View>
+        </>
+      ) : null}
 
       {/* פעולות שמוחקות או מנתקות יושבות בנפרד, בסוף, ואחרי אוויר.
           ערבוב שלהן ברשימת הניווט הופך אותן ליעד קל מדי ללחיצה בטעות. */}
