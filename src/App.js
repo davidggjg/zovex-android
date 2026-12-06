@@ -402,9 +402,34 @@ export default function App() {
     <CrashBoundary>
     <NavigationContainer linking={linking} key={`lang-${langEpoch}`}>
       <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
-      <Stack.Navigator screenOptions={{headerShown: false}}>
+      {/* ── מעברים בין מסכים ─────────────────────────────────────────
+          קודם לא הוגדר כלום, ולכן כל מסך פשוט הוחלף בברירת המחדל. מעבר
+          הוא מה שמסביר למשתמש **לאן הוא הלך**: מסך שנכנס מהצד אומר "זה
+          מעל מה שהיה", ולכן "אחורה" מובן מאליו.
+
+          ‎animationDuration‎ קצר בכוונה. מעבר ארוך נראה מרשים פעם אחת
+          ומעצבן בפעם העשירית, ומי שמשתמש באפליקציה עושה את זה עשרות
+          פעמים ביום.
+
+          הנגן נפתח ב-fade ולא מהצד: וידאו שמחליק פנימה נראה כמו תקלה,
+          והמעבר הנכון אליו הוא החשכה והופעה. ‎animation‎ נקבע פר-מסך
+          ולכן זה לא משנה דבר באף מסך אחר.
+
+          בטלוויזיה אין מחווה של "החלקה אחורה", ושם מעבר מהצד הוא רק
+          תנועה מיותרת על חומרה חלשה — לכן fade. */}
+      <Stack.Navigator
+        screenOptions={{
+          headerShown: false,
+          animation: IS_TV ? 'fade' : 'slide_from_right',
+          animationDuration: IS_TV ? 160 : 260,
+          // מחווה של החלקה מהקצה חזרה — אנדרואיד תומך בה, והיא נכבית
+          // בטלוויזיה כי אין שם מגע בכלל.
+          gestureEnabled: !IS_TV,
+          contentStyle: {backgroundColor: '#07070C'},
+        }}>
         <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="Player" component={PlayerScreen} />
+        <Stack.Screen name="Player" component={PlayerScreen}
+          options={{animation: 'fade', animationDuration: 200}} />
         <Stack.Screen name="Series" component={SeriesScreen} />
         <Stack.Screen name="SavedUpload" component={SavedUploadScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />

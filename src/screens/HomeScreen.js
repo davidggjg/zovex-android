@@ -60,13 +60,14 @@ import {
 import {useIsFocused} from '@react-navigation/native';
 import {verifyPanelCode} from '../api/savedUpload';
 import TvFocusable from '../components/TvFocusable';
-import {colors, font, elevation, radius, UI_SCALE} from '../theme/tokens';
+import {colors, font, elevation, radius, topLight, UI_SCALE} from '../theme/tokens';
 import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/components';
 import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
 import ProfilePanel from '../components/ProfilePanel';
 import EdgeSwipe from '../components/EdgeSwipe';
+import HomeSkeleton from '../components/Skeleton';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
         NAV_USER, NAV_USER_ON} from '../components/navIcons';
 import {DISCORD_URL, TELEGRAM_URL} from '../config/links';
@@ -2296,10 +2297,20 @@ export default function HomeScreen({navigation, route}) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>טוען...</Text>
-      </View>
+      // שלד ולא ספינר: ראה ההסבר ב-Skeleton.js. בטלוויזיה נשאר הספינר —
+      // שם אין גלילה של העין על מבנה, ושלד מנצנץ על עשרות מלבנים הוא
+      // עבודה מיותרת לחומרה חלשה.
+      IS_TV ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.loadingText}>טוען...</Text>
+        </View>
+      ) : (
+        <View style={styles.container}>
+          <AuroraBackdrop />
+          <HomeSkeleton heroHeight={HERO_H} cardWidth={CARD_W} cardHeight={CARD_H} />
+        </View>
+      )
     );
   }
 
@@ -3267,14 +3278,24 @@ const styles = StyleSheet.create(tvStyles({
   bottomNav: {
     flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
     backgroundColor: 'rgba(10,11,16,0.98)',
-    paddingTop: 8, paddingBottom: 10, paddingHorizontal: 4,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
+    paddingTop: 8, paddingBottom: 10, paddingHorizontal: 6,
+    // קו אור במקום קו גבול אפור: אותו תפקיד — להפריד מהתוכן — אבל הוא
+    // נקרא כאור שנופל מלמעלה ולא כקו שמישהו צייר. ראה topLight.
+    ...topLight(0.09),
   },
+  // ── הפריט הפעיל ────────────────────────────────────────────────────
+  // קודם הסימון היחיד היה "אייקון לבן מול אייקון אפור". זה עובד, אבל
+  // צריך להסתכל כדי לראות את זה, ומבט חטוף לא מספיק כדי לדעת איפה אתה.
+  //
+  // עכשיו יש גלולה אדומה עדינה מאחורי הפריט הפעיל. צבע הוא מה שהעין
+  // קולטת לפני צורה, ולכן זה נקרא במבט אחד. הגלולה שקופה ברובה כדי
+  // שהיא תסמן ולא תצעק — סרגל ניווט הוא לא המקום שאליו רוצים למשוך
+  // את העין, אלא המקום שבו רוצים שתמצא את עצמך מיד.
   bottomNavItem: {flex: 1, alignItems: 'center', justifyContent: 'center',
-                  paddingVertical: 7, borderRadius: 28},
-  bottomNavItemActive: {backgroundColor: 'transparent'},
+                  paddingVertical: 7, borderRadius: 16, marginHorizontal: 2},
+  bottomNavItemActive: {backgroundColor: colors.focusTint},
   bottomNavIcon: {width: 24, height: 24, tintColor: colors.textMuted},
-  bottomNavIconActive: {tintColor: colors.text},
+  bottomNavIconActive: {tintColor: colors.primaryHi},
   bottomNavEmoji: {fontSize: 20, lineHeight: 24, textAlign: 'center'},
   bottomNavLabel: {color: colors.textMuted, fontSize: Math.round(10 * UI_SCALE), fontWeight: '600', marginTop: 3},
   bottomNavLabelActive: {color: colors.text, fontWeight: '800'},
