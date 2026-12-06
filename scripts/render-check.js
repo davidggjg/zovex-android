@@ -19,6 +19,7 @@
 // react-native, ובודק את מה שהמכשיר בודק: מחרוזת ילדה של רכיב שאינו Text.
 const path=require('path'),fs=require('fs'),Module=require('module'),babel=require('@babel/core');
 const ROOT=path.join(__dirname,'..');
+const SRC=path.join(ROOT,'src');
 const React=require('react'),TR=require('react-test-renderer');
 
 // forwardRef: לרכיבים אמיתיים של react-native יש ref (ScrollView, TextInput).
@@ -91,18 +92,23 @@ const GENERIC=new Proxy(function(){},{get:(t,k)=>{
 // כל חבילה חיצונית נטענת מהמוק, גם אם היא מותקנת. בלי זה הבדיקה
 // מתנהגת אחרת מקומית (אין node_modules) ובשרת הבנייה (יש), ושם היא
 // נופלת על קוד Flow שאינו JavaScript תקני — למשל react-native-fs.
-const ALLOW=new Set(['react','react-test-renderer','path','fs','module','util']);
-const EXTERNAL=r=>!/^[./]/.test(r)&&!ALLOW.has(r)&&!r.startsWith('@babel/');
+// רק בקשות שמגיעות מקוד האפליקציה (src) ממוסכות. בלי התנאי הזה גם
+// הדרישות הפנימיות של babel עצמו (gensync וחבריו) היו מקבלות מוק,
+// ו-babel קורס מבפנים — זה מה שקרה בבנייה הקודמת.
+const ALLOW=new Set(['react','react-test-renderer']);
+const fromApp=p=>!!p&&(p.startsWith(SRC)||p===__filename);
+const EXTERNAL=(r,parent)=>!/^[./]/.test(r)&&!ALLOW.has(r)&&!r.startsWith('@babel/')&&
+  fromApp(parent&&parent.filename);
 const origResolve=Module._resolveFilename;
 Module._resolveFilename=function(req,...a){
   if(MOCKS[req])return 'MOCK:'+req;
-  if(EXTERNAL(req))return 'GENERIC:'+req;
+  if(EXTERNAL(req,a[0]))return 'GENERIC:'+req;
   return origResolve.call(this,req,...a);
 };
 const origLoad=Module._load;
 Module._load=function(req,...a){
-  if(MOCKS[req])return MOCKS[req];
-  if(EXTERNAL(req))return GENERIC;
+  if(MOCKS[req]&&fromApp(a[0]&&a[0].filename))return MOCKS[req];
+  if(EXTERNAL(req,a[0]))return GENERIC;
   return origLoad.call(this,req,...a);
 };
 const ext=Module._extensions['.js'];
