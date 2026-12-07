@@ -63,23 +63,55 @@ export default function SupportPanel({
 }) {
   const uid = reviewUserId(user);
   const [tab, setTab] = useState(initialTab);
+  const [w, setW] = useState(0);
+  const pager = useRef(null);
+  const idx = Math.max(0, TABS.findIndex(t => t.k === tab));
 
-  // ── מעבר בין לשוניות ────────────────────────────────────────────────
-  // החלפה מיידית של התוכן קוראת כמו קפיצה, ולא כמו מעבר. דהייה קצרה עם
-  // הסטה של שמונה פיקסלים נותנת לעין להבין שהתוכן התחלף ולא שהמסך נשבר.
-  // ‎useNativeDriver‎: האנימציה לא עוברת דרך ה-thread של JS.
-  const fade = useRef(new Animated.Value(1)).current;
+  // ── למה הטעינה עצלה ─────────────────────────────────────────────────
+  // דפדוף מחזיק את שלוש הלשוניות באותו עץ. אם כולן היו נטענות עם
+  // הפתיחה, כל כניסה לתמיכה הייתה שולחת שלוש בקשות לשרת — ולשונית
+  // התקלות גם מתחילה סקר כל 15 שניות. לכן לשונית נבנית רק כשמגיעים
+  // אליה, ומשם היא נשארת בנויה כדי שהחזרה אליה תהיה מיידית.
+  const [seen, setSeen] = useState(() => ({[initialTab]: true}));
+
+  // ── כיוון הדפדוף ────────────────────────────────────────────────────
+  // מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection), ולכן
+  // הלשונית הראשונה ("ביקורות") היא הימנית — כלומר העמוד **האחרון**
+  // בגלילה האופקית. מכאן ההיפוך, והוא זהה לזה שבגלולת הלשוניות.
+  const pageX = useCallback(i => (TABS.length - 1 - i) * w, [w]);
+
   const pickTab = useCallback(k => {
-    if (k === tab) return;
+    const i = TABS.findIndex(t => t.k === k);
+    if (i < 0) return;
+    setSeen(v => (v[k] ? v : {...v, [k]: true}));
     setTab(k);
-    fade.setValue(0);
-    Animated.timing(fade, {
-      toValue: 1, duration: 220, easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [tab, fade]);
+    if (w && pager.current) pager.current.scrollTo({x: pageX(i), animated: true});
+  }, [w, pageX]);
 
-  const shift = fade.interpolate({inputRange: [0, 1], outputRange: [8, 0]});
+  // ההחלטה נלקחת בסוף התנועה ולא תוך כדי: עדכון state בכל פריים של
+  // גלילה הוא בדיוק מה שהופך החלקה לקופצנית במכשירים חלשים.
+  const onSettle = useCallback(e => {
+    if (!w) return;
+    const i = TABS.length - 1 - Math.round(e.nativeEvent.contentOffset.x / w);
+    const t = TABS[i];
+    if (!t || t.k === tab) return;
+    setSeen(v => (v[t.k] ? v : {...v, [t.k]: true}));
+    setTab(t.k);
+  }, [w, tab]);
+
+  // כשהרוחב נודע לראשונה — לעמוד על הלשונית הפתוחה בלי אנימציה.
+  const onLayout = useCallback(ev => {
+    const next = ev.nativeEvent.layout.width;
+    setW(prev => {
+      if (prev === next) return prev;
+      const i = Math.max(0, TABS.findIndex(t => t.k === tab));
+      requestAnimationFrame(() => pager.current &&
+        pager.current.scrollTo({x: (TABS.length - 1 - i) * next, animated: false}));
+      return next;
+    });
+  }, [tab]);
+
+  const pages = [...TABS].reverse();   // סדר הגלילה: שמאל → ימין
 
   return (
     <View style={styles.root}>
@@ -87,19 +119,45 @@ export default function SupportPanel({
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Animated.View
-          style={[styles.flex, {opacity: fade, transform: [{translateY: shift}]}]}>
-          {tab === 'reviews' ? <ReviewsTab uid={uid} bottomInset={bottomInset} /> : null}
-          {tab === 'write' ? (
-            <WriteTab user={user} uid={uid} onNeedLogin={onNeedLogin}
-                      bottomInset={bottomInset} />
-          ) : null}
-          {tab === 'bug' ? (
-            <BugTab user={user} uid={uid} onNeedLogin={onNeedLogin}
-                    bottomInset={bottomInset} />
-          ) : null}
-        </Animated.View>
+        <ScrollView
+          ref={pager}
+          style={styles.flex}
+          onLayout={onLayout}
+          horizontal
+          pagingEnabled
+          bounces={false}
+          // בטלוויזיה אין אצבע, והניווט שם הוא בחצים — דפדוף אופקי רק
+          // היה גונב את ה-focus מהתוכן.
+          scrollEnabled={!IS_TV}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onMomentumScrollEnd={onSettle}>
+          {pages.map(t => (
+            <View key={t.k} style={{width: w || 1}}>
+              {!seen[t.k] ? null
+                : t.k === 'reviews' ? <ReviewsTab uid={uid} bottomInset={bottomInset} />
+                : t.k === 'write' ? (
+                  <WriteTab user={user} uid={uid} onNeedLogin={onNeedLogin}
+                            bottomInset={bottomInset} />
+                ) : (
+                  <BugTab user={user} uid={uid} onNeedLogin={onNeedLogin}
+                          bottomInset={bottomInset} />
+                )}
+            </View>
+          ))}
+        </ScrollView>
       </KeyboardAvoidingView>
+      {/* שלוש נקודות מתחת לתוכן: ברגע שאפשר להחליק, צריך לומר את זה.
+          תווית "החלק" הייתה נקראת פעם אחת ואז מיותרת; נקודות נשארות
+          שימושיות כי הן גם מראות איפה אתה מתוך כמה. */}
+      {IS_TV ? null : (
+        <View style={[styles.dots, {bottom: bottomInset + spacing.sm}]} pointerEvents="none">
+          {TABS.map((t, i) => (
+            <View key={t.k} style={[styles.dot2, i === idx && styles.dot2On]} />
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -177,7 +235,8 @@ function ReviewsTab({uid, bottomInset}) {
   if (state !== 'ok') {
     return (
       <View style={styles.center}>
-        <View style={styles.stateIcon}><Text style={styles.stateEmoji}>📡</Text></View>
+        <View style={styles.rule} />
+        <Text style={styles.stateTitle}>אין חיבור כרגע</Text>
         <Text style={styles.stateTxt}>{statusText(state)}</Text>
         <TvFocusable style={styles.ghostBtn} onPress={load}>
           <Text style={styles.ghostTxt}>נסה שוב</Text>
@@ -194,7 +253,7 @@ function ReviewsTab({uid, bottomInset}) {
       <SummaryCard summary={summary} />
       {items.length === 0 ? (
         <View style={styles.emptyCard}>
-          <View style={styles.stateIcon}><Text style={styles.stateEmoji}>✍️</Text></View>
+          <View style={styles.rule} />
           <Text style={styles.emptyTitle}>עוד אין ביקורות</Text>
           <Text style={styles.emptyDesc}>
             {'אתם יכולים להיות הראשונים — עברו ל"הדעה שלי".'}
@@ -332,7 +391,8 @@ function WriteTab({user, uid, onNeedLogin, bottomInset}) {
   if (state === 'missing' || state === 'offline') {
     return (
       <View style={styles.center}>
-        <View style={styles.stateIcon}><Text style={styles.stateEmoji}>🛠️</Text></View>
+        <View style={styles.rule} />
+        <Text style={styles.stateTitle}>עוד רגע</Text>
         <Text style={styles.stateTxt}>{statusText(state)}</Text>
       </View>
     );
@@ -523,7 +583,7 @@ function BugTab({user, uid, onNeedLogin, bottomInset}) {
 function LoginGate({onNeedLogin, what}) {
   return (
     <View style={styles.center}>
-      <View style={styles.stateIcon}><Text style={styles.stateEmoji}>🔒</Text></View>
+      <View style={styles.rule} />
       <Text style={styles.emptyTitle}>{`צריך חשבון Google כדי ${what}`}</Text>
       <Text style={styles.emptyDesc}>
         {'הקריאה פתוחה לכולם. הכתיבה דורשת חשבון, כדי שכל ביקורת תהיה של מישהו.'}
@@ -564,12 +624,23 @@ const styles = StyleSheet.create(tvStyles({
   tabTxt: {color: colors.textSecondary, fontSize: font.label, fontWeight: font.weightMed},
   tabTxtOn: {color: '#fff', fontWeight: font.weightBold},
 
+  // מחוון העמודים. יושב מעל התוכן, בלי לתפוס גובה בפריסה.
+  dots: {position: 'absolute', left: 0, right: 0, flexDirection: 'row-reverse',
+         justifyContent: 'center', gap: 6},
+  dot2: {width: 5, height: 5, borderRadius: 3, backgroundColor: colors.glassBorder},
+  dot2On: {backgroundColor: colors.primaryHi, width: 16},
+
   center: {flex: 1, alignItems: 'center', justifyContent: 'center',
            padding: spacing.xl, gap: spacing.md},
-  stateIcon: {width: 72, height: 72, borderRadius: 36, alignItems: 'center',
-              justifyContent: 'center', backgroundColor: colors.surface,
-              borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  stateEmoji: {fontSize: 32},
+  // ── למה קו ולא אמוג'י ─────────────────────────────────────────────
+  // דוד: "נראה עצוב כזה וילדותי". אמוג'י בגודל 32 במעגל אפור הוא בדיוק
+  // זה — הוא קובע לממשק את טון הצבע והסגנון של מקלדת הטלפון, ולא של
+  // המוצר. קו דק בצבע המותג מעל כותרת חזקה עושה את אותה עבודה (לומר
+  // "כאן מתחיל משהו") בלי להכניס סגנון זר.
+  rule: {width: 44, height: 3, borderRadius: 2, backgroundColor: colors.primary,
+         marginBottom: 4},
+  stateTitle: {color: colors.text, fontSize: font.section, fontWeight: font.weightBold,
+               textAlign: 'center'},
   stateTxt: {color: colors.textSecondary, fontSize: font.body, textAlign: 'center',
              lineHeight: 22, maxWidth: 320},
   ghostBtn: {backgroundColor: colors.glass, borderRadius: radius.pill,

@@ -1205,6 +1205,19 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
   // פס "המשך צפייה" (מהתמונות שדוד הביא). רק כשיש שני המספרים ממש —
   // אין פה ברירת מחדל ל-0%, כי קו אדום בקצה כל כרטיס שאין לו נתון
   // אמיתי הוא בדיוק סוג המצג-שווא שהמפרט אוסר ("אל תמציא נתון").
+  // ── דירוג על הכרטיס ────────────────────────────────────────────────
+  // דוד העביר בקשה: "שיהיה דירוג מבחוץ, 5.3 עם כוכב".
+  //
+  // הדירוג **נקרא מהנתון ולא מומצא**. השרת מושך meta מ-TMDB (ראה
+  // ‎_series_tmdb‎), והשדה עשוי להגיע באחד משלושה שמות מקובלים; מי
+  // שאין לו דירוג פשוט לא מקבל תג. כלומר ברגע שהשרת יתחיל לשלוח את
+  // השדה, הוא יופיע מעצמו — בלי בנייה חדשה ובלי עדכון למשתמשים.
+  const rawRate = item.vote_average != null ? item.vote_average
+    : item.rating != null ? item.rating
+    : item.imdb_rating;
+  const rate = Number(rawRate);
+  const rateTxt = Number.isFinite(rate) && rate > 0 ? rate.toFixed(1) : '';
+
   const dur = Number(item.duration) || 0;
   const pos = Number(item.position) || 0;
   const progressPct = (showProgress && dur > 0 && pos > 0)
@@ -1231,8 +1244,28 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
           ) : (
             <View style={styles.noThumb}><Text style={styles.thumbEmoji}>{isLive ? '📡' : '🎬'}</Text></View>
           )}
-          {item.isSeries && <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>}
+          {/* ── סרט או סדרה ─────────────────────────────────────────
+              הבקשה הייתה שיהיה רשום על כל פריט מה הוא. "סדרה" היה כאן
+              כבר; "סרט" נוסף עכשיו, אבל במשקל נמוך יותר — סדרה היא
+              החריג שצריך לשים לב אליו (יש בה פרקים), וסרט הוא ברירת
+              המחדל. תג בעוצמה זהה על כל כרטיס היה הופך לרעש שהעין
+              מפסיקה לראות, וזה בדיוק מה שהורג תגים. */}
+          {item.isSeries ? (
+            <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>
+          ) : !isLive && !epLabel ? (
+            <View style={[styles.badge, styles.badgeSoft]}>
+              <Text style={[styles.badgeText, styles.badgeTextSoft]}>סרט</Text>
+            </View>
+          ) : null}
           {isLive && <View style={[styles.badge, styles.liveBadge]}><Text style={styles.badgeText}>🔴 LIVE</Text></View>}
+          {/* הדירוג בפינה הנגדית, על התמונה: זה מה שעונה על "כמה זה
+              טוב" לפני שבכלל קוראים את השם. */}
+          {rateTxt ? (
+            <View style={styles.rateBadge}>
+              <Text style={styles.rateStar}>★</Text>
+              <Text style={styles.rateTxt}>{rateTxt}</Text>
+            </View>
+          ) : null}
           {/* פרק בודד — בהורדות, בהמשך צפייה ובמועדפים. השם שלו הוא שם הסדרה,
               ולכן בלי השורה הזו עשרה פרקים שהורדו נראו כעשרה כרטיסים זהים.
               מונח על התמונה ולא מתחת לשם, כדי שגובה הכרטיס לא ישתנה והשורה
@@ -2502,7 +2535,11 @@ export default function HomeScreen({navigation, route}) {
   };
   closeSearchScreenRef.current = closeSearchScreen;
   // כשמשהו פתוח מעל המסך, החלקה שייכת לו ולא לניווט.
-  const swipeEnabled = !IS_TV && !showSearchScreen && !detailItem &&
+  // ‎!showSupportPage‎: בתוך התמיכה ההחלקה שייכת לשלוש הלשוניות שלה.
+  // EdgeSwipe תופס בשלב ה-capture, כלומר הוא היה בולע כל החלקה שמתחילה
+  // ב-32 הפיקסלים שבקצה — ושם בדיוק האצבע מתחילה כשמדפדפים. היציאה
+  // מהתמיכה נשארת מה שהיא: הסרגל התחתון ו"אחורה".
+  const swipeEnabled = !IS_TV && !showSearchScreen && !detailItem && !showSupportPage &&
                        !liveChannel && !showCatModal && !showSupport && !showDonation;
 
   // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
@@ -3327,6 +3364,15 @@ const styles = StyleSheet.create(tvStyles({
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   liveBadge: {backgroundColor: colors.primary, borderColor: colors.primaryHi},
   badgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
+  badgeSoft: {backgroundColor: 'rgba(8,9,13,0.62)'},
+  badgeTextSoft: {color: 'rgba(255,255,255,0.72)', fontWeight: '700'},
+  // ‎left‎ ולא ‎right‎: מנוע הפריסה נעול על LTR, והתג של סוג הפריט כבר
+  // יושב בימין. שתי פינות נגדיות, בלי התנגשות.
+  rateBadge: {position: 'absolute', top: 8, left: 8, flexDirection: 'row-reverse',
+              alignItems: 'center', gap: 3, backgroundColor: 'rgba(8,9,13,0.72)',
+              borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 3},
+  rateStar: {color: '#FFC02E', fontSize: 10, lineHeight: 13},
+  rateTxt: {color: '#fff', fontSize: 10, fontWeight: '800', lineHeight: 13},
   epBadge: {position: 'absolute', bottom: 6, left: 6, right: 6, alignItems: 'center',
             backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: 6, paddingVertical: 3},
   epBadgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},

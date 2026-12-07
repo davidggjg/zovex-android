@@ -206,6 +206,28 @@ t('העמוד רשום בערימת הניווט', () => {
   ok(/name="Support" component=\{SupportScreen\}/.test(app), 'Support לא רשום');
 });
 
+// ── החלקה בין הלשוניות בתוך התמיכה ───────────────────────────────────
+// בקשה שהועברה מצופה חיצוני: לעבור בין שלוש הלשוניות באצבע.
+t('אפשר להחליק בין שלוש הלשוניות', () => {
+  ok(/pagingEnabled/.test(support), 'אין דפדוף אופקי');
+  ok(/onMomentumScrollEnd=\{onSettle\}/.test(support),
+     'עדכון באמצע תנועה הופך את ההחלקה לקופצנית');
+  ok(/TABS\.length - 1 - /.test(support),
+     'תחת LTR הלשונית הראשונה היא הימנית — בלי ההיפוך הכיוון מתהפך');
+  ok(/scrollEnabled=\{!IS_TV\}/.test(support),
+     'בטלוויזיה אין אצבע, ודפדוף רק גונב focus');
+});
+t('לשונית נטענת רק כשמגיעים אליה', () => {
+  ok(/const \[seen, setSeen\]/.test(support),
+     'שלוש לשוניות שנטענות יחד = שלוש בקשות לשרת בכל פתיחה');
+  ok(/!seen\[t\.k\] \? null/.test(support), 'הטעינה אינה עצלה');
+});
+t('ההחלקה בתוך התמיכה לא נלחמת בהחלקה בין העמודים', () => {
+  const home = strip(read('src/screens/HomeScreen.js'));
+  ok(/!showSupportPage &&/.test(home.slice(home.indexOf('const swipeEnabled'))),
+     'EdgeSwipe תופס בשלב capture ובולע את הדפדוף בקצוות');
+});
+
 // ── סדר הסרגל התחתון ────────────────────────────────────────────────────
 // מבוקש, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה.
 //

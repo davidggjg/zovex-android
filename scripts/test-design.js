@@ -103,5 +103,24 @@ t('באנר הפרסומת הוסר', !fs.existsSync(path.join(root, 'src/compon
 t('הסרגל מחובר לקצה ולא מרחף',
   /bottomNavWrap: \{\s*position: 'absolute', left: 0, right: 0, bottom: 0/.test(home), true);
 
+
+// ── 5. הכרטיס אומר מה הוא ──────────────────────────────────────────────
+// בקשה שהועברה מצופה חיצוני: "שיהיה רשום אם כל סרט זה סרט או סדרה",
+// ו"שיהיה דירוג מבחוץ, 5.3 עם כוכב".
+console.log('\n5. הכרטיס אומר מה הוא');
+t('תג "סדרה" ותג "סרט"',
+  />סדרה</.test(home) && />סרט</.test(home), true);
+t('תג הסרט חלש מתג הסדרה',
+  /badgeSoft:/.test(home) && /badgeTextSoft:/.test(home),
+  'תג בעוצמה זהה על כל כרטיס הופך לרעש');
+t('הדירוג נקרא מהנתון ולא מומצא',
+  /item\.vote_average != null/.test(home)
+  && /Number\.isFinite\(rate\) && rate > 0/.test(home)
+  && !/rate\s*\|\|\s*[0-9]/.test(home),
+  'ברירת מחדל מספרית לדירוג היא המצאת נתון');
+t('הדירוג והסוג בפינות נגדיות',
+  /rateBadge: \{position: 'absolute', top: 8, left: 8/.test(home)
+  && /badge: \{position: 'absolute', top: 8, right: 8/.test(home), true);
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
