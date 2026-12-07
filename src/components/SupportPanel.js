@@ -1,0 +1,702 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ZOVEX · פאנל התמיכה והביקורות
+//
+// ## למה זה רכיב ולא מסך
+//
+// דוד: "אני לא רוצה אף פעם שאחד מהפאנלים ייפתח בפני עצמו... אני רוצה
+// שהכניסה לפאנל התמיכה תהיה כמו שאר הפאנלים, עם התפריט למטה."
+//
+// כשזה היה מסך בערימת הניווט הוא נפתח **מעל** מסך הבית, והסרגל התחתון
+// נעלם איתו. כלומר התמיכה הייתה היחידה מבין חמש הלשוניות שבה פתאום אין
+// ניווט, והדרך החוצה היא חץ אחד בפינה. זה שובר את הכלל הפשוט ביותר
+// בממשק: הסרגל התחתון תמיד שם, והוא תמיד מראה איפה אתה.
+//
+// לכן כל התוכן כאן הוא רכיב, בדיוק כמו ProfilePanel, ומסך הבית מצייר
+// אותו כעמוד מתחת לסרגל. ‎SupportScreen‎ נשאר קיים ועוטף את אותו רכיב,
+// כדי שכניסות ישנות דרך הניווט ימשיכו לעבוד.
+//
+// ## מה לא השתנה
+//
+// שום דבר בלוגיקה. אותם hooks, אותן קריאות שרת, אותם שמות שדות, אותו
+// ‎kind: 'support'‎ ואותו ‎g:<email>‎ — כלומר אותו ‎/feedback/send‎ ואותה
+// תיבה אצל המנהל. מה שהשתנה הוא איפה הרכיב יושב ואיך הוא נראה.
+//
+// ## שלוש לשוניות, לא אחת
+//
+// "דעתי על האפליקציה" ו"משהו לא עובד לי" הן שתי כוונות שונות, ומי שבא
+// לדווח על תקלה לא צריך לקרוא קודם ביקורות של אחרים.
+// ─────────────────────────────────────────────────────────────────────────────
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {
+  View, Text, ScrollView, TextInput, Image, ActivityIndicator, Animated,
+  Easing, StyleSheet, Linking, KeyboardAvoidingView, Platform, Alert,
+} from 'react-native';
+import TvFocusable from './TvFocusable';
+import {StarRow, StarPicker, Histogram} from './Stars';
+import {colors, font, radius, spacing, topLight, IS_TV} from '../theme/tokens';
+import {tvStyles} from '../theme/tvScale';
+import {TELEGRAM_URL, DISCORD_URL} from '../config/links';
+import {sendFeedback, fetchMyFeedback} from '../api/movies';
+import {
+  reviewUserId, fetchReviews, fetchMyReview, submitReview, deleteMyReview,
+  statusText, timeAgo, emptySummary,
+} from '../api/reviews';
+
+export const TABS = [
+  {k: 'reviews', label: 'ביקורות'},
+  {k: 'write', label: 'הדעה שלי'},
+  {k: 'bug', label: 'דיווח תקלה'},
+];
+const MAX_TEXT = 600;
+
+// מילה לכל דירוג. מספר לבדו הוא נתון; מילה היא משוב — המשתמש רואה מיד
+// שהבחירה נקלטה, ושהיא אומרת מה שהוא התכוון.
+const RATING_WORD = ['', 'גרוע', 'חלש', 'בסדר', 'טוב מאוד', 'מצוין'];
+
+export default function SupportPanel({
+  user,
+  onNeedLogin,
+  initialTab = 'reviews',
+  // גובה הסרגל התחתון. התוכן חייב להיגמר מעליו, אחרת השורה האחרונה
+  // יושבת מתחתיו ואי אפשר להגיע אליה.
+  bottomInset = 0,
+}) {
+  const uid = reviewUserId(user);
+  const [tab, setTab] = useState(initialTab);
+
+  // ── מעבר בין לשוניות ────────────────────────────────────────────────
+  // החלפה מיידית של התוכן קוראת כמו קפיצה, ולא כמו מעבר. דהייה קצרה עם
+  // הסטה של שמונה פיקסלים נותנת לעין להבין שהתוכן התחלף ולא שהמסך נשבר.
+  // ‎useNativeDriver‎: האנימציה לא עוברת דרך ה-thread של JS.
+  const fade = useRef(new Animated.Value(1)).current;
+  const pickTab = useCallback(k => {
+    if (k === tab) return;
+    setTab(k);
+    fade.setValue(0);
+    Animated.timing(fade, {
+      toValue: 1, duration: 220, easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [tab, fade]);
+
+  const shift = fade.interpolate({inputRange: [0, 1], outputRange: [8, 0]});
+
+  return (
+    <View style={styles.root}>
+      <TabBar tab={tab} onTab={pickTab} />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Animated.View
+          style={[styles.flex, {opacity: fade, transform: [{translateY: shift}]}]}>
+          {tab === 'reviews' ? <ReviewsTab uid={uid} bottomInset={bottomInset} /> : null}
+          {tab === 'write' ? (
+            <WriteTab user={user} uid={uid} onNeedLogin={onNeedLogin}
+                      bottomInset={bottomInset} />
+          ) : null}
+          {tab === 'bug' ? (
+            <BugTab user={user} uid={uid} onNeedLogin={onNeedLogin}
+                    bottomInset={bottomInset} />
+          ) : null}
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+// ── לשוניות ─────────────────────────────────────────────────────────────
+//
+// בקרה מקוטעת (segmented control) עם גלולה אחת שנעה, במקום שלושה
+// כפתורים שכל אחד נדלק בנפרד. ההבדל אינו קישוטי: גלולה שנעה אומרת
+// "אותו מתג, מצב אחר", ושלושה כפתורים אומרים "שלושה דברים נפרדים".
+//
+// מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection), ולכן תחת
+// ‎row-reverse‎ הלשונית הראשונה היא **הימנית**. המיקום של הגלולה נמדד
+// משמאל, ומכאן ההיפוך בחישוב.
+function TabBar({tab, onTab}) {
+  const [w, setW] = useState(0);
+  const x = useRef(new Animated.Value(0)).current;
+  const idx = Math.max(0, TABS.findIndex(t => t.k === tab));
+  const seg = w ? w / TABS.length : 0;
+
+  useEffect(() => {
+    if (!seg) return;
+    Animated.timing(x, {
+      toValue: (TABS.length - 1 - idx) * seg,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [idx, seg, x]);
+
+  return (
+    <View style={styles.tabsWrap}>
+      <View style={styles.tabs} onLayout={e => setW(e.nativeEvent.layout.width)}>
+        {seg ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.pill, {width: seg, transform: [{translateX: x}]}]}
+          />
+        ) : null}
+        {TABS.map(t => (
+          <TvFocusable
+            key={t.k}
+            style={styles.tab}
+            onPress={() => onTab(t.k)}
+            accessibilityRole="button"
+            accessibilityLabel={t.label}>
+            <Text style={[styles.tabTxt, tab === t.k && styles.tabTxtOn]}
+                  numberOfLines={1}>
+              {t.label}
+            </Text>
+          </TvFocusable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// ── לשונית 1: הביקורות של כולם ──────────────────────────────────────────
+function ReviewsTab({uid, bottomInset}) {
+  const [state, setState] = useState('loading');
+  const [items, setItems] = useState([]);
+  const [summary, setSummary] = useState(emptySummary());
+
+  const load = useCallback(async () => {
+    setState('loading');
+    const r = await fetchReviews({limit: 100});
+    setItems(r.items);
+    setSummary(r.summary);
+    setState(r.status === 'ok' ? 'ok' : r.status);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (state === 'loading') {
+    return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
+  }
+  if (state !== 'ok') {
+    return (
+      <View style={styles.center}>
+        <View style={styles.stateIcon}><Text style={styles.stateEmoji}>📡</Text></View>
+        <Text style={styles.stateTxt}>{statusText(state)}</Text>
+        <TvFocusable style={styles.ghostBtn} onPress={load}>
+          <Text style={styles.ghostTxt}>נסה שוב</Text>
+        </TvFocusable>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={[styles.scroll, {paddingBottom: bottomInset + spacing.xxxl}]}
+      showsVerticalScrollIndicator={false}>
+      <SummaryCard summary={summary} />
+      {items.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <View style={styles.stateIcon}><Text style={styles.stateEmoji}>✍️</Text></View>
+          <Text style={styles.emptyTitle}>עוד אין ביקורות</Text>
+          <Text style={styles.emptyDesc}>
+            {'אתם יכולים להיות הראשונים — עברו ל"הדעה שלי".'}
+          </Text>
+        </View>
+      ) : (
+        items.map(r => (
+          <ReviewCard key={String(r.id || r.user_id)} r={r} mine={!!uid && r.user_id === uid} />
+        ))
+      )}
+      {/* אין כאן תגובות ואין שרשורים: כל אחד אומר את דעתו, כולם קוראים.
+          זו לא השמטה, זו הגדרה. */}
+      <Text style={styles.noteTxt}>
+        {'כל ביקורת עומדת בפני עצמה. אין תגובות ואין הודעות בין משתמשים.'}
+      </Text>
+    </ScrollView>
+  );
+}
+
+// הדירוג הכללי. המספר גדול כי הוא הדבר שמחפשים ראשון, הכוכבים מתחתיו
+// מאשרים אותו בצורה, וההתפלגות לצידו עונה על "ממה הממוצע הזה מורכב".
+function SummaryCard({summary}) {
+  const avg = summary.avg || 0;
+  return (
+    <View style={styles.sumCard}>
+      <View style={styles.sumLeft}>
+        <Text style={styles.sumAvg}>{avg ? avg.toFixed(1) : '—'}</Text>
+        <Text style={styles.sumOutOf}>מתוך 5</Text>
+        <StarRow value={avg} size={15} />
+        <Text style={styles.sumCount}>
+          {summary.count ? `${summary.count} דירוגים` : 'אין דירוגים'}
+        </Text>
+      </View>
+      <View style={styles.sumDivider} />
+      <View style={styles.sumRight}>
+        <Histogram histogram={summary.histogram} />
+      </View>
+    </View>
+  );
+}
+
+function ReviewCard({r, mine}) {
+  const initial = (r.name || '•').trim().charAt(0);
+  return (
+    <View style={[styles.card, mine && styles.cardMine]}>
+      {mine ? (
+        <View style={styles.mineTag}><Text style={styles.mineTagTxt}>הביקורת שלי</Text></View>
+      ) : null}
+      <View style={styles.cardTop}>
+        {r.picture ? (
+          <Image source={{uri: r.picture}} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, styles.avatarFallback]}>
+            <Text style={styles.avatarTxt}>{initial}</Text>
+          </View>
+        )}
+        <View style={styles.flex}>
+          <Text style={styles.cardName} numberOfLines={1}>
+            {r.name || 'משתמש ZOVEX'}
+          </Text>
+          <View style={styles.cardMeta}>
+            <StarRow value={Number(r.rating) || 0} size={11} />
+            <Text style={styles.dot}>·</Text>
+            <Text style={styles.cardTime}>{timeAgo(r.ts)}</Text>
+            {r.edited_ts ? <Text style={styles.cardTime}>· נערך</Text> : null}
+          </View>
+        </View>
+      </View>
+      {r.text ? <Text style={styles.cardTxt}>{r.text}</Text> : null}
+    </View>
+  );
+}
+
+// ── לשונית 2: הדעה שלי ──────────────────────────────────────────────────
+// אותו טופס גם לכתיבה וגם לעריכה. "עריכה" היא לא מסך אחר — זה אותו
+// טופס שנפתח עם מה שכבר כתבת, וזו הסיבה שאין צורך להסביר איך עורכים.
+function WriteTab({user, uid, onNeedLogin, bottomInset}) {
+  const [state, setState] = useState('loading');
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [existing, setExisting] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (!uid) { setState('ok'); return; }
+    (async () => {
+      const r = await fetchMyReview(uid);
+      if (r.review) {
+        setRating(Number(r.review.rating) || 0);
+        setText(String(r.review.text || ''));
+        setExisting(true);
+      }
+      setState(r.status === 'ok' ? 'ok' : r.status);
+    })();
+  }, [uid]);
+
+  const save = useCallback(async () => {
+    if (!uid || saving || rating < 1) return;
+    setSaving(true);
+    setMsg('');
+    const r = await submitReview({
+      userId: uid, name: user?.name, picture: user?.picture, rating, text,
+    });
+    setSaving(false);
+    if (r.status === 'ok') {
+      setExisting(true);
+      setMsg('נשמר. תודה — הביקורת שלכם מופיעה עכשיו לכולם.');
+    } else {
+      // הודעת השרת קודמת לנוסח הכללי: רק היא יודעת כמה זמן להמתין.
+      setMsg(r.detail || statusText(r.status));
+    }
+  }, [uid, saving, rating, text, user]);
+
+  const remove = useCallback(() => {
+    Alert.alert('למחוק את הביקורת?', 'אפשר לכתוב חדשה בכל רגע.', [
+      {text: 'ביטול', style: 'cancel'},
+      {text: 'מחק', style: 'destructive', onPress: async () => {
+        const r = await deleteMyReview(uid);
+        if (r.status === 'ok') {
+          setExisting(false); setRating(0); setText('');
+          setMsg('הביקורת נמחקה.');
+        } else { setMsg(statusText(r.status)); }
+      }},
+    ]);
+  }, [uid]);
+
+  if (!uid) return <LoginGate onNeedLogin={onNeedLogin} what="לכתוב ביקורת" />;
+  if (state === 'loading') {
+    return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
+  }
+  // ── לומר את זה לפני הכתיבה, לא אחריה ────────────────────────────────
+  // קודם הטופס נפתח כרגיל גם כשהשרת אינו מוכן, והמשתמש גילה את זה רק
+  // אחרי שכתב ולחץ "פרסום". זה הזמן הכי גרוע להיתקל בזה.
+  if (state === 'missing' || state === 'offline') {
+    return (
+      <View style={styles.center}>
+        <View style={styles.stateIcon}><Text style={styles.stateEmoji}>🛠️</Text></View>
+        <Text style={styles.stateTxt}>{statusText(state)}</Text>
+      </View>
+    );
+  }
+
+  const left = MAX_TEXT - text.length;
+
+  return (
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={[styles.scroll, {paddingBottom: bottomInset + spacing.xxxl}]}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled">
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>הדירוג שלכם</Text>
+        <Text style={styles.sectionHint}>כמה כוכבים ZOVEX מקבל מכם?</Text>
+        <View style={styles.pickerWrap}>
+          <StarPicker value={rating} onChange={setRating} size={38} />
+          {/* המילה שמורה מקום גם כשאין בחירה, אחרת הכרטיס קופץ בגובה
+              ברגע שלוחצים על הכוכב הראשון. */}
+          <Text style={[styles.ratingWord, !rating && styles.ratingWordOff]}>
+            {rating ? RATING_WORD[rating] : 'בחרו דירוג'}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>מה תרצו לומר?</Text>
+        <Text style={styles.sectionHint}>
+          {'על האפליקציה עצמה — מה עובד טוב, מה פחות, מה שווה לשפר.'}
+        </Text>
+        <TextInput
+          style={styles.area}
+          value={text}
+          onChangeText={v => setText(v.slice(0, MAX_TEXT))}
+          placeholder="הביקורת שלכם…"
+          placeholderTextColor={colors.textMuted}
+          multiline
+          textAlign="right"
+        />
+        <View style={styles.counterRow}>
+          <Text style={[styles.counter, left < 40 && styles.counterLow]}>
+            {`${text.length} / ${MAX_TEXT}`}
+          </Text>
+        </View>
+
+        {msg ? (
+          <View style={styles.msgBox}><Text style={styles.msg}>{msg}</Text></View>
+        ) : null}
+
+        <TvFocusable
+          style={[styles.primaryBtn, (saving || rating < 1) && styles.primaryBtnOff]}
+          onPress={save}
+          disabled={saving || rating < 1}>
+          <Text style={styles.primaryTxt}>
+            {saving ? 'שומר…' : existing ? 'עדכון הביקורת' : 'פרסום הביקורת'}
+          </Text>
+        </TvFocusable>
+        {rating < 1 ? <Text style={styles.hintBelow}>בחרו דירוג כדי לפרסם</Text> : null}
+
+        {existing ? (
+          <TvFocusable style={styles.dangerBtn} onPress={remove}>
+            <Text style={styles.dangerTxt}>מחיקת הביקורת שלי</Text>
+          </TvFocusable>
+        ) : null}
+      </View>
+
+      <Text style={styles.noteTxt}>
+        {'הביקורת מפורסמת בשמכם ובתמונת הפרופיל מגוגל, ונראית לכל המשתמשים.'}
+      </Text>
+    </ScrollView>
+  );
+}
+
+// ── לשונית 3: דיווח תקלה ────────────────────────────────────────────────
+// זהו פאנל התמיכה הקיים, באותו יעד בדיוק: אותו ‎sendFeedback‎, אותו
+// ‎kind: 'support'‎, אותו ‎g:<email>‎. מה שהשתנה הוא איפה הוא יושב ואיך
+// הוא נראה.
+function BugTab({user, uid, onNeedLogin, bottomInset}) {
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef(null);
+  const pollRef = useRef(null);
+
+  const refresh = useCallback(async () => {
+    if (!uid) return;
+    const th = await fetchMyFeedback(uid);
+    setMessages(Array.isArray(th.messages) ? th.messages : []);
+    setLoading(false);
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) { setLoading(false); return undefined; }
+    refresh();
+    pollRef.current = setInterval(refresh, 15000);
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, [uid, refresh]);
+
+  const send = useCallback(async () => {
+    const t = text.trim();
+    if (!t || sending || !uid) return;
+    setSending(true);
+    setMessages(m => [...m, {from: 'user', text: t, kind: 'support', ts: new Date().toISOString()}]);
+    setText('');
+    // ‎kind: 'support'‎ — בדיוק מה שהחלונית שלחה. אותו נתיב, אותו יעד,
+    // אותה תיבה אצל המנהל.
+    const ok = await sendFeedback({
+      userId: uid, name: user?.name, email: user?.email, text: t, kind: 'support',
+    });
+    setSending(false);
+    if (ok) refresh();
+  }, [text, sending, uid, user, refresh]);
+
+  if (!uid) return <LoginGate onNeedLogin={onNeedLogin} what="לדווח על תקלה" />;
+
+  return (
+    <View style={styles.flex}>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.flex}
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => scrollRef.current &&
+          scrollRef.current.scrollToEnd({animated: true})}>
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>משהו לא עובד?</Text>
+          <Text style={styles.sectionHint}>
+            {'תארו מה קרה, באיזה מסך, ומה ציפיתם שיקרה. אנחנו עונים כאן באותו מקום.'}
+          </Text>
+        </View>
+
+        {loading ? (
+          <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>
+        ) : messages.length === 0 ? (
+          <Text style={styles.noteTxt}>{'עוד לא דיווחתם כלום. התשובות שלנו יופיעו כאן.'}</Text>
+        ) : (
+          messages.map((m, i) => {
+            const mine = m.from === 'user';
+            return (
+              <View key={i} style={[styles.bubbleRow, mine ? styles.rowRight : styles.rowLeft]}>
+                <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleAdmin]}>
+                  {!mine ? <Text style={styles.adminName}>ZOVEX · צוות</Text> : null}
+                  <Text style={[styles.bubbleTxt, mine && styles.bubbleTxtMine]}>{m.text}</Text>
+                </View>
+              </View>
+            );
+          })
+        )}
+
+        <View style={styles.channels}>
+          <TvFocusable style={styles.dcRow}
+            onPress={() => Linking.openURL(DISCORD_URL).catch(() => {})}>
+            <Text style={styles.dcTxt}>הצטרפו לשרת הדיסקורד</Text>
+          </TvFocusable>
+          <TvFocusable style={styles.tgRow}
+            onPress={() => Linking.openURL(TELEGRAM_URL).catch(() => {})}>
+            <Text style={styles.tgTxt}>או פנו אלינו בטלגרם ➤</Text>
+          </TvFocusable>
+        </View>
+      </ScrollView>
+
+      <View style={[styles.inputRow, {paddingBottom: bottomInset + spacing.md}]}>
+        <TextInput
+          style={styles.input}
+          value={text}
+          onChangeText={setText}
+          placeholder="תארו את התקלה…"
+          placeholderTextColor={colors.textMuted}
+          multiline
+          textAlign="right"
+        />
+        <TvFocusable
+          style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnOff]}
+          onPress={send}
+          disabled={!text.trim() || sending}>
+          <Text style={styles.sendTxt}>{sending ? '…' : 'שלח'}</Text>
+        </TvFocusable>
+      </View>
+    </View>
+  );
+}
+
+// בלי אימייל אין דרך לחסום מי שמתעלל, וזו אותה החלטה בדיוק שהייתה
+// בחלונית — לא נוספה כאן מגבלה חדשה.
+function LoginGate({onNeedLogin, what}) {
+  return (
+    <View style={styles.center}>
+      <View style={styles.stateIcon}><Text style={styles.stateEmoji}>🔒</Text></View>
+      <Text style={styles.emptyTitle}>{`צריך חשבון Google כדי ${what}`}</Text>
+      <Text style={styles.emptyDesc}>
+        {'הקריאה פתוחה לכולם. הכתיבה דורשת חשבון, כדי שכל ביקורת תהיה של מישהו.'}
+      </Text>
+      <TvFocusable style={styles.primaryBtnWide} onPress={onNeedLogin}>
+        <Text style={styles.primaryTxt}>להתחברות</Text>
+      </TvFocusable>
+    </View>
+  );
+}
+
+// ── עיצוב ───────────────────────────────────────────────────────────────
+//
+// ‎row-reverse‎ בכל שורה שיש לה "התחלה" עברית: המנוע נעול על LTR (ראה
+// i18n/lockLayoutDirection), ולכן הכיוון נקבע כאן מפורשות ולא מהשפה.
+//
+// ‎COL‎ הוא רוחב עמודת התוכן. בטלפון הוא רחב מהמסך וממילא לא מגביל;
+// בטאבלט הוא מונע שורות טקסט שנמתחות על 900 פיקסלים, שזה רוחב שאי
+// אפשר לקרוא בו — העין מאבדת את תחילת השורה הבאה.
+const COL = 640;
+
+const styles = StyleSheet.create(tvStyles({
+  root: {flex: 1},
+  flex: {flex: 1},
+  scroll: {padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md,
+           width: '100%', maxWidth: COL, alignSelf: 'center'},
+
+  tabsWrap: {paddingHorizontal: spacing.lg, paddingBottom: spacing.md,
+             width: '100%', maxWidth: COL, alignSelf: 'center'},
+  // מסלול אחד עם גלולה שנעה בתוכו, ולא שלושה כפתורים נפרדים.
+  tabs: {flexDirection: 'row-reverse', borderRadius: radius.pill, padding: 4,
+         backgroundColor: colors.glass,
+         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  pill: {position: 'absolute', top: 4, bottom: 4, left: 4,
+         borderRadius: radius.pill, backgroundColor: colors.primary},
+  tab: {flex: 1, paddingVertical: 11, alignItems: 'center', justifyContent: 'center',
+        borderRadius: radius.pill},
+  tabTxt: {color: colors.textSecondary, fontSize: font.label, fontWeight: font.weightMed},
+  tabTxtOn: {color: '#fff', fontWeight: font.weightBold},
+
+  center: {flex: 1, alignItems: 'center', justifyContent: 'center',
+           padding: spacing.xl, gap: spacing.md},
+  stateIcon: {width: 72, height: 72, borderRadius: 36, alignItems: 'center',
+              justifyContent: 'center', backgroundColor: colors.surface,
+              borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  stateEmoji: {fontSize: 32},
+  stateTxt: {color: colors.textSecondary, fontSize: font.body, textAlign: 'center',
+             lineHeight: 22, maxWidth: 320},
+  ghostBtn: {backgroundColor: colors.glass, borderRadius: radius.pill,
+             paddingHorizontal: spacing.xxl, paddingVertical: 11,
+             borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  ghostTxt: {color: colors.text, fontSize: font.label, fontWeight: font.weightMed},
+
+  // ── הדירוג הכללי ──────────────────────────────────────────────────
+  sumCard: {flexDirection: 'row-reverse', alignItems: 'center',
+            backgroundColor: colors.surface, borderRadius: 18,
+            padding: spacing.lg, gap: spacing.lg,
+            borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
+            ...topLight(0.08)},
+  sumLeft: {alignItems: 'center', gap: 4, minWidth: 96},
+  sumAvg: {color: colors.text, fontSize: 44, fontWeight: '800', lineHeight: 48,
+           letterSpacing: -1},
+  sumOutOf: {color: colors.textMuted, fontSize: font.caption, marginTop: -4,
+             marginBottom: 4},
+  sumCount: {color: colors.textMuted, fontSize: font.caption, marginTop: 2},
+  sumDivider: {width: StyleSheet.hairlineWidth, alignSelf: 'stretch',
+               backgroundColor: colors.glassBorder, marginVertical: 4},
+  sumRight: {flex: 1},
+
+  // ── כרטיס ─────────────────────────────────────────────────────────
+  card: {backgroundColor: colors.surface, borderRadius: 18,
+         padding: spacing.lg, gap: 6,
+         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
+         ...topLight(0.07)},
+  cardMine: {borderColor: colors.primary},
+  mineTag: {alignSelf: 'flex-end', backgroundColor: colors.focusTint,
+            borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3,
+            marginBottom: 2},
+  mineTagTxt: {color: colors.primaryHi, fontSize: font.caption,
+               fontWeight: font.weightBold},
+  cardTop: {flexDirection: 'row-reverse', alignItems: 'center', gap: spacing.md},
+  avatar: {width: 40, height: 40, borderRadius: 20,
+           backgroundColor: colors.surfaceElevated,
+           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  avatarFallback: {alignItems: 'center', justifyContent: 'center'},
+  avatarTxt: {color: colors.text, fontSize: font.body, fontWeight: font.weightBold},
+  cardName: {color: colors.text, fontSize: font.cardTitle, fontWeight: font.weightBold,
+             textAlign: 'right'},
+  cardMeta: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 4},
+  dot: {color: colors.textMuted, fontSize: font.caption},
+  cardTime: {color: colors.textMuted, fontSize: font.caption},
+  cardTxt: {color: colors.textSecondary, fontSize: font.body, lineHeight: 22,
+            textAlign: 'right', marginTop: 8},
+
+  emptyCard: {backgroundColor: colors.surface, borderRadius: 18,
+              padding: spacing.xxl, alignItems: 'center', gap: 10,
+              borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
+              ...topLight(0.07)},
+  emptyTitle: {color: colors.text, fontSize: font.section, fontWeight: font.weightBold,
+               textAlign: 'center'},
+  emptyDesc: {color: colors.textSecondary, fontSize: font.body, textAlign: 'center',
+              lineHeight: 21, maxWidth: 320},
+  noteTxt: {color: colors.textMuted, fontSize: font.caption, textAlign: 'center',
+            lineHeight: 18, paddingHorizontal: spacing.md, paddingTop: 2},
+
+  // ── טפסים ─────────────────────────────────────────────────────────
+  sectionTitle: {color: colors.text, fontSize: font.section, fontWeight: font.weightBold,
+                 textAlign: 'right'},
+  sectionHint: {color: colors.textSecondary, fontSize: font.label, textAlign: 'right',
+                lineHeight: 20},
+  pickerWrap: {alignItems: 'center', paddingTop: spacing.md, gap: 8},
+  ratingWord: {color: colors.primaryHi, fontSize: font.label,
+               fontWeight: font.weightBold, height: 20},
+  ratingWordOff: {color: colors.textMuted, fontWeight: font.weightMed},
+  area: {backgroundColor: colors.bg, borderRadius: 14,
+         color: colors.text, fontSize: font.body, padding: spacing.md,
+         minHeight: 120, maxHeight: 220, marginTop: spacing.sm, lineHeight: 21,
+         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+         textAlignVertical: 'top'},
+  counterRow: {flexDirection: 'row-reverse', justifyContent: 'flex-start'},
+  counter: {color: colors.textMuted, fontSize: font.caption},
+  counterLow: {color: colors.warning},
+  msgBox: {backgroundColor: colors.focusTint, borderRadius: 12,
+           paddingHorizontal: spacing.md, paddingVertical: 10, marginTop: spacing.sm},
+  msg: {color: colors.text, fontSize: font.label, textAlign: 'right', lineHeight: 20},
+  hintBelow: {color: colors.textMuted, fontSize: font.caption, textAlign: 'center',
+              marginTop: 6},
+
+  primaryBtn: {backgroundColor: colors.primary, borderRadius: 14,
+               paddingVertical: 15, alignItems: 'center', marginTop: spacing.md},
+  primaryBtnWide: {backgroundColor: colors.primary, borderRadius: 14,
+                   paddingVertical: 15, alignItems: 'center',
+                   paddingHorizontal: spacing.xxxl, marginTop: spacing.sm},
+  primaryBtnOff: {backgroundColor: '#3a1416'},
+  primaryTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
+  dangerBtn: {paddingVertical: 12, alignItems: 'center', marginTop: 2},
+  dangerTxt: {color: '#FF6A75', fontSize: font.label, fontWeight: font.weightMed},
+
+  // ── שיחת התמיכה ───────────────────────────────────────────────────
+  bubbleRow: {flexDirection: 'row'},
+  rowRight: {justifyContent: 'flex-end'},
+  rowLeft: {justifyContent: 'flex-start'},
+  bubble: {maxWidth: '84%', borderRadius: 18, paddingHorizontal: spacing.md,
+           paddingVertical: 11},
+  bubbleMine: {backgroundColor: colors.primary, borderBottomRightRadius: 6},
+  bubbleAdmin: {backgroundColor: colors.surfaceElevated, borderBottomLeftRadius: 6,
+                borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  adminName: {color: colors.primaryHi, fontSize: font.caption,
+              fontWeight: font.weightBold, marginBottom: 3, textAlign: 'right'},
+  bubbleTxt: {color: colors.textSecondary, fontSize: font.body, lineHeight: 21,
+              textAlign: 'right'},
+  bubbleTxtMine: {color: '#fff'},
+
+  channels: {gap: spacing.sm, marginTop: spacing.lg},
+  dcRow: {backgroundColor: '#5865F2', borderRadius: 14, paddingVertical: 13,
+          alignItems: 'center'},
+  dcTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
+  tgRow: {alignItems: 'center', paddingVertical: 8},
+  tgTxt: {color: '#5b9bd5', fontSize: font.label, fontWeight: font.weightMed},
+
+  inputRow: {flexDirection: 'row-reverse', alignItems: 'flex-end', gap: spacing.sm,
+             paddingHorizontal: spacing.lg, paddingTop: spacing.md,
+             width: '100%', maxWidth: COL, alignSelf: 'center',
+             borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
+             backgroundColor: colors.bg},
+  input: {flex: 1, backgroundColor: colors.surfaceElevated, borderRadius: 14,
+          color: colors.text, paddingHorizontal: spacing.md, paddingVertical: 11,
+          maxHeight: 110, fontSize: font.body, lineHeight: 20,
+          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border},
+  sendBtn: {backgroundColor: colors.primary, borderRadius: 14,
+            paddingHorizontal: spacing.xl, paddingVertical: 13},
+  sendBtnOff: {backgroundColor: '#3a1416'},
+  sendTxt: {color: '#fff', fontWeight: font.weightBold, fontSize: font.body},
+}));
+
+export {IS_TV};

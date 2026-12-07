@@ -114,7 +114,9 @@ t('404 נקרא כ"עוד לא זמין" ולא כ"אין ביקורות"', () =
 });
 
 // ── הגבולות של הבקשה ────────────────────────────────────────────────────
-const support = strip(read('src/screens/SupportScreen.js'));
+// התוכן עבר ל-components/SupportPanel: מסך הבית מצייר אותו כעמוד מתחת
+// לסרגל התחתון, ו-SupportScreen נשאר רק כעטיפה עם כותרת.
+const support = strip(read('src/components/SupportPanel.js'));
 
 t('דיווחי תקלה ממשיכים לאותו יעד: sendFeedback מ-api/movies', () => {
   ok(/from '\.\.\/api\/movies'/.test(support), 'לא מיובא מ-api/movies');
@@ -145,8 +147,8 @@ t('ביקורות הן על האפליקציה, לא על תוכן', () => {
 });
 
 t('אין אימייל מנהל בקוד האפליקציה', () => {
-  const client = ['src/api/reviews.js', 'src/screens/SupportScreen.js',
-                  'src/components/ProfilePanel.js'];
+  const client = ['src/api/reviews.js', 'src/components/SupportPanel.js',
+                  'src/screens/SupportScreen.js', 'src/components/ProfilePanel.js'];
   for (const f of client) {
     ok(!/ADMIN_EMAIL|@gmail\.com/.test(strip(read(f))),
        'נמצא אימייל/רשימת מנהלים ב-' + f);
@@ -176,7 +178,28 @@ t('SupportModal נשאר בפרויקט ומחובר (טלוויזיה)', () => 
   ok(/<SupportModal/.test(home), 'החלונית לא מוצגת יותר באף מקום');
   ok(/if \(IS_TV\) \{ setShowSupport\(true\); return; \}/.test(home),
      'בטלוויזיה חייבת להיפתח החלונית ולא העמוד');
-  ok(/navigation\.navigate\('Support'/.test(home), 'בטלפון חייב להיפתח העמוד');
+  ok(/setShowSupportPage\(true\)/.test(home), 'בטלפון חייב להיפתח העמוד');
+});
+
+// ── התמיכה היא עמוד, לא מסך שבולע את הניווט ──────────────────────────
+// דוד: "אני לא רוצה אף פעם שאחד מהפאנלים ייפתח בפני עצמו... שהכניסה
+// לפאנל התמיכה תהיה כמו שאר הפאנלים, עם התפריט למטה."
+t('עמוד התמיכה יושב מתחת לסרגל התחתון, כמו הפרופיל', () => {
+  const home = strip(read('src/screens/HomeScreen.js'));
+  ok(!/navigation\.navigate\('Support'/.test(home),
+     'ניווט למסך נפרד מעלים את הסרגל התחתון');
+  ok(/const SupportPage = !IS_TV && showSupportPage/.test(home),
+     'העמוד חייב להיות רכיב של מסך הבית');
+  const order = [home.indexOf('{SupportPage}'), home.indexOf('{BottomNav}')];
+  ok(order[0] > 0 && order[1] > order[0],
+     'העמוד חייב להיות מצויר לפני הסרגל, אחרת הסרגל מתחתיו');
+  ok(/style=\{styles\.profilePage\}/.test(home.slice(home.indexOf('const SupportPage'))),
+     'אותו מכל בדיוק כמו עמוד הפרופיל — zIndex נמוך מהסרגל');
+  ok(/bottomInset=\{keyboardUp \? 0 : BOTTOM_CHROME\}/.test(home),
+     'ריפוד בגובה הסרגל, ויורד איתו כשהמקלדת עולה');
+  ok(/isSupportActive/.test(home), 'הלשונית חייבת להידלק כשהעמוד פתוח');
+  ok(/if \(showSupportPage\) \{ setShowSupportPage\(false\); return true; \}/.test(home),
+     '"אחורה" חייב להחזיר מהעמוד');
 });
 t('העמוד רשום בערימת הניווט', () => {
   const app = strip(read('src/App.js'));
@@ -206,7 +229,7 @@ t('סדר הלשוניות על המסך, מימין לשמאל: בית, חיפ�
 });
 t('סדר ההחלקה תואם את סדר הסרגל', () => {
   const home = strip(read('src/screens/HomeScreen.js'));
-  ok(/const PAGES = \['home', 'favorites', 'profile'\]/.test(home),
+  ok(/const PAGES = \['home', 'favorites', 'profile', 'support'\]/.test(home),
      'ההחלקה והסרגל חייבים להסכים על הסדר, אחרת החלקה מרגישה שבורה');
 });
 t('אין "הרשימה שלי" ואין "שלי" בסרגל', () => {
@@ -257,7 +280,7 @@ t('מגבלת השליחות מוצגת כהודעה מובנת', () => {
   ok(/status === 429/.test(api), '429 לא מזוהה');
   ok(/case 'busy'/.test(api), 'אין נוסח למצב הזה');
   ok(/typeof j\.detail === 'string'/.test(api), 'הודעת השרת לא נקראת');
-  ok(/r\.detail \|\| statusText/.test(strip(read('src/screens/SupportScreen.js'))),
+  ok(/r\.detail \|\| statusText/.test(support),
      'הודעת השרת לא גוברת על הנוסח הכללי');
 });
 t('מדיניות הפרטיות נשארה בפרופיל', () => {
@@ -268,7 +291,10 @@ t('מדיניות הפרטיות נשארה בפרופיל', () => {
 // ── דברים שאסור להם להישבר ──────────────────────────────────────────────
 t('המנוע נעול על LTR — השורות בעמוד מסובבות מפורשות', () => {
   // row ולא row-reverse בשורה שיש לה התחלה עברית = אווטאר בצד הלא נכון.
-  const must = ['header', 'tabs', 'sumCard', 'cardTop', 'cardMeta', 'inputRow'];
+  const must = ['tabs', 'sumCard', 'cardTop', 'cardMeta', 'inputRow'];
+  // הכותרת עברה ל-SupportScreen (העטיפה), ושם היא נבדקת בנפרד.
+  ok(/header: \{flexDirection: 'row-reverse'/.test(strip(read('src/screens/SupportScreen.js'))),
+     'הכותרת של מסך העטיפה חייבת להיות row-reverse');
   for (const k of must) {
     const m = new RegExp(k + ": \\{flexDirection: 'row-reverse'").test(support);
     ok(m, `${k} חייב להיות row-reverse`);

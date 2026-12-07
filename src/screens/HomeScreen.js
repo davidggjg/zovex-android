@@ -68,6 +68,7 @@ import UpdateDialog from '../components/UpdateDialog';
 import ProfilePanel from '../components/ProfilePanel';
 import EdgeSwipe from '../components/EdgeSwipe';
 import TvSidebar, {RAIL as TV_RAIL} from '../components/TvSidebar';
+import SupportPanel from '../components/SupportPanel';
 import HomeSkeleton from '../components/Skeleton';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
         NAV_USER, NAV_USER_ON} from '../components/navIcons';
@@ -1439,6 +1440,10 @@ export default function HomeScreen({navigation, route}) {
   const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
   const [showSupport, setShowSupport] = useState(false);
+  // עמוד התמיכה בטלפון. קודם זה היה מסך בערימת הניווט, והוא נפתח מעל
+  // הכול — כלומר הסרגל התחתון נעלם, והתמיכה הייתה הלשונית היחידה שבה
+  // פתאום אין ניווט. עכשיו הוא עמוד, בדיוק כמו הפרופיל.
+  const [showSupportPage, setShowSupportPage] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const [downloads, setDownloads] = useState([]);
   const [downloadingId, setDownloadingId] = useState(null);
@@ -1840,6 +1845,8 @@ export default function HomeScreen({navigation, route}) {
       // הפרופיל הוא עמוד ולא חלון, ולכן "אחורה" מחזיר ממנו הביתה —
       // בדיוק כמו שהיה קורה אילו הוא היה מסך בערימת הניווט.
       if (showProfile) { setShowProfile(false); return true; }
+      // אותו היגיון בדיוק: עמוד ולא חלון, ולכן "אחורה" מחזיר הביתה.
+      if (showSupportPage) { setShowSupportPage(false); return true; }
       if (showCatModal) { setShowCatModal(false); return true; }
       if (showSupport) { setShowSupport(false); return true; }
       // [tv_keyboard] יציאה ממצב הקלדה קודמת לניקוי החיפוש.
@@ -1857,7 +1864,7 @@ export default function HomeScreen({navigation, route}) {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile]);
+  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile, showSupportPage]);
 
   // יציב, כי FreeBar עטוף ב-memo: פונקציה חדשה בכל רינדור הייתה מבטלת
   // את ה-memo ומצייר את הסרגל מחדש בכל לחיצה ובכל שינוי חיפוש.
@@ -1888,9 +1895,13 @@ export default function HomeScreen({navigation, route}) {
   // בחצים, והחומרה חלשה — והחלפת מה שעובד שם במסך חדש עם שלוש לשוניות
   // ושני שדות טקסט היא סיכון בלי תמורה. אותו יעד בשרת בשני המקרים.
   const openSupport = useCallback(() => {
+    // בטלוויזיה נשארת החלונית: אין שם מקלדת אמיתית, הניווט בחצים,
+    // והחלפת מסך שלם על קופסה חלשה היא בדיוק מה שמייצר מסך שחור.
     if (IS_TV) { setShowSupport(true); return; }
-    navigation.navigate('Support', {user});
-  }, [navigation, user]);
+    closeSearchScreenRef.current?.();
+    setShowProfile(false);
+    setShowSupportPage(true);
+  }, []);
 
   const showDonationModal = useCallback(cb => {
     donationCallback.current = cb;
@@ -1998,9 +2009,12 @@ export default function HomeScreen({navigation, route}) {
   // אחרת חזרה למסך הבית הייתה פותחת את התמיכה שוב ושוב.
   useEffect(() => {
     if (!route?.params?.openSupport) return;
-    setShowSupport(true);
+    // אותו שער בדיוק כמו הלשונית בסרגל: בטלפון עמוד, בטלוויזיה חלונית.
+    // קודם זה פתח כאן חלונית גם בטלפון, כלומר שתי חוויות שונות לאותה
+    // פעולה, לפי הדרך שבה הגעת אליה.
+    openSupport();
     navigation.setParams({openSupport: undefined});
-  }, [route?.params?.openSupport, navigation]);
+  }, [route?.params?.openSupport, navigation, openSupport]);
 
   // ── החלקה בין העמודים ────────────────────────────────────────────────
   // אותם עמודים ובאותו סדר כמו בסרגל התחתון, משמאל לימין. "חיפוש" ו"תמיכה"
@@ -2010,15 +2024,18 @@ export default function HomeScreen({navigation, route}) {
   // מוגדר כאן, לפני ה-return המוקדם של מסך הכניסה, ולא ליד הסרגל שאליו הוא
   // שייך בתוכן: hook שיושב אחרי return מוקדם משנה את סדר ההוקים בין רינדורים
   // ומפיל את המסך. השומר בבנייה תפס בדיוק את זה.
-  // סדר ההחלקה הוא סדר הסרגל, מימין לשמאל: בית → מועדפים → פרופיל.
-  // חיפוש ותמיכה אינם בשרשרת הזאת בכוונה: החיפוש הוא שכבה עם סגירה
-  // משלה, והתמיכה היא מסך בערימת הניווט. החלקה שמכניסה לשם היא החלקה
-  // שהמשתמש לא יודע איך לבטל.
-  const PAGES = ['home', 'favorites', 'profile'];
+  // סדר ההחלקה הוא סדר הסרגל, מימין לשמאל: בית → מועדפים → פרופיל →
+  // תמיכה. התמיכה נכנסה לשרשרת כשהיא הפכה מעמוד-בערימת-ניווט לעמוד
+  // רגיל: עכשיו יש לה לשונית פעילה בסרגל ו"אחורה" שמחזיר ממנה, כלומר
+  // היא ניתנת לביטול בדיוק כמו הפרופיל. החיפוש נשאר מחוץ לשרשרת — הוא
+  // שכבה עם סגירה משלו.
+  const PAGES = ['home', 'favorites', 'profile', 'support'];
   const goPage = useCallback(dir => {
-    const at = showProfile ? 2 : category === 'מועדפים' ? 1 : 0;
+    const at = showSupportPage ? 3 : showProfile ? 2 : category === 'מועדפים' ? 1 : 0;
     const next = PAGES[at + dir];
     if (!next) return;
+    if (next === 'support') { setShowProfile(false); setShowSupportPage(true); return; }
+    setShowSupportPage(false);
     if (next === 'profile') {
       if (!user) { startSignIn(); return; }
       setShowProfile(true); return;
@@ -2026,7 +2043,7 @@ export default function HomeScreen({navigation, route}) {
     setShowProfile(false);
     setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
     clearSearchRef.current?.();
-  }, [showProfile, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showProfile, showSupportPage, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -2468,12 +2485,15 @@ export default function HomeScreen({navigation, route}) {
   // פתוח (הוא שכבה מעל הבית) הפעילה היא "חיפוש", וכשתפריט המשתמש פתוח —
   // "שלי". לפני התיקון נשארה "בית" מודגשת גם בתוך החיפוש, ויציאה הייתה
   // רק ב-✕ למעלה.
-  const isSearchActive = showSearchScreen;
+  const isSearchActive = showSearchScreen && !showSupportPage;
   // בטלפון הפרופיל הוא עמוד כאן, ולכן יש לו מצב "פעיל" אמיתי. בטלוויזיה
   // הוא עדיין מסך נפרד, ושם אין בכלל סרגל תחתון.
   const isMineActive = showProfile;
-  const isHomeActive = category === 'הכל' && !search && !showSearchScreen && !showProfile;
-  const isFavActive = category === 'מועדפים' && !showSearchScreen && !showProfile;
+  const isSupportActive = showSupportPage;
+  const isHomeActive = category === 'הכל' && !search && !showSearchScreen &&
+                       !showProfile && !showSupportPage;
+  const isFavActive = category === 'מועדפים' && !showSearchScreen &&
+                      !showProfile && !showSupportPage;
   // סוגר את דף החיפוש ומאפס אותו — אותה סגירה בדיוק כמו כפתור ה-✕ שבדף.
   const closeSearchScreen = () => {
     if (!showSearchScreen) return;
@@ -2504,9 +2524,13 @@ export default function HomeScreen({navigation, route}) {
             בצבע של טלגרם ולא של האפליקציה, והיא שכבה רביעית בערימה
             שכוללת כבר תוכן, באנר וסרגל.
             מקומה הטבעי הוא כאן: פעולה קבועה במקום צפוי, שלא מכסה כלום. */}
-        <TvFocusable style={styles.bottomNavItem} onPress={openSupport}>
+        <TvFocusable
+          style={[styles.bottomNavItem, isSupportActive && styles.bottomNavItemActive]}
+          onPress={openSupport}>
           <Text style={styles.bottomNavEmoji}>💬</Text>
-          <Text style={styles.bottomNavLabel}>תמיכה</Text>
+          <Text style={[styles.bottomNavLabel, isSupportActive && styles.bottomNavLabelActive]}>
+            תמיכה
+          </Text>
         </TvFocusable>
         {/* ── פרופיל ──────────────────────────────────────────────────────
             הסדר בסרגל נקבע לפי בקשה: מימין לשמאל — בית, חיפוש, מועדפים,
@@ -2515,7 +2539,8 @@ export default function HomeScreen({navigation, route}) {
             שאליו מגיעים אחרון. השם הוא "פרופיל" ולא "שלי": "שלי" לא אומר
             מה יש שם. */}
         <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
-          onPress={() => (user ? openAccount() : startSignIn())}>
+          onPress={() => { setShowSupportPage(false);
+                           return user ? openAccount() : startSignIn(); }}>
           {user && user.picture ? (
             <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
           ) : (
@@ -2525,19 +2550,24 @@ export default function HomeScreen({navigation, route}) {
           <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>פרופיל</Text>
         </TvFocusable>
         <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('מועדפים'); clearSearch(); }}>
+          onPress={() => { closeSearchScreen(); setShowProfile(false);
+                           setShowSupportPage(false);
+                           setCategory('מועדפים'); clearSearch(); }}>
           <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
             style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
         </TvFocusable>
         <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
-          onPress={() => { setShowProfile(false); setShowSearchScreen(true); }}>
+          onPress={() => { setShowProfile(false); setShowSupportPage(false);
+                           setShowSearchScreen(true); }}>
           <Image source={NAV_SEARCH}
             style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
         </TvFocusable>
         <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setShowProfile(false); setCategory('הכל'); clearSearch(); }}>
+          onPress={() => { closeSearchScreen(); setShowProfile(false);
+                           setShowSupportPage(false);
+                           setCategory('הכל'); clearSearch(); }}>
           <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
             style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
@@ -2630,6 +2660,23 @@ export default function HomeScreen({navigation, route}) {
         onNavigate={(screen, params) => navigation.navigate(screen, params)}
         onSupport={openSupport}
         contentStyle={styles.profileBody}
+      />
+    </View>
+  );
+
+  const SupportPage = !IS_TV && showSupportPage && (
+    <View style={styles.profilePage}>
+      <View style={styles.supportHeader}>
+        <Text style={styles.profileTitle}>תמיכה וביקורות</Text>
+        <Text style={styles.supportSub}>מה חושבים על ZOVEX, ואיך לדווח על תקלה</Text>
+      </View>
+      {/* ‎bottomInset‎: הסרגל יורד עם המקלדת (ראה BottomNav), ולכן גם
+          הריפוד שמפנה לו מקום. בלי זה נפער חלל ריק מעל המקלדת בדיוק
+          בזמן הכתיבה. */}
+      <SupportPanel
+        user={user}
+        onNeedLogin={startSignIn}
+        bottomInset={keyboardUp ? 0 : BOTTOM_CHROME}
       />
     </View>
   );
@@ -2917,6 +2964,12 @@ export default function HomeScreen({navigation, route}) {
 
       {ProfilePage}
 
+      {/* ── עמוד התמיכה (טלפון) ────────────────────────────────────────
+          מצויר לפני BottomNav בעץ ועם zIndex נמוך משלו, ולכן הסרגל נשאר
+          מעליו ונראה כל הזמן — בדיוק כמו בעמוד הפרופיל. זו כל הבקשה:
+          הכניסה לתמיכה היא כמו שאר הלשוניות, ולא מסך שבולע את הניווט. */}
+      {SupportPage}
+
       {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
           חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
       {BottomNav}
@@ -3152,6 +3205,9 @@ const styles = StyleSheet.create(tvStyles({
   profileHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6},
   profileTitle: {color: colors.text, fontSize: 26, fontWeight: '900', textAlign: 'right'},
   profileBody: {paddingBottom: 96},
+  supportHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10},
+  supportSub: {color: colors.textMuted, fontSize: font.caption, textAlign: 'right',
+               marginTop: 2},
   searchScreenHeader: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,

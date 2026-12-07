@@ -157,6 +157,12 @@ for (const tab of ['reviews','write','bug'])
     cases.push([`SupportScreen tab=${tab} ${u?'מחובר':'אורח'}`,Support,{navigation:nav,route:{params:{tab,user:u}}}]);
 // תפריט הצד של הטלוויזיה. נבדק עם רשימה אמיתית של קטגוריות, כי
 // הרשימה היא מה שהוא מצייר.
+// הפאנל עצמו, בשלוש הלשוניות שלו — זה מה שמסך הבית מצייר עכשיו.
+const Panel=require_('src/components/SupportPanel.js').default;
+for (const tab of ['reviews','write','bug'])
+  for (const u of [null,user])
+    cases.push([`SupportPanel tab=${tab} ${u?'מחובר':'אורח'}`,Panel,
+                {user:u,initialTab:tab,onNeedLogin(){},bottomInset:72}]);
 const Sidebar=require_('src/components/TvSidebar.js').default;
 cases.push(['TvSidebar',Sidebar,{categories:['הכל','שידורים חיים','אקשן','מועדפים','היסטוריה'],
   current:'הכל',catName:c=>c,onPick:()=>{}}]);
