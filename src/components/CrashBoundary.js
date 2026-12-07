@@ -40,8 +40,12 @@ export default class CrashBoundary extends React.Component {
     // שאפשר לצלם אותה.
     // הגלאי שב-index.js רושם מחרוזת חשופה ברגע שנוצרת, עם המקום שיצר
     // אותה. אם הוא תפס משהו — זה התשובה, והיא חשובה יותר משרשרת הרכיבים.
-    const stray = (global.__zvStray || [])
-      .map(x => `» "${x.text}"\n${x.at}`).join('\n\n');
+    const list = global.__zvStray || [];
+    const stray = list.length
+      ? list.map(x => `» "${x.text}"\n${x.at}`).join('\n\n')
+      // שתי המילים האלה מבדילות בין "אין מחרוזת חשופה" לבין "הקרס לא רץ".
+      : `גלאי: ${global.__zvChecked || 0} אלמנטים נבדקו, ` +
+        `${global.__zvHooked || 0} קרסים, 0 נמצאו`;
     const where = String(info?.componentStack || '')
       .split('\n').map(l => l.trim()).filter(Boolean).slice(0, 8).join('\n');
     this.setState({where: stray ? stray + '\n\n' + where : where});
