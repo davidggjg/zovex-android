@@ -33,6 +33,11 @@ export function reviewUserId(user) {
 function state(status) {
   if (status === 404) return 'missing';
   if (status === 401 || status === 403) return 'denied';
+  // ── 429 ────────────────────────────────────────────────────────────
+  // השרת מגביל שליחות לפי כתובת רשת, כדי שלא יהיה אפשר להמציא אימיילים
+  // ולהציף ביקורות מזויפות. זה מצב תקין ולא תקלה, ולכן הוא לא "error":
+  // "משהו השתבש, נסו שוב" היה גורם לאדם ללחוץ שוב ושוב בלי להבין.
+  if (status === 429) return 'busy';
   return 'error';
 }
 
@@ -47,7 +52,16 @@ async function call(path, {method = 'GET', body = null, userId = null} = {}) {
   } catch {
     return {status: 'offline', data: null};
   }
-  if (!res.ok) return {status: state(res.status), data: null, http: res.status};
+  if (!res.ok) {
+    // ‎detail‎ הוא מה שהשרת רוצה שייאמר לאדם (כמה זמן להמתין, למשל).
+    // הוא גובר על הנוסח הכללי שלנו, אבל רק אם הוא באמת טקסט.
+    let detail = '';
+    try {
+      const j = await res.json();
+      if (j && typeof j.detail === 'string') detail = j.detail.slice(0, 200);
+    } catch (_) {}
+    return {status: state(res.status), data: null, http: res.status, detail};
+  }
   try {
     return {status: 'ok', data: await res.json()};
   } catch {
@@ -98,20 +112,6 @@ export async function fetchMyReview(userId) {
   return {status: 'ok', review: (r.data && r.data.review) || null};
 }
 
-// ── האם המשתמש המחובר הוא מנהל ─────────────────────────────────────────
-//
-// השרת עונה על זה, ולא הלקוח. האלטרנטיבה היא רשימת אימיילי מנהל בקוד
-// האפליקציה — וכל מי שמחזיק APK יכול לקרוא אותה, כלומר זו הדלפה של מי
-// המנהלים בתמורה לכלום: ההרשאה נבדקת בשרת בכל מקרה.
-//
-// הנתיב הוא /reviews/mine, שממילא נקרא כשנכנסים לעמוד, ולכן אין כאן
-// בקשה נוספת ברוב המקרים.
-export async function fetchAdminFlag(userId) {
-  if (!userId) return false;
-  const r = await call('/reviews/mine', {userId});
-  return !!(r.status === 'ok' && r.data && r.data.is_admin);
-}
-
 // שמירה אחת גם לחדש וגם לעריכה: ביקורת אחת לכל משתמש. הגבלה אמיתית
 // בשרת (מפתח ראשי על user_id) ולא רק כאן — אחרת מי ששולח פעמיים מקבל
 // שתי שורות ומטה את הממוצע.
@@ -124,36 +124,14 @@ export async function submitReview({userId, name, picture, rating, text}) {
     body: {rating: n, text: String(text || '').trim(),
            name: name || '', picture: picture || ''},
   });
-  return {status: r.status, review: (r.data && r.data.review) || null};
+  return {status: r.status, review: (r.data && r.data.review) || null,
+          detail: r.detail || ''};
 }
 
 // מחיקת הביקורת של עצמי. לא "ניהול" — זכות בסיסית של מי שכתב.
 export async function deleteMyReview(userId) {
   if (!userId) return {status: 'denied'};
   const r = await call('/reviews/mine', {method: 'DELETE', userId});
-  return {status: r.status};
-}
-
-// ── ניהול ──────────────────────────────────────────────────────────────
-// ההרשאה נבדקת בשרת מול אימייל המנהל, לא כאן. מסך הניהול שבאפליקציה
-// נעול ממילא מאחורי הקודים הקיימים, אבל נעילה בלקוח היא נוחות ולא
-// הרשאה: מי שמחזיק APK יכול לעקוף אותה. לכן המחיקה נשענת על ‎x-user-id‎
-// שנבדק בשרת מול רשימת המנהלים.
-export async function adminListReviews({limit = 200, offset = 0, userId} = {}) {
-  const r = await call(`/reviews/admin/list?limit=${limit}&offset=${offset}`, {userId});
-  if (r.status !== 'ok') return {status: r.status, items: [], summary: emptySummary()};
-  const d = r.data || {};
-  return {
-    status: 'ok',
-    items: Array.isArray(d.items) ? d.items : [],
-    total: Number(d.total) || 0,
-    summary: normalizeSummary(d),
-  };
-}
-
-export async function adminDeleteReview({id, userId}) {
-  if (!id) return {status: 'error'};
-  const r = await call(`/reviews/admin/${encodeURIComponent(id)}`, {method: 'DELETE', userId});
   return {status: r.status};
 }
 
@@ -167,6 +145,7 @@ export function statusText(s) {
     case 'offline': return 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.';
     case 'missing': return 'מערכת הביקורות עוד לא זמינה. נסו שוב בהמשך.';
     case 'denied': return 'אין הרשאה לפעולה הזאת.';
+    case 'busy': return 'יותר מדי שליחות מהרשת הזאת. נסו שוב בעוד שעה.';
     case 'error': return 'משהו השתבש. נסו שוב בעוד רגע.';
     default: return '';
   }
@@ -192,7 +171,7 @@ export function timeAgo(ts, now = Date.now()) {
 }
 
 export default {
-  reviewUserId, fetchAdminFlag, fetchReviews, fetchMyReview, submitReview, deleteMyReview,
-  adminListReviews, adminDeleteReview, statusText, timeAgo,
+  reviewUserId, fetchReviews, fetchMyReview, submitReview, deleteMyReview,
+  statusText, timeAgo,
   normalizeSummary, emptySummary,
 };

@@ -95,7 +95,13 @@ const GENERIC=new Proxy(function(){},{get:(t,k)=>{
 // רק בקשות שמגיעות מקוד האפליקציה (src) ממוסכות. בלי התנאי הזה גם
 // הדרישות הפנימיות של babel עצמו (gensync וחבריו) היו מקבלות מוק,
 // ו-babel קורס מבפנים — זה מה שקרה בבנייה הקודמת.
-const ALLOW=new Set(['react','react-test-renderer']);
+// ── למה jsx-runtime חייב להיות אמיתי ──────────────────────────────────
+// בלי שתי השורות האלה הוא קיבל מוק גנרי, ואז כל רכיב שמשתמש ב-JSX
+// (כלומר כולם) החזיר את המוק במקום עץ — והבדיקה עברה על ריק. ‎✓‎ ליד כל
+// מסך, ואף מסך לא נבדק באמת. זה למה הקריסה של הרווחים ב-JSX עברה כאן
+// בשלום.
+const ALLOW=new Set(['react','react-test-renderer',
+  'react/jsx-runtime','react/jsx-dev-runtime']);
 const fromApp=p=>!!p&&(p.startsWith(SRC)||p===__filename);
 const EXTERNAL=(r,parent)=>!/^[./]/.test(r)&&!ALLOW.has(r)&&!r.startsWith('@babel/')&&
   fromApp(parent&&parent.filename);
@@ -126,7 +132,12 @@ global.fetch=()=>Promise.reject(new Error('no net'));
 function scan(node,parent='root',out=[]){
   if(node==null||node===false)return out;
   if(typeof node==='string'||typeof node==='number'){
-    if(String(node).trim()&&!/Text/.test(parent))out.push(`מחרוזת "${String(node).slice(0,30)}" בתוך <${parent}>`);
+    // ── גם מחרוזת של רווחים בלבד ──────────────────────────────────
+    // ‎<View>   {/* הערה */}‎ מייצר ילד שהוא רווחים, ו-React Native זורק
+    // עליו בדיוק את אותה שגיאה כמו על טקסט. בעין הוא בלתי נראה, ועד
+    // שהוא לא נבדק כאן הוא הפיל את האפליקציה בפתיחה.
+    if(String(node).length&&!/Text/.test(parent))
+      out.push(`מחרוזת ${JSON.stringify(String(node).slice(0,30))} בתוך <${parent}>`);
     return out;}
   if(Array.isArray(node)){node.forEach(n=>scan(n,parent,out));return out;}
   const kids=node.children||[];
@@ -144,8 +155,11 @@ const Support=require_('src/screens/SupportScreen.js').default;
 for (const tab of ['reviews','write','bug'])
   for (const u of [null,user])
     cases.push([`SupportScreen tab=${tab} ${u?'מחובר':'אורח'}`,Support,{navigation:nav,route:{params:{tab,user:u}}}]);
-const Admin=require_('src/screens/AdminReviewsScreen.js').default;
-cases.push(['AdminReviewsScreen',Admin,{navigation:nav,route:{params:{}}}]);
+// תפריט הצד של הטלוויזיה. נבדק עם רשימה אמיתית של קטגוריות, כי
+// הרשימה היא מה שהוא מצייר.
+const Sidebar=require_('src/components/TvSidebar.js').default;
+cases.push(['TvSidebar',Sidebar,{categories:['הכל','שידורים חיים','אקשן','מועדפים','היסטוריה'],
+  current:'הכל',catName:c=>c,onPick:()=>{}}]);
 const PP=require_('src/components/ProfilePanel.js').default;
 cases.push(['ProfilePanel אורח',PP,{}]);
 cases.push(['ProfilePanel מנהל',PP,{user,historyCount:3,isAdmin:true,onSupport(){},discordUrl:'x'}]);
@@ -179,7 +193,11 @@ for (const f of ['src/screens/SeriesScreen.js','src/screens/SavedUploadScreen.js
     cases.push([f,C,{navigation:nav,route:{params},visible:true,user,
                      info:{latest:'1.0.99',notes:'שורה אחת\nשורה שתיים',size:12345678,
                            url:'https://x/y.apk'},forced:false,
-                     onClose(){},onSwipe(){},children:null}]);
+                     // ‎channel‎ ו-children אמיתיים: בלעדיהם הרכיב מחזיר null, והבדיקה
+      // רצה על עץ ריק — בדיוק מה שהסתיר כאן באגים עד עכשיו.
+      channel:{id:'c1',name:'ערוץ',logo:'',url:'http://x/y.m3u8'},
+      onClose(){},onSwipe(){},
+      children:React.createElement(RN.View,null,React.createElement(RN.Text,null,'ילד'))}]);
   }catch(e){console.log('load '+f+': '+e.message.split('\n')[0]);}
 }
 let bad=0;
@@ -187,7 +205,17 @@ for(const [name,C,props] of cases){
   let tree;
   try{TR.act(()=>{tree=TR.create(React.createElement(C,props));});}
   catch(e){console.log(`✗ ${name}: ${e.message.split('\n')[0]}`);bad++;continue;}
-  const p=scan(tree.toJSON());
+  // ── עץ ריק הוא כישלון, לא הצלחה ──────────────────────────────────
+  // כל עוד jsx-runtime היה ממוסך, כל רכיב החזיר מוק והעץ היה null —
+  // והבדיקה דיווחה ‎✓‎ על כלום. אם רכיב באמת אמור להחזיר null, מקומו לא
+  // ברשימה הזאת.
+  const json=tree.toJSON();
+  if(json===null||json===undefined){
+    // UpdateDialog מצייר רק כשיש עדכון, והמצב מגיע מהרשת שחסומה כאן.
+    if(/UpdateDialog/.test(name)){console.log(`· ${name} (אין מה לצייר — תקין)`);continue;}
+    bad++;console.log(`✗ ${name}: לא צויר כלום`);continue;
+  }
+  const p=scan(json);
   if(p.length){bad++;console.log(`✗ ${name}`);p.forEach(x=>console.log('   '+x));}
   else console.log(`✓ ${name}`);
 }

@@ -66,8 +66,8 @@ import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
 import ProfilePanel from '../components/ProfilePanel';
-import {reviewUserId, fetchAdminFlag} from '../api/reviews';
 import EdgeSwipe from '../components/EdgeSwipe';
+import TvSidebar, {RAIL as TV_RAIL} from '../components/TvSidebar';
 import HomeSkeleton from '../components/Skeleton';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
         NAV_USER, NAV_USER_ON} from '../components/navIcons';
@@ -1439,9 +1439,6 @@ export default function HomeScreen({navigation, route}) {
   const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
   const [showSupport, setShowSupport] = useState(false);
-  // האם המשתמש המחובר הוא מנהל. נקבע בשרת (ראה api/reviews/fetchAdminFlag),
-  // ומשמש רק להצגת שורת הניהול בפרופיל. אין כאן רשימת אימיילים בקוד.
-  const [isReviewAdmin, setIsReviewAdmin] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const [downloads, setDownloads] = useState([]);
   const [downloadingId, setDownloadingId] = useState(null);
@@ -1505,15 +1502,6 @@ export default function HomeScreen({navigation, route}) {
       if (!seen) setShowSignIn(true);
     }).catch(() => { setShowSignIn(true); });
   }, []);
-
-  // נבדק פעם אחת לכל התחברות, ולא בכל פתיחה של הפרופיל.
-  useEffect(() => {
-    const id = reviewUserId(user);
-    if (!id) { setIsReviewAdmin(false); return; }
-    let alive = true;
-    fetchAdminFlag(id).then(f => { if (alive) setIsReviewAdmin(!!f); });
-    return () => { alive = false; };
-  }, [user]);
 
   const signOut = useCallback(async () => {
     setUser(null);
@@ -2641,7 +2629,6 @@ export default function HomeScreen({navigation, route}) {
         onPick={runAccountAction}
         onNavigate={(screen, params) => navigation.navigate(screen, params)}
         onSupport={openSupport}
-        isAdmin={isReviewAdmin}
         contentStyle={styles.profileBody}
       />
     </View>
@@ -2761,7 +2748,9 @@ export default function HomeScreen({navigation, route}) {
       {/* מעל התוכן ומחוץ לרשימה — כלומר לא גולל ולא תלוי במצב. מי שנכנס
           למסך הבית רואה אותו, גם אם ילחץ על הסרט הראשון ולא יגלול לעולם. */}
       <FreeBar onSupport={openSupport} />
-      {CatsButton}
+      {/* בטלוויזיה הרצועה בצד מחליפה את כפתור הקטגוריות ואת החלון
+          שלו — ראה ההסבר ב-TvSidebar. בטלפון שום דבר לא השתנה. */}
+      {!IS_TV && CatsButton}
       {isNetflixMode || isLiveMode ? (
         // A plain ScrollView mounted every category row (and its images) at
         // once, even ones far below the fold - with dozens of categories
@@ -2887,6 +2876,18 @@ export default function HomeScreen({navigation, route}) {
           שהיה שם כל הזמן.
           כאן רק *מפסיקים לצייר* אותו כשהמסך אינו הפעיל — ה-state נשמר,
           ולכן ההתנהגות של "לחזור ולבחור פרק הבא" נשארת בדיוק כשהייתה. */}
+      {/* ── תפריט הצד (טלוויזיה) ───────────────────────────────────────
+          נפתח כשה-focus נכנס אליו ונסגר כשהוא יוצא. הבחירה היא בדיוק
+          אותה בחירה שהחלון עשה: קטגוריה + ניקוי חיפוש. */}
+      {IS_TV && (
+        <TvSidebar
+          categories={allCategories}
+          current={category}
+          catName={catName}
+          onPick={c => { setCategory(c); clearSearchRef.current?.(); }}
+        />
+      )}
+
       {detailItem && isFocused && (
         <MovieDetailModal
           item={detailItem}
@@ -3051,6 +3052,8 @@ const styles = StyleSheet.create(tvStyles({
   topBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8,
+    // אותו ריפוד כמו לתוכן: אחרת האווטאר יושב מתחת לתפריט הצד.
+    paddingRight: IS_TV ? 16 + TV_RAIL : 16,
   },
   appTitle: {color: colors.primary, fontSize: Math.round(24 * UI_SCALE), fontWeight: '900',
              letterSpacing: Math.round(7 * UI_SCALE), flexShrink: 1,
@@ -3224,7 +3227,8 @@ const styles = StyleSheet.create(tvStyles({
   // ── Netflix rows ──
   // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
   // מרוכז כאן כדי שלא יתפזרו מספרי קסם שמתיישנים בנפרד.
-  rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME},
+  rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME,
+                    paddingRight: IS_TV ? TV_RAIL : 0},
   rowWrap: {marginBottom: 24},
   // ‎+OVERSCAN_X‎: טלוויזיות רבות חותכות את שולי התמונה. גוגל מנחה
   // להשאיר 48dp בצדדים ו-27dp למעלה/למטה לכל מה שחייב להיראות.
@@ -3281,7 +3285,9 @@ const styles = StyleSheet.create(tvStyles({
   // + 7 + 6 ≈ 66. יחד ~122, ועוד אוויר כדי שהשם האחרון לא ייצמד לסרגל.
   // בטלוויזיה אין סרגל (BottomNav הוא ‎!IS_TV‎) ולכן שם לא השתנה כלום.
   grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
-         paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME},
+         paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME,
+         // רוחב הרצועה הסגורה. ראה TvSidebar.
+         paddingRight: IS_TV ? TV_RAIL + 8 + OVERSCAN_X : 8 + OVERSCAN_X},
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
   emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
              fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},

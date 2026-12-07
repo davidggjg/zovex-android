@@ -266,7 +266,8 @@ function WriteTab({user, uid, onNeedLogin}) {
       setExisting(true);
       setMsg('נשמר. תודה — הביקורת שלכם מופיעה עכשיו לכולם.');
     } else {
-      setMsg(statusText(r.status));
+      // הודעת השרת קודמת לנוסח הכללי: רק היא יודעת כמה זמן להמתין.
+      setMsg(r.detail || statusText(r.status));
     }
   }, [uid, saving, rating, text, user]);
 

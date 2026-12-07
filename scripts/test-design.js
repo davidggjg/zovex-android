@@ -94,9 +94,11 @@ console.log('\n4. התחתית לא מכסה תוכן');
 const home = read(path.join(root, 'src/screens/HomeScreen.js'));
 const bc = Number((home.match(/const BOTTOM_CHROME = (\d+)/) || [])[1] || 0);
 t('BOTTOM_CHROME מוגדר', bc > 0, String(bc));
+// הריפוד התחתון נבדק לבדו. מאז נוסף גם ריפוד ימני בטלוויזיה (רוחב
+// תפריט הצד), ולכן הביטוי אינו נצמד עוד לסוף השורה.
 t('כל רשימה אנכית מפנה לו מקום',
-  /rowsListContent: \{paddingBottom: IS_TV \? \d+ : BOTTOM_CHROME\}/.test(home)
-  && /grid: \{[\s\S]{0,200}BOTTOM_CHROME\}/.test(home), true);
+  /rowsListContent: \{paddingBottom: IS_TV \? \d+ : BOTTOM_CHROME/.test(home)
+  && /grid: \{[\s\S]{0,400}BOTTOM_CHROME/.test(home), true);
 t('באנר הפרסומת הוסר', !fs.existsSync(path.join(root, 'src/components/AdBanner.js')), true);
 t('הסרגל מחובר לקצה ולא מרחף',
   /bottomNavWrap: \{\s*position: 'absolute', left: 0, right: 0, bottom: 0/.test(home), true);

@@ -146,7 +146,7 @@ t('ביקורות הן על האפליקציה, לא על תוכן', () => {
 
 t('אין אימייל מנהל בקוד האפליקציה', () => {
   const client = ['src/api/reviews.js', 'src/screens/SupportScreen.js',
-                  'src/screens/AdminReviewsScreen.js', 'src/components/ProfilePanel.js'];
+                  'src/components/ProfilePanel.js'];
   for (const f of client) {
     ok(!/ADMIN_EMAIL|@gmail\.com/.test(strip(read(f))),
        'נמצא אימייל/רשימת מנהלים ב-' + f);
@@ -181,7 +181,6 @@ t('SupportModal נשאר בפרויקט ומחובר (טלוויזיה)', () => 
 t('העמוד רשום בערימת הניווט', () => {
   const app = strip(read('src/App.js'));
   ok(/name="Support" component=\{SupportScreen\}/.test(app), 'Support לא רשום');
-  ok(/name="AdminReviews"/.test(app), 'AdminReviews לא רשום');
 });
 
 // ── סדר הסרגל התחתון ────────────────────────────────────────────────────
@@ -222,11 +221,34 @@ t('בפרופיל יש הפניה לתמיכה וביקורות', () => {
   ok(/תמיכה וביקורות/.test(strip(read('src/components/ProfilePanel.js'))),
      'חסרה הפניה מהפרופיל');
 });
-t('שורת הניהול מוצגת רק למנהל, לפי דגל מהשרת', () => {
-  const pp = strip(read('src/components/ProfilePanel.js'));
-  ok(/isAdmin \? \(/.test(pp), 'שורת הניהול לא מותנית');
-  ok(/fetchAdminFlag/.test(strip(read('src/screens/HomeScreen.js'))),
-     'הדגל לא נקרא מהשרת');
+// ── אין ניהול בתוך האפליקציה ──────────────────────────────────────────
+//
+// הניהול עבר לפאנל הניהול הראשי, מחוץ לאפליקציה, לבקשת דוד. זו גם
+// ההחלטה הנכונה מבחינת אבטחה: ‎x-user-id‎ נשלח על ידי הלקוח ואינו
+// מאומת, ולכן מסך ניהול שנשען עליו היה אוסף אימיילים של מי שכתב
+// ביקורת לכל מי שטורח לזייף כותרת. הבדיקה הזאת נועלת את ההסרה — אין
+// טעם להחזיר מסך כזה לאפליקציה בלי אימות אמיתי.
+t('אין מסך ניהול ביקורות באפליקציה', () => {
+  ok(!fs.existsSync(path.join(ROOT, 'src/screens/AdminReviewsScreen.js')),
+     'מסך הניהול חזר לאפליקציה');
+  for (const f of ['src/App.js', 'src/components/ProfilePanel.js',
+                   'src/screens/HomeScreen.js', 'src/api/reviews.js']) {
+    const c = strip(read(f));
+    ok(!/AdminReviews|adminListReviews|adminDeleteReview|fetchAdminFlag/.test(c),
+       'שארית של ניהול ב-' + f);
+  }
+});
+
+// ── 429 מהשרת ─────────────────────────────────────────────────────────
+// השרת מגביל שליחות לפי כתובת רשת. אם זה יוצג כ"משהו השתבש", אדם ילחץ
+// שוב ושוב ויקבל את אותה תשובה בלי להבין מה קורה.
+t('מגבלת השליחות מוצגת כהודעה מובנת', () => {
+  const api = strip(read('src/api/reviews.js'));
+  ok(/status === 429/.test(api), '429 לא מזוהה');
+  ok(/case 'busy'/.test(api), 'אין נוסח למצב הזה');
+  ok(/typeof j\.detail === 'string'/.test(api), 'הודעת השרת לא נקראת');
+  ok(/r\.detail \|\| statusText/.test(strip(read('src/screens/SupportScreen.js'))),
+     'הודעת השרת לא גוברת על הנוסח הכללי');
 });
 t('מדיניות הפרטיות נשארה בפרופיל', () => {
   ok(/מדיניות פרטיות/.test(strip(read('src/components/ProfilePanel.js'))),

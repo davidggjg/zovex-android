@@ -37,7 +37,6 @@ export default function ProfilePanel({
   onPick = () => {},
   onNavigate = () => {},
   onSupport = null,
-  isAdmin = false,
   contentStyle,
 }) {
   return (
@@ -98,19 +97,6 @@ export default function ProfilePanel({
              onPress={() => discordUrl && Linking.openURL(discordUrl).catch(() => {})} last />
       </View>
 
-      {/* ── ניהול ─────────────────────────────────────────────────────
-          מוצג רק למי שהשרת אישר שהוא מנהל (ראה fetchAdminFlag). הדגל
-          מגיע מהשרת ולא מרשימה בקוד, ולכן אין כאן שום סוד להדליף — ומי
-          שיצליח להציג את השורה בכוח יקבל סירוב מהשרת על כל מחיקה. */}
-      {isAdmin ? (
-        <>
-          <Text style={s.section}>ניהול</Text>
-          <View style={s.card}>
-            <Row label="ניהול ביקורות" hint="צפייה ומחיקה של ביקורות שפורסמו"
-                 onPress={() => onNavigate('AdminReviews')} last />
-          </View>
-        </>
-      ) : null}
 
       {/* פעולות שמוחקות או מנתקות יושבות בנפרד, בסוף, ואחרי אוויר.
           ערבוב שלהן ברשימת הניווט הופך אותן ליעד קל מדי ללחיצה בטעות. */}
