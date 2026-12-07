@@ -38,9 +38,13 @@ export default class CrashBoundary extends React.Component {
     // היא הייתה שמורה כל הזמן — אבל רק בהגדרות, ולמסך קריסה בעלייה אי
     // אפשר להגיע מהן: האפליקציה לא נפתחת. לכן היא כאן, על המסך, איפה
     // שאפשר לצלם אותה.
+    // הגלאי שב-index.js רושם מחרוזת חשופה ברגע שנוצרת, עם המקום שיצר
+    // אותה. אם הוא תפס משהו — זה התשובה, והיא חשובה יותר משרשרת הרכיבים.
+    const stray = (global.__zvStray || [])
+      .map(x => `» "${x.text}"\n${x.at}`).join('\n\n');
     const where = String(info?.componentStack || '')
       .split('\n').map(l => l.trim()).filter(Boolean).slice(0, 8).join('\n');
-    this.setState({where});
+    this.setState({where: stray ? stray + '\n\n' + where : where});
     try {
       const text =
         'ZOVEX JS error\n' +
