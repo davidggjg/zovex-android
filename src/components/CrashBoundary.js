@@ -12,7 +12,7 @@
 // לאלה יש ה-handler ב-CrashLog.kt. יחד הם מכסים את רוב המקרים.
 
 import React from 'react';
-import {View, Text, StyleSheet, NativeModules, Platform} from 'react-native';
+import {View, Text, ScrollView, StyleSheet, NativeModules, Platform} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import TvFocusable from './TvFocusable';
 
@@ -21,7 +21,7 @@ const {CrashLog} = NativeModules;
 export default class CrashBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = {err: null};
+    this.state = {err: null, where: ''};
   }
 
   static getDerivedStateFromError(err) {
@@ -29,6 +29,18 @@ export default class CrashBoundary extends React.Component {
   }
 
   componentDidCatch(err, info) {
+    // ── שרשרת הרכיבים על המסך, ולא רק בהגדרות ─────────────────────────
+    //
+    // ההודעה לבדה ("Text strings must be rendered within a <Text>
+    // component") אומרת מה קרה אבל לא **איפה**, ובלי זה מחפשים בכל
+    // הקוד. השרשרת אומרת את השם המדויק של הרכיב.
+    //
+    // היא הייתה שמורה כל הזמן — אבל רק בהגדרות, ולמסך קריסה בעלייה אי
+    // אפשר להגיע מהן: האפליקציה לא נפתחת. לכן היא כאן, על המסך, איפה
+    // שאפשר לצלם אותה.
+    const where = String(info?.componentStack || '')
+      .split('\n').map(l => l.trim()).filter(Boolean).slice(0, 8).join('\n');
+    this.setState({where});
     try {
       const text =
         'ZOVEX JS error\n' +
@@ -50,10 +62,15 @@ export default class CrashBoundary extends React.Component {
         <Text style={s.body} numberOfLines={6}>
           {String(this.state.err?.message || this.state.err)}
         </Text>
+        {this.state.where ? (
+          <ScrollView style={s.stackBox} contentContainerStyle={{padding: 10}}>
+            <Text style={s.stack}>{this.state.where}</Text>
+          </ScrollView>
+        ) : null}
         <Text style={s.hint}>
           הפרטים נשמרו, ואפשר לראות אותם בהגדרות ← דוח קריסה אחרון.
         </Text>
-        <TvFocusable style={s.btn} hasFocus onPress={() => this.setState({err: null})}>
+        <TvFocusable style={s.btn} hasFocus onPress={() => this.setState({err: null, where: ''})}>
           <Text style={s.btnTxt}>נסה שוב</Text>
         </TvFocusable>
       </View>
@@ -67,6 +84,10 @@ const s = StyleSheet.create(tvStyles({
   ttl: {color: '#fff', fontSize: 22, fontWeight: '800', marginBottom: 12},
   body: {color: '#A6A9B3', fontSize: 14, lineHeight: 21, textAlign: 'center',
          marginBottom: 14},
+  stackBox: {maxHeight: 190, alignSelf: 'stretch', marginBottom: 14,
+             backgroundColor: '#11121A', borderRadius: 10},
+  stack: {color: '#8d9099', fontSize: 11, lineHeight: 16, textAlign: 'left',
+          writingDirection: 'ltr'},
   hint: {color: '#737783', fontSize: 12, textAlign: 'center', marginBottom: 22},
   btn: {backgroundColor: '#E50924', borderRadius: 12, paddingVertical: 12,
         paddingHorizontal: 30},
