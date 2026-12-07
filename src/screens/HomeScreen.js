@@ -2503,7 +2503,8 @@ export default function HomeScreen({navigation, route}) {
     // (גלולה צפה + צל elevation 14 + זוהר על האייקון הפעיל) היא מה שנראה
     // "תלת מימד". פעיל = אייקון מלא ולבן; לא פעיל = קו דק באפור.
     <View style={styles.bottomNavWrap} pointerEvents="box-none">
-      <View style={styles.bottomNav}>        {/* ── סדר הלשוניות ──────────────────────────────────────────────
+      <View style={styles.bottomNav}>
+        {/* ── סדר הלשוניות ──────────────────────────────────────────────
             מבוקש, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה.
             מנוע הפריסה נעול כאן על LTR בכוונה (ראה i18n/lockLayoutDirection:
             forceRTL הפך בעבר את כל המסך ולא רק את הטקסט), ולכן **הילד
@@ -2524,7 +2525,8 @@ export default function HomeScreen({navigation, route}) {
             פרופיל, תמיכה. בעברית העין מתחילה מימין, ולכן "בית" הוא
             הראשון שנקרא, והפעולות האישיות (פרופיל, תמיכה) יושבות בקצה
             שאליו מגיעים אחרון. השם הוא "פרופיל" ולא "שלי": "שלי" לא אומר
-            מה יש שם. */}        <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
+            מה יש שם. */}
+        <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
           onPress={() => (user ? openAccount() : startSignIn())}>
           {user && user.picture ? (
             <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />

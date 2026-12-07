@@ -148,6 +148,11 @@ jobs:
       - name: תלות שנקראת לפני שהוגדרה (TDZ)
         run: node scripts/check-tdz.js src
 
+      # הבאג: ‎<View>        {/* הערה */}‎ — רווחים שאינם מכילים ירידת
+      # שורה שורדים את המהדר והופכים לילד-מחרוזת. בלתי נראה בעין.
+      - name: רווחים ששורדים את המהדר
+        run: node scripts/check-jsx-space.js src
+
       - name: רינדור כל המסכים
         run: node scripts/render-check.js
 

@@ -1,5 +1,3 @@
-// ראשון, לפני App: הגלאי חייב לתקן את jsx לפני שמודולים קושרים אותו.
-import './src/debug/strayText';
 import {AppRegistry, Text, TextInput, Dimensions} from 'react-native';
 import {enableScreens} from 'react-native-screens';
 import App from './src/App';
