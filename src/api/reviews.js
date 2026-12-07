@@ -62,9 +62,21 @@ async function call(path, {method = 'GET', body = null, userId = null} = {}) {
     } catch (_) {}
     return {status: state(res.status), data: null, http: res.status, detail};
   }
+  // ── 200 שאינו JSON פירושו "אין נתיב כזה" ──────────────────────────
+  //
+  // לשרת הזה אין 404: כל נתיב לא מוכר נופל ל-catch-all שמגיש את דף
+  // האתר. כלומר כשהראוטר אינו רשום, התשובה היא 200 עם ‎<!doctype html>‎
+  // ולא 404 — ובלי הבדיקה הזאת האפליקציה אומרת "משהו השתבש", שזו
+  // הודעה שקרית: שום דבר לא השתבש, הנתיב פשוט לא קיים עדיין.
+  const ctype = String((res.headers && res.headers.get &&
+                        res.headers.get('content-type')) || '');
+  if (ctype && ctype.indexOf('json') === -1) {
+    return {status: 'missing', data: null, http: res.status};
+  }
   try {
     return {status: 'ok', data: await res.json()};
   } catch {
+    // גוף פגום בתשובה שהתיימרה להיות JSON. זו כן תקלה.
     return {status: 'error', data: null};
   }
 }

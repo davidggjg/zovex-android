@@ -288,6 +288,16 @@ function WriteTab({user, uid, onNeedLogin}) {
   if (state === 'loading') {
     return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
   }
+  // ── לומר את זה לפני הכתיבה, לא אחריה ────────────────────────────────
+  // קודם הטופס נפתח כרגיל גם כשהשרת אינו מוכן, והמשתמש גילה את זה רק
+  // אחרי שכתב ולחץ "פרסום". זה הזמן הכי גרוע להיתקל בזה.
+  if (state === 'missing' || state === 'offline') {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.stateTxt}>{statusText(state)}</Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.scroll}>
