@@ -67,12 +67,73 @@ function check(type, props) {
   } catch (_) {}
 }
 
+
+// ── גרסה שלישית: ערכי החזרה של רכיבים ────────────────────────────────
+//
+// 2750 אלמנטים נבדקו ואף אחד לא החזיק מחרוזת. נשאר מקור אחד שבדיקה
+// בזמן יצירת אלמנט לא יכולה לראות: **רכיב שמחזיר מחרוזת**. אם פונקציית
+// render מחזירה ‎'טקסט'‎ או ‎cond && 'טקסט'‎, לא נוצר שום אלמנט עם ילד
+// מחרוזתי — ריאקט מקבל את המחרוזת ישירות ובונה ממנה צומת טקסט. זה גם
+// מסביר את ה-Unknown בשרשרת הרכיבים: עטיפת forwardRef/memo בלי שם.
+//
+// לכן אנחנו עוטפים כל רכיב-פונקציה בזמן היצירה ובודקים מה הוא החזיר.
+// העטיפה נשמרת ב-Map כדי שזהות הטיפוס תישאר יציבה בין רינדורים — אחרת
+// ריאקט היה מפרק ובונה מחדש את כל העץ בכל רינדור. מחלקות לא נעטפות
+// (הן לא יכולות להחזיר מחרוזת בלי לשבור דברים אחרים), ו-forwardRef/memo
+// נעטפים דרך השדה הפנימי שלהם כדי לא לשבור העברת ref.
+
+const wrapped = new Map();
+
+function retCheck(name, out) {
+  if (global.__zvStray.length >= 5) return;
+  const found = [];
+  sweep(out, found);
+  if (!found.length) return;
+  global.__zvStray.push({
+    text: found[0].slice(0, 50),
+    at: `return <- ${name}`,
+  });
+}
+
+function wrapFn(fn, name) {
+  const w = function (...a) {
+    const out = fn.apply(this, a);
+    try { retCheck(name, out); } catch (_) {}
+    return out;
+  };
+  w.displayName = name;
+  try { Object.assign(w, fn); } catch (_) {}
+  return w;
+}
+
+function proxyType(type) {
+  if (!type || typeof type === 'string') return type;
+  if (wrapped.has(type)) return wrapped.get(type);
+  let out = type;
+  try {
+    const nm = type.displayName || type.name || 'anon';
+    if (typeof type === 'function') {
+      // מחלקה: יש prototype.render. לא נוגעים.
+      if (!(type.prototype && type.prototype.isReactComponent)) {
+        out = wrapFn(type, nm);
+      }
+    } else if (type.$$typeof && typeof type.render === 'function') {
+      out = {...type, render: wrapFn(type.render, nm + '.render')};
+    } else if (type.$$typeof && typeof type.type === 'function') {
+      out = {...type, type: proxyType(type.type)};
+    }
+  } catch (_) { out = type; }
+  wrapped.set(type, out);
+  wrapped.set(out, out);
+  return out;
+}
+
 function wrap(obj, name) {
   const orig = obj && obj[name];
   if (typeof orig !== 'function') return false;
   obj[name] = function (type, props, ...rest) {
     check(type, props);
-    return orig.call(this, type, props, ...rest);
+    return orig.call(this, proxyType(type), props, ...rest);
   };
   return true;
 }
@@ -90,7 +151,7 @@ React.createElement = function (type, props, ...children) {
   check(type, children.length
     ? {children: children.length === 1 ? children[0] : children}
     : props);
-  return origCreate.apply(this, arguments);
+  return origCreate.call(this, proxyType(type), props, ...children);
 };
 hooked++;
 global.__zvHooked = hooked;
