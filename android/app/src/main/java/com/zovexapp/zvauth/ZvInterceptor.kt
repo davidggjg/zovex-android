@@ -33,6 +33,13 @@ class ZvInterceptor : Interceptor {
             if (path.startsWith("/api/history")) return true
             if (path.startsWith("/api/favorites")) return true
             if (path == "/api/refresh-stream") return true
+            // ── הביקורות ──────────────────────────────────────────────
+            // ה-middleware בשרת גלובלי: כל נתיב נבדק, גם נתיב שנולד
+            // אחרי שהרשימה הזאת נכתבה. ‎/reviews‎ לא היה כאן, ולכן
+            // הבקשות יצאו בלי חתימה והשרת החזיר "נדרש אימות אפליקציה"
+            // — שגיאה שנראית כמו בעיית הרשאות של המשתמש, בזמן שהיא
+            // בעיה של האפליקציה מול השרת.
+            if (path.startsWith("/reviews")) return true
             return false
         }
     }

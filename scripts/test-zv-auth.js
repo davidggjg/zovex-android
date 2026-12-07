@@ -35,7 +35,11 @@ const isProtected = p => rules.some(r => r(p));
 for (const p of ['/content', '/content/lite', '/content/version', '/content/item/5',
                  '/feedback/send', '/feedback/mine',
                  '/api/progress', '/api/progress/42', '/api/history', '/api/favorites',
-                 '/api/refresh-stream']) {
+                 '/api/refresh-stream',
+                 // נתיב שנולד אחרי שהרשימה נכתבה, ולכן יצא בלי חתימה
+                 // וקיבל "נדרש אימות אפליקציה". ה-middleware בשרת גלובלי
+                 // — כל נתיב חדש חייב להיכנס לכאן ביום שהוא נולד.
+                 '/reviews/list', '/reviews/mine', '/reviews/submit']) {
   t(`מוגן: ${p}`, isProtected(p), true);
 }
 console.log('\n   ולא מוגנים — חשוב לא פחות:');

@@ -302,8 +302,8 @@ t('מגבלת השליחות מוצגת כהודעה מובנת', () => {
   ok(/status === 429/.test(api), '429 לא מזוהה');
   ok(/case 'busy'/.test(api), 'אין נוסח למצב הזה');
   ok(/typeof j\.detail === 'string'/.test(api), 'הודעת השרת לא נקראת');
-  ok(/r\.detail \|\| statusText/.test(support),
-     'הודעת השרת לא גוברת על הנוסח הכללי');
+  ok(/r\.status === 'busy' && r\.detail \? r\.detail : statusText/.test(support),
+     'הודעת השרת גוברת רק ב-429; בשאר המקרים היא נכתבה למפתח');
 });
 t('מדיניות הפרטיות נשארה בפרופיל', () => {
   ok(/מדיניות פרטיות/.test(strip(read('src/components/ProfilePanel.js'))),
