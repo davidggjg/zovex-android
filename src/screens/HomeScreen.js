@@ -1334,6 +1334,21 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
 
 const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, showProgress = false, firstRow = false}) {
   if (!items || items.length === 0) return null;
+  // ── מתי מותר ליישר את התוכן ───────────────────────────────────────────
+  //
+  // ב-1.0.101 נוסף ל**כל** השורות ‎flexGrow: 1‎ עם ‎justifyContent:
+  // 'flex-end'‎, כדי ש"המשך צפייה" (שורה קצרה) תפסיק לקפוץ. כתבתי שם
+  // ש"בשורה מלאה לשניהם אין שום השפעה". זה היה לא נכון, ודוד ראה את
+  // התוצאה: שורה עם כרטיס אחד והמון ריק מימינו.
+  //
+  // מה שקורה בשורה שגולשת מהמסך: המקום הפנוי הוא **שלילי**, ו-Yoga
+  // מיישר לפי הסוף — כלומר דוחף את הכרטיסים הראשונים אל מחוץ למיכל.
+  // הם נחתכים, ורוחב התוכן נשאר רוחב המסך, ולכן אי אפשר אפילו לגלול
+  // אליהם. הרשימה נראית ריקה.
+  //
+  // לכן היישור מופעל רק כששורה שלמה באמת נכנסת למסך — בדיוק המקרה
+  // שבשבילו הוא נכתב, והמקרה היחיד שבו יש מקום פנוי חיובי ליישר בתוכו.
+  const fits = items.length * CARD_STRIDE <= SW - 2 * (10 + OVERSCAN_X);
   return (
     <View style={styles.rowWrap}>
       <View style={styles.rowHeader}>
@@ -1345,7 +1360,7 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
         horizontal
         keyExtractor={item => String(item.id)}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.rowList}
+        contentContainerStyle={fits ? styles.rowListFit : styles.rowList}
         // ── למה הערכים שונים בטלוויזיה ──────────────────────────────────
         //
         // דווח: "הסמן לא רץ את כל הדרך בגלילה ימינה, מגיע רק למה שמופיע
@@ -3584,10 +3599,13 @@ const styles = StyleSheet.create(tvStyles({
   //
   // ‎flexGrow: 1‎ נותן למיכל התוכן את רוחב המסך גם כשיש בו שני כרטיסים,
   // כלומר אין יותר אוויר ואין מה ליישר; ‎justifyContent: 'flex-end'‎
-  // משאיר את הכרטיסים בצד שבו הם נראים היום. בשורה מלאה לשניהם אין
-  // שום השפעה — אין מקום פנוי.
-  rowList: {paddingHorizontal: 10 + OVERSCAN_X, flexGrow: 1,
-            justifyContent: 'flex-end'},
+  // משאיר את הכרטיסים בצד שבו הם נראים היום.
+  //
+  // ‎rowListFit‎ בלבד, ולא ברירת המחדל: בשורה שגולשת מהמסך היישור הזה
+  // דוחף את הכרטיסים הראשונים אל מחוץ למיכל (ראו ההערה ב-NetflixRow).
+  rowList: {paddingHorizontal: 10 + OVERSCAN_X},
+  rowListFit: {paddingHorizontal: 10 + OVERSCAN_X, flexGrow: 1,
+               justifyContent: 'flex-end'},
 
   // ── Card ──
   // 14 ולא 10: אותו רדיוס עיגול שכבר כויל באתר (.zv-card__art), כדי
