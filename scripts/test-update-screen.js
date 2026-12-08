@@ -19,8 +19,8 @@ let src = fs.readFileSync(f, 'utf8');
 // הקובץ מייבא react-native ו-RNFS, שאינם נטענים ב-node. הפונקציות הנבדקות
 // אינן נוגעות בהם, ולכן הייבוא מוסר במקום להעמיד mock לכל ספרייה.
 src = src.replace(/^import[\s\S]*?from '[^']+';\n/gm, '');
-// שתי הפונקציות יושבות לפני הרכיבים; כל מה שמ-Ring והלאה הוא JSX.
-src = src.slice(0, src.indexOf('function Ring('));
+// שתי הפונקציות יושבות לפני הרכיב; כל מה שמהרכיב והלאה הוא JSX.
+src = src.slice(0, src.indexOf('export default function UpdateScreen'));
 src = src.replace(/^const \{[\s\S]*?\} = NativeModules;$/m, '');
 // ‎require‎ של תמונה: ב-Metro זה מזהה נכס, ב-node זה ניסיון להריץ PNG כקוד.
 src = src.replace(/^const \w+ = require\('[^']+\.(png|jpe?g|webp|gif|svg)'\);$/gm, '');
@@ -83,25 +83,45 @@ for (const e of ['HTTP 500', 'ECONNRESET', 'java.io.IOException', 'HTTP 404']) {
 const raw = fs.readFileSync(f, 'utf8');
 const has = x => raw.includes(x);
 
-console.log('\n5. העיצוב של מסך העדכון');
-t('הסמל האמיתי ולא ריבוע מצויר', has("require('../../assets/app-logo.png')"), true);
-t('קובץ הסמל קיים', fs.existsSync(path.join(root, 'assets/app-logo.png')), true);
-t('אין יותר משולש Play מצויר', /styles\.play\b/.test(raw), false);
-t('השם בשורה נפרדת וגדולה', has('styles.titleBrand') && has('>ZOVEX<'), true);
-t('הסמל עומד על במה', has('styles.podium'), true);
-t('רקע האווירה האדומה', has("require('../../assets/update-bg.jpg')"), true);
-t('קובץ הרקע קיים', fs.existsSync(path.join(root, 'assets/update-bg.jpg')), true);
-t('אפשר לייצר את הרקע מחדש',
-  fs.existsSync(path.join(root, 'scripts/make-update-bg.py')), true);
-t('"מה חדש" על קו המסגרת', has('styles.notesTab'), true);
-t('ה-✓ בעיגול ולא טקסט חשוף', has('styles.noteCheckWrap'), true);
-t('כפתור ראשי בצורת גלולה', /primary: \{[^}]*borderRadius: 99/.test(raw), true);
-t('סמן הורדה על הכפתור', has('styles.primaryIcon'), true);
-t('"אחר כך" בין שני קווים', has('styles.hair'), true);
-// הרקע נשאר רקע: אם הוא יתפוס נגיעות, הכפתור שמעליו מפסיק להגיב ואין
-// שום דרך לנחש למה.
+console.log('\n5. העיצוב — התמונה של דוד עצמה');
+// דוד ביקש שהתמונה ששלח תהיה המסך, ושרק הכפתורים יהיו שלנו. לכן
+// הבדיקות כאן שומרות על שני הדברים גם יחד: שהתמונה באמת בשימוש,
+// ושמה שנמחק ממנה באמת נכתב מחדש בקוד.
+t('הלוח הוא התמונה שדוד שלח', has("require('../../assets/update-panel.webp')"), true);
+t('קובץ הלוח קיים', fs.existsSync(path.join(root, 'assets/update-panel.webp')), true);
+t('המקור נשמר בריפו', fs.existsSync(path.join(root, 'design/update-design.jpg')), true);
+t('אפשר לייצר את הלוח מחדש',
+  fs.existsSync(path.join(root, 'scripts/make-update-panel.py')), true);
+t('רקע מסך מלא מאחורי הלוח', has("require('../../assets/update-bg.jpg')"), true);
 t('הרקע לא תופס נגיעות',
   /<Image source={BG_SRC}[^>]*pointerEvents="none"/.test(raw), true);
+t('הלוח לא תופס נגיעות',
+  /<Image source={PANEL_SRC}[^>]*pointerEvents="none"/.test(raw), true);
+
+// מה שנמחק מהתמונה חייב להיכתב מחדש, אחרת המסך מציג חורים ריקים.
+t('פסקת ההסבר נכתבת מחדש', has('העדכון מתקין מעל הגרסה הקיימת'), true);
+t('מספר הגרסה נכתב מחדש', /גרסה {ltr\(info\.latest\)}/.test(raw), true);
+t('הגודל נכתב מחדש', has("{ltr(mb(bytes.total) + ' MB')}"), true);
+t('שורות "מה חדש" נכתבות מחדש', has('notes.length ? notes :'), true);
+// השרת לא תמיד מחזיר תיאור. מסגרת "מה חדש" מצוירת בתמונה וקיימת תמיד,
+// ולכן בלי שורת ברירת מחדל נשארת קופסה ריקה שנראית כמו תקלה.
+t('גם בלי תיאור מהשרת יש שורה', has('גרסה חדשה זמינה להתקנה.'), true);
+
+// הקואורדינטות נמדדו על התמונה המקורית. אם מישהו ישנה אותן בלי לייצר
+// את הלוח מחדש, הטקסט ייפול מחוץ לחורים שנמחקו.
+const panel = fs.readFileSync(path.join(root, 'scripts/make-update-panel.py'), 'utf8');
+t('רוחב הלוח זהה בקוד ובסקריפט',
+  /const PANEL_W = 1086;/.test(raw) && /W_SRC, DESIGN_BOT = 1086, 1180/.test(panel), true);
+t('גובה העיצוב זהה בקוד ובסקריפט', /const DESIGN_H = 1180;/.test(raw), true);
+t('גובה הלוח = עיצוב + דעיכה',
+  /const PANEL_H = 1420;/.test(raw) && /FADE = 240/.test(panel), true);
+
+// הכפתורים הם רכיבים אמיתיים בגודל שאפשר ללחוץ עליו, ולא ציור בתמונה.
+t('כפתור ראשי בצורת גלולה', /primary: \{[^}]*borderRadius: 99/.test(raw), true);
+t('כפתור ראשי בגודל שאפשר ללחוץ', /primary: \{minHeight: 58/.test(raw), true);
+t('סמן הורדה על הכפתור', has('styles.primaryIcon'), true);
+t('"אחר כך" בין שני קווים', has('styles.hair'), true);
+t('בזמן הורדה ההתקדמות נכנסת לתוך המסגרת', has('busy ? ('), true);
 
 // ── 6. מתי מופיע "אחר כך" ────────────────────────────────────────────────
 //

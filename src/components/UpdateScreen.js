@@ -27,9 +27,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
-  Animated,
   AppState,
-  Easing,
   Image,
   Linking,
   Modal,
@@ -49,21 +47,34 @@ import {tvStyles} from '../theme/tvScale';
 
 const {ApkInstaller} = NativeModules;
 
-// הסמל האמיתי של האפליקציה, ולא ריבוע אדום עם משולש מצויר. דוד שלח את
-// הקובץ הזה בנפרד ("הנה הבאתי לך את התמונה שתראה"), ומסך שמציג חיקוי של
-// הסמל במקום הסמל עצמו מרגיש כמו אתר מתחזה — בדיוק ההיפך ממה שצריך
-// להרגיש במסך שמבקש להתקין קובץ.
-const LOGO_SRC = require('../../assets/app-logo.png');
+// ── הלוח: העיצוב של דוד עצמו ───────────────────────────────────────────
+//
+// דוד: "תשימי בדיוק את התמונה הזאת, תמחקי ממנה את הכפתורים, ותשימי
+// כפתורים משלך שעובדים — ככה התמונה תהיה בדיוק אותו דבר".
+//
+// זה בדיוק מה שקורה. ‎update-panel.webp‎ הוא הקובץ שהוא שלח, שממנו נמחקו
+// רק הדברים שאי אפשר לצרוב: פסקת ההסבר (בתמונה יש בה שגיאות כתיב),
+// מספר הגרסה והגודל, שורות "מה חדש" — והכפתורים. כל השאר, כולל הסמל,
+// הבמה, הכותרת ומסגרות הגלולות, הוא התמונה שלו פיקסל בפיקסל.
+// ‎scripts/make-update-panel.py‎ מייצר אותו מחדש מ-‎design/update-design.jpg‎.
+const PANEL_SRC = require('../../assets/update-panel.webp');
 
-// ── הרקע ────────────────────────────────────────────────────────────────
-//
-// בעיצוב שדוד שלח המסך רחוץ באור אדום, עם ערפל וסרטי צילום זוהרים
-// שחוצים שתי פינות. אין כאן ספריית gradient ואין SVG, ושכבות ‎View‎
-// שקופות נותנות עיגולים עם קצה חד — כלומר בדיוק ההפך מאור.
-//
-// לכן האווירה נצרבת לתמונה אחת (‎scripts/make-update-bg.py‎ מייצר אותה
-// מחדש), והקוד מצייר מעליה רק טקסט וכפתורים.
+// רקע מסך מלא. הלוח הוא ביחס 3:4 וטלפון הוא בערך 9:19 — בלי רקע שממשיך
+// את האווירה מעליו ומתחתיו, הלוח היה נראה כמו תמונה מודבקת על שחור.
 const BG_SRC = require('../../assets/update-bg.jpg');
+
+// ── הגאומטריה של הלוח ──────────────────────────────────────────────────
+//
+// כל הקואורדינטות כאן נמדדו על התמונה המקורית (1086 רוחב). הן נשמרות
+// בפיקסלים שלה ומוכפלות בקנה המידה, ולכן הטקסט שלנו נוחת בדיוק בתוך
+// החורים שנמחקו — בכל גודל מסך.
+const PANEL_W = 1086;
+const PANEL_H = 1420;      // כולל פס הדעיכה התחתון
+const DESIGN_H = 1180;     // עד כאן העיצוב עצמו; מתחת זו רק דעיכה
+const SUB = {x: 150, y: 618, w: 785, h: 150};              // פסקת ההסבר
+const PILL_VER = {x: 272, y: 788, w: 192, h: 59};          // טקסט הגרסה
+const PILL_MB = {x: 598, y: 788, w: 152, h: 59};           // טקסט הגודל
+const ROWS = {x: 252, y: 950, w: 750, h: 195};             // שורות "מה חדש"
 
 /**
  * "מה חדש" כרשימה.
@@ -103,43 +114,12 @@ const mb = n => (Number(n) / 1048576).toFixed(1);
 /** מספרים בתוך טקסט עברי מתהפכים; הסימנים האלה נועלים את הכיוון שלהם. */
 const ltr = s => '⁦' + s + '⁩';
 
-function Ring({delay, size}) {
-  const a = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(a, {
-        toValue: 1, duration: 2400, delay, easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [a, delay]);
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        styles.ring,
-        {
-          width: size * 1.25, height: size * 1.25,
-          borderRadius: size * 0.45,
-          top: -size * 0.125, left: -size * 0.125,
-          opacity: a.interpolate({inputRange: [0, 1], outputRange: [0.9, 0]}),
-          transform: [{scale: a.interpolate({inputRange: [0, 1], outputRange: [0.9, 1.35]})}],
-        },
-      ]}
-    />
-  );
-}
-
 /**
  * מסך העדכון. מקבל את מה שהשרת אמר ומחזיר onClose כשסוגרים אותו.
  * ההורדה עצמה חיה כאן, כדי שהרכיב שבודק גרסאות יישאר בדיקה בלבד.
  */
 export default function UpdateScreen({info, forced, onClose}) {
-  const {height} = useWindowDimensions();
-  const short = height < 560;       // טלפון לרוחב
-  const veryShort = height < 460;
+  const {width, height} = useWindowDimensions();
 
   const [mode, setMode] = useState('start');   // start|settings|downloading|reinstall|retry
   const [pct, setPct] = useState(0);
@@ -150,9 +130,6 @@ export default function UpdateScreen({info, forced, onClose}) {
   const resumeStart = useRef(false);
   const notes = splitNotes(info.notes);
   const busy = mode === 'downloading';
-  // כשיש הודעה אין מקום גם ל"מה חדש" — והוא הוויתור הנכון, כי בשלב הזה
-  // המשתמש כבר החליט לעדכן.
-  const showNotes = notes.length > 0 && !msg && mode === 'start';
 
   const say = (text, kind) => { setMsg(text ? {text, kind} : null); setDetail(''); };
 
@@ -251,7 +228,22 @@ export default function UpdateScreen({info, forced, onClose}) {
     : forced ? null
     : {label: 'אחר כך', onPress: () => onClose(true)};
 
-  const LOGO = 112 * (veryShort ? 0 : short ? 0.72 : 1);
+  // ── פריסת הלוח ───────────────────────────────────────────────────────
+  //
+  // קנה המידה נקבע לפי הרוחב, אבל לא יותר ממה שנשאר לגובה אחרי הכפתורים
+  // — אחרת במסך נמוך (טלפון לרוחב, טלוויזיה) חצי מהעיצוב יוצא מהמסך.
+  const ACTIONS_H = 158;
+  const k = Math.min(width / PANEL_W, (height - ACTIONS_H - 40) / DESIGN_H);
+  const panelW = PANEL_W * k;
+  const designH = DESIGN_H * k;
+  // כמה אוויר מעל הלוח: מעט, כדי שהתג לא ייצמד לשעון, אבל לא כל החלל
+  // הפנוי — העיצוב אמור להיות בחלק העליון ולא באמצע.
+  const topGap = Math.max(20, Math.min(80, (height - ACTIONS_H - designH) * 0.22));
+  const at = (r, extra) => ({
+    position: 'absolute', left: r.x * k, top: r.y * k, width: r.w * k, height: r.h * k,
+    ...extra,
+  });
+  const fs = n => n * k;
 
   return (
     <Modal visible animationType="fade" statusBarTranslucent
@@ -259,127 +251,101 @@ export default function UpdateScreen({info, forced, onClose}) {
       <View style={styles.root}>
         <Image source={BG_SRC} resizeMode="cover" pointerEvents="none" style={styles.bg} />
 
-        <View style={styles.inner}>
-          <View style={styles.top}>
-            <View style={styles.chip}>
-              <Text style={styles.chipBolt}>⚡</Text>
-              <Text style={styles.chipTxt}>עדכון לאפליקציה</Text>
-            </View>
+        <View style={{height: topGap}} />
 
-            {LOGO > 0 && (
-              <View style={{width: LOGO, height: LOGO, marginTop: 14, marginBottom: 26}}>
-                <Ring size={LOGO} delay={0} />
-                <Ring size={LOGO} delay={1200} />
-                {/* הבמה: דיסקית מתחת לסמל. בעיצוב היא מה שמפריד בין הסמל
-                    לבין הרקע ונותנת לו לעמוד על משהו במקום לרחף. */}
-                <View style={[styles.podium, {width: LOGO * 1.5, height: LOGO * 0.34,
-                                              left: -LOGO * 0.25, top: LOGO * 0.84}]} />
-                <View style={[styles.podiumTop, {width: LOGO * 1.12, height: LOGO * 0.2,
-                                                 left: -LOGO * 0.06, top: LOGO * 0.9}]} />
-                {/* עטיפה ולא ‎Image‎ עם צל ישירות: ב-Android ‎elevation‎ על
-                    תמונה מצייר צל מרובע סביב הפינות המעוגלות. הרקע האטום
-                    על העטיפה הוא מה שנותן למערכת מתווה נכון לצל. */}
-                <View style={[styles.logo, {width: LOGO, height: LOGO, borderRadius: LOGO * 0.24}]}>
-                  <Image source={LOGO_SRC} resizeMode="cover" style={styles.logoImg} />
-                </View>
-              </View>
-            )}
+        {/* הלוח עצמו. ‎marginBottom‎ שלילי מבטל את פס הדעיכה התחתון מבחינת
+            הפריסה: הוא שקוף, ואסור לו לדחוף את הכפתורים למטה. */}
+        <View style={{width: panelW, height: PANEL_H * k, alignSelf: 'center',
+                      marginBottom: -(PANEL_H - DESIGN_H) * k}}>
+          <Image source={PANEL_SRC} resizeMode="stretch" pointerEvents="none"
+                 style={{width: '100%', height: '100%'}} />
 
-            {/* שתי שורות ולא אחת: השם הוא מה שהעין תופסת ראשון, ובשורה
-                אחת הוא נבלע בתוך המשפט. */}
-            <Text style={styles.title}>עדכון גרסה חדשה של</Text>
-            <Text style={styles.titleBrand}>ZOVEX</Text>
-            {!veryShort && (
-              <Text style={styles.sub}>
-                שדרגנו את האפליקציה. העדכון מתקין מעל הגרסה הקיימת — ההתחברות,
-                הרשימה שלך וההיסטוריה נשארים.
-              </Text>
-            )}
+          {/* פסקת ההסבר. בתמונה היא כתובה עם שגיאות, ולכן היא נמחקה משם
+              ונכתבת כאן. */}
+          <Text style={[at(SUB), styles.sub,
+                        {fontSize: fs(37), lineHeight: fs(53)}]}>
+            שדרגנו את האפליקציה. העדכון מתקין מעל הגרסה הקיימת — ההתחברות,
+            הרשימה שלך וההיסטוריה נשארים.
+          </Text>
 
-            <View style={styles.pills}>
-              {!!info.latest && (
-                <View style={styles.pill}>
-                  <Text style={styles.pillIcon}>📦</Text>
-                  <Text style={styles.pillTxt}>גרסה {ltr(info.latest)}</Text>
-                </View>
-              )}
-              {bytes.total > 0 && (
-                <View style={styles.pill}>
-                  <Text style={styles.pillIcon}>↓</Text>
-                  <Text style={styles.pillTxt}>{ltr(mb(bytes.total) + ' MB')}</Text>
-                </View>
-              )}
-            </View>
-          </View>
+          {!!info.latest && (
+            <Text numberOfLines={1}
+                  style={[at(PILL_VER), styles.pillTxt, {fontSize: fs(32), lineHeight: fs(59)}]}>
+              גרסה {ltr(info.latest)}
+            </Text>
+          )}
+          {bytes.total > 0 && (
+            <Text numberOfLines={1}
+                  style={[at(PILL_MB), styles.pillTxt, {fontSize: fs(32), lineHeight: fs(59)}]}>
+              {ltr(mb(bytes.total) + ' MB')}
+            </Text>
+          )}
 
-          <View style={styles.mid}>
-            {showNotes && (
-              <View style={styles.notes}>
-                {/* הכותרת יושבת *על* הקו העליון של המסגרת ולא בתוכה: ככה
-                    הקופסה נקראת כקבוצה אחת עם שם, ולא כעוד מלבן עם טקסט. */}
-                <View style={styles.notesTab}>
-                  <Text style={styles.notesTitle}>מה חדש</Text>
-                </View>
-                <ScrollView style={{flexGrow: 0}}>
-                  {notes.map((n, i) => (
-                    <View key={i} style={styles.noteRow}>
-                      <View style={styles.noteCheckWrap}>
-                        <Text style={styles.noteCheck}>✓</Text>
-                      </View>
-                      <Text style={styles.noteTxt}>{n}</Text>
-                    </View>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            {busy && (
-              <View>
-                <View style={styles.track}>
+          {/* בתוך מסגרת "מה חדש": בזמן הורדה אותו מקום מציג את ההתקדמות.
+              זה המקום שהעין כבר נמצאת בו, ולכן אין צורך בשורה נוספת. */}
+          <View style={at(ROWS)}>
+            {busy ? (
+              <View style={{flex: 1, justifyContent: 'center'}}>
+                <View style={[styles.track, {height: fs(26), borderRadius: fs(99)}]}>
                   <View style={[styles.fill, {width: `${Math.max(2, Math.min(100, pct))}%`}]} />
                 </View>
                 <View style={styles.pctRow}>
-                  <Text style={styles.pctBig}>{Math.round(pct)}%</Text>
+                  <Text style={[styles.pctBig, {fontSize: fs(46)}]}>{Math.round(pct)}%</Text>
                   {bytes.total > 0 && (
-                    <Text style={styles.pctSmall}>
+                    <Text style={[styles.pctSmall, {fontSize: fs(32)}]}>
                       {ltr(`${mb(bytes.loaded)} / ${mb(bytes.total)} MB`)}
                     </Text>
                   )}
                 </View>
               </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {(notes.length ? notes : ['גרסה חדשה זמינה להתקנה.']).map((n, i) => (
+                  <View key={i} style={[styles.noteRow, {marginBottom: fs(17)}]}>
+                    <View style={[styles.noteCheckWrap, {width: fs(42), height: fs(42),
+                                                         borderWidth: Math.max(1, fs(3))}]}>
+                      <Text style={[styles.noteCheck, {fontSize: fs(22)}]}>✓</Text>
+                    </View>
+                    <Text style={[styles.noteTxt, {fontSize: fs(30), lineHeight: fs(42),
+                                                   marginRight: fs(18)}]}>{n}</Text>
+                  </View>
+                ))}
+              </ScrollView>
             )}
-
-            {!!msg && (
-              <Text style={[styles.msg, msg.kind === 'bad' && styles.msgBad, msg.kind === 'ok' && styles.msgOk]}>
-                {msg.text}
-              </Text>
-            )}
-            {!!detail && <Text style={styles.detail}>{detail}</Text>}
           </View>
+        </View>
 
-          <View style={styles.actions}>
-            <TvFocusable
-              style={[styles.primary, busy && styles.primaryOff]}
-              disabled={busy}
-              onPress={onPrimary}>
-              <View style={styles.primaryRow}>
-                {mode === 'start' && <Text style={styles.primaryIcon}>↓</Text>}
-                <Text style={styles.primaryTxt}>{primaryLabel}</Text>
+        {/* הכפתורים. הם לא חלק מהתמונה אלא רכיבים אמיתיים, ולכן הם
+            בגודל שאפשר ללחוץ עליו באצבע ולא בגודל שנגזר מקנה המידה. */}
+        <View style={styles.actions}>
+          {!!msg && (
+            <Text style={[styles.msg, msg.kind === 'bad' && styles.msgBad,
+                          msg.kind === 'ok' && styles.msgOk]}>
+              {msg.text}
+            </Text>
+          )}
+          {!!detail && <Text style={styles.detail}>{detail}</Text>}
+
+          <TvFocusable
+            style={[styles.primary, busy && styles.primaryOff]}
+            disabled={busy}
+            onPress={onPrimary}>
+            <View style={styles.primaryRow}>
+              {mode === 'start' && <Text style={styles.primaryIcon}>↓</Text>}
+              <Text style={styles.primaryTxt}>{primaryLabel}</Text>
+            </View>
+          </TvFocusable>
+          {/* שני קווי שׂער סביב הכפתור המשני, כמו בעיצוב: בלעדיהם "אחר כך"
+              נראה כמו טקסט שנשכח מתחת לכפתור ולא כמו בחירה שנייה. */}
+          {!!secondary && !busy && (
+            <TvFocusable style={styles.secondary} onPress={secondary.onPress}>
+              <View style={styles.secondaryRow}>
+                <View style={styles.hair} />
+                <Text style={styles.secondaryTxt}>{secondary.label}</Text>
+                <View style={styles.hair} />
               </View>
             </TvFocusable>
-            {/* שני קווי שׂער סביב הכפתור המשני. בעיצוב הם מה שמונע מ"אחר
-                כך" להיראות כמו טקסט שנשכח מתחת לכפתור: הם הופכים אותו
-                לבחירה שנייה מוצהרת. */}
-            {!!secondary && !busy && (
-              <TvFocusable style={styles.secondary} onPress={secondary.onPress}>
-                <View style={styles.secondaryRow}>
-                  <View style={styles.hair} />
-                  <Text style={styles.secondaryTxt}>{secondary.label}</Text>
-                  <View style={styles.hair} />
-                </View>
-              </TvFocusable>
-            )}
-          </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -409,91 +375,34 @@ const styles = StyleSheet.create(tvStyles({
   root: {flex: 1, backgroundColor: '#08060C', overflow: 'hidden'},
   bg: {...StyleSheet.absoluteFillObject, width: undefined, height: undefined},
 
-  inner: {flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center', alignItems: 'center',
-          paddingHorizontal: 24, paddingTop: 28, paddingBottom: 18, gap: 12},
-  top: {width: '100%', alignItems: 'center', gap: 10},
-  // רק האמצע מתכווץ: הכפתורים למטה לא זזים לעולם.
-  //
-  // flex-start ולא center: במרכוז נוצר חלל ריק בין הגלולות ל"מה חדש"
-  // והמסך נראה חצוי לשניים. כאן התוכן ממשיך ישר מתחת לכותרת, והאוויר
-  // שנשאר יושב כולו מעל הכפתורים — שם הוא נראה כמו נשימה ולא כמו חור.
-  mid: {flex: 1, width: '100%', justifyContent: 'flex-start', gap: 12},
-  actions: {width: '100%', gap: 6},
+  // ── מה שנכתב בתוך החורים שנמחקו מהתמונה ──────────────────────────
+  // כל הגדלים כאן מגיעים מבחוץ, מוכפלים בקנה המידה של הלוח, כדי
+  // שהטקסט יישאר בדיוק בפרופורציה של העיצוב בכל מסך.
+  sub: {color: '#C9CCD4', textAlign: 'center'},
+  pillTxt: {color: colors.text, fontWeight: '700', textAlign: 'center'},
+  noteRow: {flexDirection: 'row-reverse', alignItems: 'flex-start'},
+  noteCheckWrap: {borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+                  backgroundColor: 'rgba(229,9,36,0.25)', borderColor: 'rgba(255,45,70,0.9)'},
+  noteCheck: {color: '#fff', fontWeight: '900'},
+  noteTxt: {flex: 1, color: colors.text, textAlign: 'right'},
 
-  chip: {flexDirection: 'row-reverse', alignItems: 'center', gap: 7, paddingVertical: 6,
-         paddingHorizontal: 15, borderRadius: 99,
-         backgroundColor: 'rgba(10,4,8,0.72)', borderWidth: 1, borderColor: 'rgba(242,184,75,0.55)'},
-  chipBolt: {fontSize: 13},
-  chipTxt: {color: colors.text, fontSize: 13.5, fontWeight: '800'},
-  ring: {position: 'absolute', borderWidth: 2, borderColor: 'rgba(255,60,80,0.75)'},
-  logo: {overflow: 'hidden', backgroundColor: '#140207',
-         shadowColor: colors.primary, shadowOpacity: 0.6, shadowRadius: 28,
-         shadowOffset: {width: 0, height: 14}, elevation: 14},
-  logoImg: {width: '100%', height: '100%'},
-  // הבמה: שתי אליפסות שקופות מתחת לסמל, הרחבה והכהה מתחת. הן לא עיטור —
-  // בלעדיהן הסמל מרחף על רקע שחור ואין לעין שום דבר להניח אותו עליו.
-  podium: {position: 'absolute', borderRadius: 9999, backgroundColor: 'rgba(9,1,4,0.92)',
-           borderWidth: 1.5, borderColor: 'rgba(255,45,66,0.45)'},
-  podiumTop: {position: 'absolute', borderRadius: 9999, backgroundColor: 'rgba(24,4,11,0.96)',
-              borderWidth: 1.5, borderColor: 'rgba(255,70,92,0.75)'},
-
-  // ── פס הצילום ─────────────────────────────────────────────────────
-  // ‎opacity‎ נמוך בכוונה: ברגע שהוא נקרא כאובייקט ולא כמרקם, הוא מתחרה
-  // על תשומת הלב עם הכפתור — וזה בדיוק מה שאסור במסך הזה.
-  strip: {position: 'absolute', width: 420, opacity: 0.5},
-  stripTop: {top: 36, left: -120, transform: [{rotate: '-28deg'}]},
-  stripBottom: {bottom: 30, right: -130, transform: [{rotate: '-28deg'}]},
-  stripBody: {height: 26, backgroundColor: 'rgba(255,255,255,0.045)'},
-  holes: {flexDirection: 'row', justifyContent: 'space-between',
-          backgroundColor: 'rgba(255,255,255,0.07)', paddingHorizontal: 6, paddingVertical: 3},
-  hole: {width: 14, height: 7, borderRadius: 2, backgroundColor: '#08060C'},
-
-  title: {color: colors.text, fontSize: 26, fontWeight: '900', textAlign: 'center'},
-  // השם גדול ואדום, בשורה נפרדת ובלי ריווח אותיות ברירת־מחדל: זה המקום
-  // היחיד במסך שהעין אמורה לנחות עליו לפני שהיא מחפשת את הכפתור.
-  titleBrand: {color: '#FF2238', fontSize: 40, fontWeight: '900', letterSpacing: 2,
-               textAlign: 'center', marginTop: -4, writingDirection: 'ltr',
-               textShadowColor: 'rgba(255,34,56,0.55)', textShadowRadius: 16,
-               textShadowOffset: {width: 0, height: 0}},
-  sub: {color: colors.textSecondary, fontSize: 15, lineHeight: 23, textAlign: 'center', maxWidth: 360},
-  pills: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center'},
-  pill: {flexDirection: 'row-reverse', alignItems: 'center', gap: 7,
-         paddingVertical: 6, paddingHorizontal: 14, borderRadius: 99,
-         backgroundColor: 'rgba(10,4,8,0.68)', borderWidth: 1.5, borderColor: 'rgba(229,9,36,0.6)'},
-  pillIcon: {color: colors.text, fontSize: 13},
-  pillTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
-
-  notes: {width: '100%', marginTop: 16, paddingTop: 22, paddingBottom: 14,
-          paddingHorizontal: 14, borderRadius: 18, backgroundColor: 'rgba(10,4,8,0.68)',
-          borderWidth: 1.5, borderColor: 'rgba(229,9,36,0.55)'},
-  // הכותרת יושבת על הקו עצמו: ‎top‎ שלילי בגובה חצי מהגלולה, ורקע אטום
-  // שחותך את הקו מתחתיה.
-  notesTab: {position: 'absolute', top: -15, alignSelf: 'center', paddingVertical: 4,
-             paddingHorizontal: 26, borderRadius: 99, backgroundColor: '#140207',
-             borderWidth: 1.5, borderColor: 'rgba(229,9,36,0.75)'},
-  notesTitle: {color: colors.text, fontSize: 15, fontWeight: '900', textAlign: 'center'},
-  noteRow: {flexDirection: 'row-reverse', gap: 9, alignItems: 'flex-start', marginBottom: 8},
-  noteCheckWrap: {width: 21, height: 21, borderRadius: 99, marginTop: 1,
-                  alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: 'rgba(229,9,36,0.22)',
-                  borderWidth: 1.5, borderColor: 'rgba(255,40,64,0.85)'},
-  noteCheck: {color: '#fff', fontSize: 11.5, fontWeight: '900'},
-  noteTxt: {flex: 1, color: colors.text, fontSize: 14.5, lineHeight: 21, textAlign: 'right'},
-
-  track: {height: 12, borderRadius: 99, backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden',
-          borderWidth: 1, borderColor: 'rgba(242,184,75,0.3)'},
+  track: {backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden',
+          borderWidth: 1, borderColor: 'rgba(229,9,36,0.45)'},
   fill: {height: '100%', borderRadius: 99, backgroundColor: colors.primary},
-  pctRow: {flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8},
-  pctBig: {color: '#fff', fontSize: 22, fontWeight: '800'},
-  pctSmall: {color: colors.textSecondary, fontSize: 13},
+  pctRow: {flexDirection: 'row-reverse', justifyContent: 'space-between',
+           alignItems: 'baseline', marginTop: 8},
+  pctBig: {color: '#fff', fontWeight: '800'},
+  pctSmall: {color: colors.textSecondary},
 
+  // ── הכפתורים ─────────────────────────────────────────────────────
+  actions: {flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center',
+            justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 18, gap: 8},
   msg: {color: colors.text, fontSize: 15, lineHeight: 23, textAlign: 'center'},
   msgOk: {color: '#9BF3CF'},
   msgBad: {color: '#FFB1BC'},
   detail: {color: colors.textMuted, fontSize: 12, textAlign: 'center', writingDirection: 'ltr'},
 
-  // גלולה ולא מלבן, עם הילה אדומה: בעיצוב זה הדבר היחיד שזוהר, ולכן
-  // ברור בלי לקרוא מה הפעולה שהמסך מבקש.
+  // גלולה זוהרת, כמו בעיצוב — רק שזו גלולה אמיתית שאפשר ללחוץ עליה.
   primary: {minHeight: 58, borderRadius: 99, backgroundColor: colors.primary,
             alignItems: 'center', justifyContent: 'center',
             shadowColor: colors.primary, shadowOpacity: 0.55, shadowRadius: 18,
@@ -505,6 +414,6 @@ const styles = StyleSheet.create(tvStyles({
   secondary: {minHeight: 46, alignItems: 'center', justifyContent: 'center'},
   secondaryRow: {flexDirection: 'row', alignItems: 'center', gap: 12, width: '100%',
                  justifyContent: 'center'},
-  hair: {flex: 1, maxWidth: 90, height: 1, backgroundColor: 'rgba(255,255,255,0.12)'},
+  hair: {flex: 1, maxWidth: 90, height: 1, backgroundColor: 'rgba(255,255,255,0.14)'},
   secondaryTxt: {color: colors.textSecondary, fontSize: 15.5},
 }));
