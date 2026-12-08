@@ -97,6 +97,7 @@ export default function NativePlayer({
   onEnd,
   onError,
   onNoAudio,
+  onNoVideo,
   onNext,
   onPlayingChange,
   onFullscreen,
@@ -370,6 +371,29 @@ export default function NativePlayer({
           if (at.length && !at.some(t => t.selected) && onNoAudio && !vtSrc) {
             onNoAudio(d?.currentTime || startTime || 0,
                       at.map(t => t.type || '?').join(','));
+          }
+          // ── וידאו שקיים בקובץ ואין במכשיר מה שיציג אותו ─────────────────
+          //
+          // דווח: "יש דברים שכן שומעים אבל לא רואים את הווידאו" — ועל אותו
+          // פריט בדיוק, במכשיר אחר, התמונה תקינה. זה לא הקובץ אלא המכשיר.
+          //
+          // התאום המדויק של הכשל השקט שלמעלה, ומאותה סיבה: ExoPlayer לא
+          // בוחר רצועה שאין לה מפענח, ועל רצועת וידאו זה אומר קול בלי
+          // תמונה — בלי ‎onError‎, בלי שום אירוע. HEVC על שבב שאין בו, AV1,
+          // 10 ביט, 4K על מפענח שמוגבל ל-1080p: כולם נראים ככה.
+          //
+          // ‎videoTracks‎ הוא רשימה **מסוננת** של מה שהמכשיר יכול להציג
+          // (ראה scripts/exoplayer-video-track-support.sh), ולכן רשימה
+          // ריקה בזמן שהקול כן מתנגן היא אבחנה ולא ניחוש: בקובץ יש מה
+          // לנגן, ובווידאו — לא. מכאן למסלול ההמרה בשרת, אותו ‎/vt‎ שכבר
+          // פותר AVI.
+          //
+          // שידור חי לא נכנס לכאן: שם פרטי הרצועות מגיעים מאוחר ולפעמים
+          // בכלל לא, ויש לו שומר-זמן ושרשרת נגנים משלו.
+          const vtr = d?.videoTracks || [];
+          if (!isLive && !vtr.length && at.some(t => t.selected) &&
+              onNoVideo && !vtSrc) {
+            onNoVideo(d?.currentTime || startTime || 0);
           }
           if (debug) {
             const a = (d?.audioTracks || []).map(

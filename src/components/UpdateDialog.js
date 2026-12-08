@@ -74,6 +74,8 @@ export default function UpdateDialog() {
           latest: v.latest || '',
           notes: v.notes || '',
           size: Number(v.size) || 0,
+          // פסקת ההסבר שמתחת לכותרת. לא חובה: בלעדיה מוצג הנוסח הקבוע.
+          sub: v.sub || v.subtitle || '',
         },
       });
     })();

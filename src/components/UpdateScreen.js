@@ -1,29 +1,47 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // ZOVEX · מסך "גרסה חדשה".
 //
-// קודם זה היה כרטיס קטן באמצע מסך אפור: אימוג'י, שתי שורות, וכפתור. זה נראה
-// כמו הודעת שגיאה, לא כמו משהו שרוצים ללחוץ עליו. עדכון הוא הרגע שבו המשתמש
-// צריך להרגיש שמשהו טוב קורה, ואם המסך לא משדר את זה — הוא לוחץ "אחר כך"
-// ונשאר בגרסה ישנה.
+// ## העיצוב הוא התמונה של דוד — לא חיקוי שלה
 //
-// המבנה כאן הוא מסך מלא שבנוי בשלוש קומות, והאמצעית היא היחידה שמתכווצת:
+// דוד שלח תמונה של המסך ואמר: "בדיוק כמו בתמונה, בלי לשנות שום תזוזה של
+// כפתור או עיצוב של משהו". לכן שום דבר כאן לא "מצויר מחדש" בקוד. כל מה
+// שנראה במסך הוא הפיקסלים של התמונה עצמה (design/update-design.jpg),
+// חתוכים לשכבות על ידי scripts/make-update-screen.py:
 //
-//   עליונה (קבועה)  — תג, סמל עם טבעות, כותרת, שורת הסבר, גלולות גרסה/גודל
-//   אמצעית (גמישה)  — "מה חדש", פס ההתקדמות, ההודעה
-//   תחתונה (קבועה)  — הכפתורים
+//   update-bg-top/mid/bot  הרקע: סרטי הצילום בפינות, קרני האור והעשן,
+//                          כשכל התוכן נמחק ממנו.
+//   update-content         התג, הסמל על הבמה, הכותרת, הגלולות ומסגרת
+//                          "מה חדש" — עם חורים רק במקום של מה שמשתנה.
+//   update-btn             הכפתור האדום, בלי הכיתוב.
+//   update-btn-label       הכיתוב המקורי "עדכון עכשיו" עם החץ.
+//   update-later           "אחר כך" המקורי עם שני הקווים.
+//   update-check           עיגול ה-✓ המקורי, לכל שורה ב"מה חדש".
 //
-// הכפתורים לעולם לא נדחקים מחוץ למסך, כי רק "מה חדש" מוותר על מקום (והוא
-// נגלל בפנים). במסך נמוך — טלפון שמוחזק לרוחב — הסמל ואז שורת ההסבר יורדים,
-// באותו סדר. זה מה שמחליף "להתפלל שזה ייכנס".
+// כל השכבות נשארות במיקום היחסי שלהן בתמונה, בדיוק. הקואורדינטות למטה
+// נמדדו על התמונה (1086 רוחב) ומוכפלות בקנה מידה אחד.
 //
-// הזרימה היא מכונת מצבים ולא שרשרת if: start → settings → downloading →
-// reinstall, ומכל מצב אפשר ליפול ל-retry. הסיבה היא שכל מצב משנה את שני
-// הכפתורים גם יחד, ובלי זה נוצר מצב שבו הכפתור הראשי כבר השתנה והשני עוד
-// מציג את הטקסט הקודם.
+// ## מה מגיע מהשרת בכל עדכון, ולא מהקוד
+//
+//   מספר הגרסה        ← ‎/app/version → latest
+//   גודל הקובץ        ← ‎/app/version → size, ואם אין — נמדד מהקובץ עצמו
+//   שורות "מה חדש"    ← ‎/app/version → notes
+//   פסקת ההסבר        ← ‎/app/version → sub (לא חובה; יש ברירת מחדל)
+//
+// ## מסך גבוה מהתמונה
+//
+// התמונה היא 3:4 וטלפון הוא בערך 9:20. כל העיצוב נשאר גוש אחד בלי שום
+// מרווח שזז בתוכו, והרקע מתמתח סביבו: סרטי הצילום נשארים בפינות המסך,
+// ורק העשן הכהה שבאמצע מתארך. בטלוויזיה (לרוחב) הגוש מוקטן כדי להיכנס
+// כולו לגובה.
+//
+// ## הזרימה
+//
+// מכונת מצבים ולא שרשרת if: start → settings → downloading → reinstall,
+// ומכל מצב אפשר ליפול ל-retry. בזמן הורדה ובכל הודעה, המקום של שורות
+// "מה חדש" מציג את ההתקדמות או את ההודעה — המסגרת עצמה לא זזה.
 //
 // שגיאות: המשתמש מקבל משפט אחד בעברית שאומר מה לעשות, והטקסט הטכני יושב
-// מתחת בשורה קטנה. לזרוק "HTTP 404" למי שרק רוצה לצפות בסרט זה לא יושר, זה
-// רק מעביר אליו את הבעיה.
+// מתחת בשורה קטנה. לזרוק "HTTP 404" למי שרק רוצה לצפות בסרט זה לא יושר.
 // ─────────────────────────────────────────────────────────────────────────────
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
@@ -32,8 +50,8 @@ import {
   Linking,
   Modal,
   NativeModules,
-  Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -42,8 +60,9 @@ import {
 import RNFS from 'react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import TvFocusable from './TvFocusable';
-import {colors} from '../theme/tokens';
-import {tvStyles} from '../theme/tvScale';
+import {IS_TV} from '../theme/isTv';
+import {OVERSCAN_Y} from '../theme/tvScale';
+import {ltrRow} from '../i18n';
 
 const {ApkInstaller, ApkDownloader} = NativeModules;
 
@@ -61,34 +80,57 @@ const {ApkInstaller, ApkDownloader} = NativeModules;
 // אותה מחדש. ‎RNFS‎ נשאר כגיבוי למכשיר שבו שירות ההורדות כבוי.
 const POLL_MS = 500;
 
-// ── הלוח: העיצוב של דוד עצמו ───────────────────────────────────────────
-//
-// דוד: "תשימי בדיוק את התמונה הזאת, תמחקי ממנה את הכפתורים, ותשימי
-// כפתורים משלך שעובדים — ככה התמונה תהיה בדיוק אותו דבר".
-//
-// זה בדיוק מה שקורה. ‎update-panel.webp‎ הוא הקובץ שהוא שלח, שממנו נמחקו
-// רק הדברים שאי אפשר לצרוב: פסקת ההסבר (בתמונה יש בה שגיאות כתיב),
-// מספר הגרסה והגודל, שורות "מה חדש" — והכפתורים. כל השאר, כולל הסמל,
-// הבמה, הכותרת ומסגרות הגלולות, הוא התמונה שלו פיקסל בפיקסל.
-// ‎scripts/make-update-panel.py‎ מייצר אותו מחדש מ-‎design/update-design.jpg‎.
-const PANEL_SRC = require('../../assets/update-panel.webp');
+// ── השכבות (נוצרות מהתמונה של דוד ע"י scripts/make-update-screen.py) ─────
+const BG_TOP = require('../../assets/update-bg-top.webp');
+const BG_MID = require('../../assets/update-bg-mid.webp');
+const BG_BOT = require('../../assets/update-bg-bot.webp');
+const CONTENT_SRC = require('../../assets/update-content.webp');
+const BTN_SRC = require('../../assets/update-btn.webp');
+const BTN_LABEL_SRC = require('../../assets/update-btn-label.webp');
+const LATER_SRC = require('../../assets/update-later.webp');
+const CHECK_SRC = require('../../assets/update-check.webp');
 
-// רקע מסך מלא. הלוח הוא ביחס 3:4 וטלפון הוא בערך 9:19 — בלי רקע שממשיך
-// את האווירה מעליו ומתחתיו, הלוח היה נראה כמו תמונה מודבקת על שחור.
-const BG_SRC = require('../../assets/update-bg.jpg');
+// הגופן שבתמונה, ארוז עם האפליקציה (android/app/src/main/assets/fonts),
+// כדי שהטקסט שמשתנה ייראה זהה בכל מכשיר ולא לפי גופן היצרן.
+const FONT = 'ZovexUpd-Regular';
+const FONT_MED = 'ZovexUpd-Medium';
+const FONT_BOLD = 'ZovexUpd-Bold';
 
-// ── הגאומטריה של הלוח ──────────────────────────────────────────────────
-//
-// כל הקואורדינטות כאן נמדדו על התמונה המקורית (1086 רוחב). הן נשמרות
-// בפיקסלים שלה ומוכפלות בקנה המידה, ולכן הטקסט שלנו נוחת בדיוק בתוך
-// החורים שנמחקו — בכל גודל מסך.
-const PANEL_W = 1086;
-const PANEL_H = 1420;      // כולל פס הדעיכה התחתון
-const DESIGN_H = 1180;     // עד כאן העיצוב עצמו; מתחת זו רק דעיכה
-const SUB = {x: 150, y: 618, w: 785, h: 150};              // פסקת ההסבר
-const PILL_VER = {x: 272, y: 788, w: 192, h: 59};          // טקסט הגרסה
-const PILL_MB = {x: 598, y: 788, w: 152, h: 59};           // טקסט הגודל
-const ROWS = {x: 252, y: 950, w: 750, h: 195};             // שורות "מה חדש"
+// ── הגאומטריה של התמונה ─────────────────────────────────────────────────
+// הכול ביחידות של התמונה המקורית (1086×1448). זהה ל-make-update-screen.py.
+export const DESIGN_W = 1086;
+export const DESIGN_H = 1448;
+// הגוש: מראש התג ועד תחתית "אחר כך".
+const GROUP_TOP = 16;
+const GROUP_BOT = 1398;
+// הרקע נחתך לשלוש: העליון והתחתון בקנה מידה רגיל, האמצעי נמתח.
+const BG_CUT_TOP = 520;
+const BG_CUT_BOT = 1150;
+
+const CONTENT = {x: 0, y: 0, w: 1086, h: 1250};
+const BTN = {x: 136, y: 1186, w: 815, h: 156};
+const BTN_LABEL = {x: 392, y: 1232, w: 388, h: 70};
+const BTN_TEXT = {x: 160, y: 1208, w: 767, h: 112};
+// אזור הלחיצה של "אחר כך" גבוה מהשורה עצמה, כדי שיהיה נוח לאצבע.
+const LATER_HIT = {x: 250, y: 1328, w: 574, h: 90};
+const LATER = {x: 250, y: 1340, w: 574, h: 66};
+
+// הטקסט שמשתנה. גדלי הגופן נמדדו על האותיות בתמונה (גובה האות העברית
+// הוא 0.635 מהגודל בגופן הזה), ו-lineHeight גדול מספיק כדי שהאות תישב
+// בדיוק במרכז השורה. האותיות בתמונה רחבות מעט יותר משל הגופן, ולכן
+// ls (ריווח בין אותיות) — כך שורה באותו טקסט תופסת אותו רוחב כמו בתמונה.
+const SUB = {x: 150, y: 629, w: 786, fs: 33, lh: 44.6, ls: 1.73};
+const PILL_VER = {x: 286, y: 784, w: 184, h: 60, fs: 31.7};
+const PILL_MB = {x: 596, y: 784, w: 140, h: 60, fs: 31.7};
+const ROWS = {x: 282, y: 956, w: 716, h: 182};
+const ROW = {step: 60.5, fs: 31.5, lh: 44, ls: 0.65, check: 68, gap: 17, edge: 2, pad: 8};
+const LABEL_FS = 47;
+const LATER_FS = 31.5;
+
+const DEFAULT_SUB =
+  'שדרגנו את האפליקציה. העדכון מתקין מעל הגרסה\n' +
+  'הקיימת — ההתחברות, הרשימה שלך וההיסטוריה\n' +
+  'נשארים.';
 
 /**
  * "מה חדש" כרשימה.
@@ -124,6 +166,35 @@ export function failText(m) {
   return 'העדכון לא הצליח. אפשר לנסות שוב, או להוריד בדפדפן.';
 }
 
+/**
+ * איפה הגוש יושב במסך בגודל נתון. טהורה ומיוצאת, כדי שאפשר יהיה לבדוק
+ * שהעיצוב נשאר שלם בכל מסך — טלפון רגיל, טלפון ארוך וטלוויזיה.
+ *
+ * k   — קנה המידה: רוחב המסך חלקי רוחב התמונה, אלא אם הגובה לא מספיק.
+ * gx  — היסט אופקי (0 בטלפון; בטלוויזיה הגוש ממורכז).
+ * oy  — איפה יושבת שורה 0 של התמונה, כדי שכל קואורדינטה תהיה oy + y·k.
+ */
+export function layoutFor(width, height, inset = 0) {
+  const span = GROUP_BOT - GROUP_TOP;
+  const k = Math.min(width / DESIGN_W, Math.max(0.05, (height - inset - 24) / span));
+  const gx = (width - DESIGN_W * k) / 2;
+  const groupH = span * k;
+  const free = height - groupH;
+  // קצת מעל האמצע: כך העין קוראת גוש כממורכז.
+  let top = Math.max(inset + 10, free * 0.43);
+  top = Math.min(top, height - 12 - groupH);
+  const oy = top - GROUP_TOP * k;
+
+  // הרקע תמיד ברוחב מלא. אם המסך נמוך מדי בשבילו (טלוויזיה לרוחב) —
+  // שלושת החלקים בקנה מידה אחיד שמכסה את המסך, בלי מתיחה.
+  const pk = width / DESIGN_W;
+  const topH = BG_CUT_TOP * pk;
+  const botH = (DESIGN_H - BG_CUT_BOT) * pk;
+  const midH = height - topH - botH;
+  const cover = midH < (BG_CUT_BOT - BG_CUT_TOP) * pk * 0.35;
+  return {k, gx, oy, pk, topH, botH, midH, cover};
+}
+
 const mb = n => (Number(n) / 1048576).toFixed(1);
 /** מספרים בתוך טקסט עברי מתהפכים; הסימנים האלה נועלים את הכיוון שלהם. */
 const ltr = s => '⁦' + s + '⁩';
@@ -133,7 +204,12 @@ const ltr = s => '⁦' + s + '⁩';
  * ההורדה עצמה חיה כאן, כדי שהרכיב שבודק גרסאות יישאר בדיקה בלבד.
  */
 export default function UpdateScreen({info, forced, onClose}) {
-  const {width, height} = useWindowDimensions();
+  const win = useWindowDimensions();
+  // הגודל האמיתי של החלון שה-Modal קיבל (בלי סרגל הניווט, אם הוא מוצג).
+  // עד המדידה הראשונה — גודל החלון, כדי שלא יהיה הבהוב.
+  const [box, setBox] = useState(null);
+  const width = box ? box.w : win.width;
+  const height = box ? box.h : win.height;
 
   const [mode, setMode] = useState('start');   // start|settings|downloading|reinstall|retry
   const [pct, setPct] = useState(0);
@@ -157,6 +233,20 @@ export default function UpdateScreen({info, forced, onClose}) {
     setMsg(msgRef.current);
     setDetail('');
   };
+
+  // השרת לא שלח גודל — שואלים את הקובץ עצמו. כך גם הגלולה של הגודל
+  // מתעדכנת לבד בכל גרסה, בלי שמישהו יזכור לכתוב אותו.
+  useEffect(() => {
+    if (Number(info.size) > 0 || !info.url) return;
+    let alive = true;
+    fetch(info.url, {method: 'HEAD'})
+      .then(r => {
+        const n = Number(r && r.headers && r.headers.get && r.headers.get('content-length'));
+        if (alive && n > 0) setBytes(b => (b.total > 0 ? b : {loaded: b.loaded, total: n}));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [info.size, info.url]);
 
   const openBrowser = useCallback(() => {
     Linking.openURL(info.url).catch(() => {});
@@ -341,8 +431,6 @@ export default function UpdateScreen({info, forced, onClose}) {
       ApkInstaller.openInstallSettings().catch(() => {});
       return;
     }
-    // ‎donePath‎ ולא ‎dest‎: כשההורדה רצה במערכת הקובץ יושב בתיקייה אחרת,
-    // ופתיחה חוזרת של המתקין על הנתיב הישן נכשלת ב"קובץ לא נמצא".
     if (mode === 'reinstall') { openInstaller(donePath.current || dest); return; }
     start();
   };
@@ -354,141 +442,242 @@ export default function UpdateScreen({info, forced, onClose}) {
     : mode === 'downloading' ? 'מוריד ברקע…'
     : 'עדכון עכשיו';
 
-  // בזמן הורדה הכפתור השני הוא ביטול, וגם בעדכון מחויב: אחרת המשתמש
-  // לוחץ "עדכון עכשיו" בטעות ונשאר תקוע מול פס שאי אפשר לעצור.
   const secondary =
+    // בזמן הורדה השורה הזו היא הביטול. קודם היא נעלמה בדיוק אז, וזה היה
+    // המסך היחיד באפליקציה שאי אפשר לצאת ממנו.
     mode === 'downloading' ? {label: 'ביטול ההורדה', onPress: cancel}
     : mode === 'retry' ? {label: 'הורדה בדפדפן', onPress: openBrowser}
     : mode === 'reinstall' ? {label: 'סגירה', onPress: () => onClose(false)}
     : forced ? null
     : {label: 'אחר כך', onPress: () => onClose(true)};
 
-  // ── פריסת הלוח ───────────────────────────────────────────────────────
-  //
-  // קנה המידה נקבע לפי הרוחב, אבל לא יותר ממה שנשאר לגובה אחרי הכפתורים
-  // — אחרת במסך נמוך (טלפון לרוחב, טלוויזיה) חצי מהעיצוב יוצא מהמסך.
-  const ACTIONS_H = 158;
-  const k = Math.min(width / PANEL_W, (height - ACTIONS_H - 40) / DESIGN_H);
-  const panelW = PANEL_W * k;
-  const designH = DESIGN_H * k;
-  // כמה אוויר מעל הלוח: מעט, כדי שהתג לא ייצמד לשעון, אבל לא כל החלל
-  // הפנוי — העיצוב אמור להיות בחלק העליון ולא באמצע.
-  const topGap = Math.max(20, Math.min(80, (height - ACTIONS_H - designH) * 0.22));
-  const at = (r, extra) => ({
-    position: 'absolute', left: r.x * k, top: r.y * k, width: r.w * k, height: r.h * k,
-    ...extra,
+  // ── מיקום ────────────────────────────────────────────────────────────
+  const inset = IS_TV ? OVERSCAN_Y : Math.max(0, Number(StatusBar.currentHeight) || 24);
+  const L = layoutFor(width, height, inset);
+  const {k} = L;
+  const at = r => ({
+    position: 'absolute',
+    left: L.gx + r.x * k, top: L.oy + r.y * k,
+    width: r.w * k, height: r.h * k,
   });
   const fs = n => n * k;
+
+  // שורות "מה חדש": שלוש נכנסות בדיוק כמו בתמונה; מעבר לזה מעט קטן יותר
+  // והמסגרת נגללת מבפנים — המסגרת עצמה היא חלק מהתמונה ולא זזה.
+  const rows = notes.length ? notes : ['גרסה חדשה זמינה להתקנה.'];
+  const rs = rows.length <= 3 ? 1 : 0.85;
+  const rowsFit = rows.length * ROW.step * rs <= ROWS.h;
+
+  const sub = String(info.sub || '').trim() || DEFAULT_SUB;
+  const showLabelArt = mode === 'start';
+  const showLaterArt = !!secondary && secondary.label === 'אחר כך';
 
   return (
     <Modal visible animationType="fade" statusBarTranslucent
            onRequestClose={() => { if (!forced && !busy) onClose(true); }}>
-      <View style={styles.root}>
-        <Image source={BG_SRC} resizeMode="cover" pointerEvents="none" style={styles.bg} />
-
-        <View style={{height: topGap}} />
-
-        {/* הלוח עצמו. ‎marginBottom‎ שלילי מבטל את פס הדעיכה התחתון מבחינת
-            הפריסה: הוא שקוף, ואסור לו לדחוף את הכפתורים למטה. */}
-        <View style={{width: panelW, height: PANEL_H * k, alignSelf: 'center',
-                      marginBottom: -(PANEL_H - DESIGN_H) * k}}>
-          <Image source={PANEL_SRC} resizeMode="stretch" pointerEvents="none"
-                 style={{width: '100%', height: '100%'}} />
-
-          {/* פסקת ההסבר. בתמונה היא כתובה עם שגיאות, ולכן היא נמחקה משם
-              ונכתבת כאן. */}
-          <Text style={[at(SUB), styles.sub,
-                        {fontSize: fs(37), lineHeight: fs(53)}]}>
-            שדרגנו את האפליקציה. העדכון מתקין מעל הגרסה הקיימת — ההתחברות,
-            הרשימה שלך וההיסטוריה נשארים.
-          </Text>
-
-          {!!info.latest && (
-            <Text numberOfLines={1}
-                  style={[at(PILL_VER), styles.pillTxt, {fontSize: fs(32), lineHeight: fs(59)}]}>
-              גרסה {ltr(info.latest)}
-            </Text>
-          )}
-          {bytes.total > 0 && (
-            <Text numberOfLines={1}
-                  style={[at(PILL_MB), styles.pillTxt, {fontSize: fs(32), lineHeight: fs(59)}]}>
-              {ltr(mb(bytes.total) + ' MB')}
-            </Text>
-          )}
-
-          {/* בתוך מסגרת "מה חדש": בזמן הורדה אותו מקום מציג את ההתקדמות.
-              זה המקום שהעין כבר נמצאת בו, ולכן אין צורך בשורה נוספת. */}
-          <View style={at(ROWS)}>
-            {busy ? (
-              <View style={{flex: 1, justifyContent: 'center'}}>
-                <View style={[styles.track, {height: fs(26), borderRadius: fs(99)}]}>
-                  <View style={[styles.fill, {width: `${Math.max(2, Math.min(100, pct))}%`}]} />
-                </View>
-                <View style={styles.pctRow}>
-                  <Text style={[styles.pctBig, {fontSize: fs(46)}]}>{Math.round(pct)}%</Text>
-                  {bytes.total > 0 && (
-                    <Text style={[styles.pctSmall, {fontSize: fs(32)}]}>
-                      {ltr(`${mb(bytes.loaded)} / ${mb(bytes.total)} MB`)}
-                    </Text>
-                  )}
-                </View>
-              </View>
-            ) : (
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {(notes.length ? notes : ['גרסה חדשה זמינה להתקנה.']).map((n, i) => (
-                  <View key={i} style={[styles.noteRow, {marginBottom: fs(17)}]}>
-                    <View style={[styles.noteCheckWrap, {width: fs(42), height: fs(42),
-                                                         borderWidth: Math.max(1, fs(3))}]}>
-                      <Text style={[styles.noteCheck, {fontSize: fs(22)}]}>✓</Text>
-                    </View>
-                    <Text style={[styles.noteTxt, {fontSize: fs(30), lineHeight: fs(42),
-                                                   marginRight: fs(18)}]}>{n}</Text>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
+      <View
+        style={styles.root}
+        onLayout={e => {
+          const {width: w, height: h} = e.nativeEvent.layout;
+          if (w > 0 && h > 0 && (!box || box.w !== w || box.h !== h)) setBox({w, h});
+        }}>
+        {/* הרקע: העליון והתחתון בקנה מידה של התמונה, האמצעי נמתח לגובה. */}
+        {L.cover ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <BgStack width={width} height={height} />
           </View>
+        ) : (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Image source={BG_TOP} resizeMode="stretch" pointerEvents="none"
+                   style={{position: 'absolute', left: 0, top: 0, width, height: L.topH + 1}} />
+            <Image source={BG_MID} resizeMode="stretch" pointerEvents="none"
+                   style={{position: 'absolute', left: 0, top: L.topH, width, height: L.midH + 1}} />
+            <Image source={BG_BOT} resizeMode="stretch" pointerEvents="none"
+                   style={{position: 'absolute', left: 0, top: height - L.botH, width, height: L.botH}} />
+          </View>
+        )}
+
+        {/* התג, הסמל על הבמה, הכותרת, הגלולות ומסגרת "מה חדש" — מהתמונה. */}
+        <Image source={CONTENT_SRC} resizeMode="stretch" pointerEvents="none"
+               style={at(CONTENT)} />
+
+        {/* פסקת ההסבר. */}
+        <Text allowFontScaling={false} numberOfLines={3}
+              style={[styles.sub, {left: L.gx + SUB.x * k, top: L.oy + SUB.y * k,
+                                   width: SUB.w * k, fontSize: fs(SUB.fs),
+                                   lineHeight: fs(SUB.lh), letterSpacing: fs(SUB.ls)}]}>
+          {sub}
+        </Text>
+
+        {/* גלולת הגרסה: בתמונה "גרסה" משמאל והמספר מימין, צמוד לסמל. */}
+        <View pointerEvents="none" style={[at(PILL_VER), ltrRow(), styles.pillRow]}>
+          <Text allowFontScaling={false}
+                style={[styles.pillTxt, {fontSize: fs(PILL_VER.fs), lineHeight: fs(PILL_VER.h)}]}>
+            גרסה
+          </Text>
+          <Text allowFontScaling={false}
+                style={[styles.pillTxt, {fontSize: fs(PILL_VER.fs), lineHeight: fs(PILL_VER.h),
+                                         marginLeft: fs(9)}]}>
+            {info.latest ? ltr(info.latest) : '—'}
+          </Text>
         </View>
 
-        {/* הכפתורים. הם לא חלק מהתמונה אלא רכיבים אמיתיים, ולכן הם
-            בגודל שאפשר ללחוץ עליו באצבע ולא בגודל שנגזר מקנה המידה. */}
-        <View style={styles.actions}>
-          {!!msg && (
-            <Text style={[styles.msg, msg.kind === 'bad' && styles.msgBad,
-                          msg.kind === 'ok' && styles.msgOk]}>
-              {msg.text}
-            </Text>
-          )}
-          {!!detail && <Text style={styles.detail}>{detail}</Text>}
-          {/* השורה הזו היא כל ההבדל בין "אפשר לצאת" לבין משתמש שיושב
-              ומחכה מול פס, כי אין שום דרך אחרת לדעת שזה בטוח. */}
-          {busy && !msg && (
-            <Text style={styles.hint}>אפשר לצאת מהאפליקציה — ההורדה ממשיכה ברקע</Text>
-          )}
+        {/* גלולת הגודל. */}
+        <View pointerEvents="none" style={[at(PILL_MB), ltrRow(), styles.pillRow]}>
+          <Text allowFontScaling={false}
+                style={[styles.pillTxt, {fontSize: fs(PILL_MB.fs), lineHeight: fs(PILL_MB.h)}]}>
+            {bytes.total > 0 ? ltr(mb(bytes.total) + ' MB') : '—'}
+          </Text>
+        </View>
 
-          <TvFocusable
-            style={[styles.primary, busy && styles.primaryOff]}
-            disabled={busy}
-            onPress={onPrimary}>
-            <View style={styles.primaryRow}>
-              {mode === 'start' && <Text style={styles.primaryIcon}>↓</Text>}
-              <Text style={styles.primaryTxt}>{primaryLabel}</Text>
-            </View>
-          </TvFocusable>
-          {/* שני קווי שׂער סביב הכפתור המשני, כמו בעיצוב: בלעדיהם "אחר כך"
-              נראה כמו טקסט שנשכח מתחת לכפתור ולא כמו בחירה שנייה. */}
-          {!!secondary && (
-            <TvFocusable style={styles.secondary} onPress={secondary.onPress}>
-              <View style={styles.secondaryRow}>
-                <View style={styles.hair} />
-                <Text style={styles.secondaryTxt}>{secondary.label}</Text>
-                <View style={styles.hair} />
+        {/* בתוך מסגרת "מה חדש": השורות, או — בזמן הורדה — ההתקדמות, או
+            הודעה. המסגרת עצמה לא משתנה. */}
+        <View style={at(ROWS)}>
+          {busy ? (
+            <View style={styles.center}>
+              <View style={[ltrRow(), styles.pctRow, {marginBottom: fs(14)}]}>
+                <Text allowFontScaling={false}
+                      style={[styles.pctSmall, {fontSize: fs(28), lineHeight: fs(40)}]}>
+                  {bytes.total > 0 ? ltr(`${mb(bytes.loaded)} / ${mb(bytes.total)} MB`) : ''}
+                </Text>
+                <Text allowFontScaling={false}
+                      style={[styles.pctBig, {fontSize: fs(44), lineHeight: fs(60)}]}>
+                  {ltr(`${Math.round(pct)}%`)}
+                </Text>
               </View>
-            </TvFocusable>
+              <View style={[styles.track, {height: fs(24), borderRadius: fs(12),
+                                           marginHorizontal: fs(ROW.pad)}]}>
+                <View style={[styles.fill, {width: `${Math.max(2, Math.min(100, pct))}%`,
+                                            borderRadius: fs(12)}]} />
+              </View>
+              {/* ההורדה שייכת למערכת ההפעלה, לא למסך הזה. בלי המשפט הזה
+                  אין שום דרך לדעת שבטוח לצאת. */}
+              <Text allowFontScaling={false} numberOfLines={2}
+                    style={[styles.hint, {fontSize: fs(23), lineHeight: fs(32),
+                                          marginTop: fs(12)}]}>
+                אפשר לצאת מהאפליקציה — ההורדה ממשיכה ברקע
+              </Text>
+            </View>
+          ) : msg ? (
+            <ScrollView contentContainerStyle={styles.msgWrap} overScrollMode="never"
+                        showsVerticalScrollIndicator={false}>
+              <Text allowFontScaling={false}
+                    style={[styles.msg, msg.kind === 'bad' && styles.msgBad,
+                            msg.kind === 'ok' && styles.msgOk,
+                            {fontSize: fs(29), lineHeight: fs(42)}]}>
+                {msg.text}
+              </Text>
+              {!!detail && (
+                <Text allowFontScaling={false}
+                      style={[styles.detail, {fontSize: fs(21), lineHeight: fs(30)}]}>
+                  {detail}
+                </Text>
+              )}
+            </ScrollView>
+          ) : (
+            <ScrollView showsVerticalScrollIndicator={false} overScrollMode="never"
+                        contentContainerStyle={rowsFit ? styles.rowsFit : null}>
+              {rows.map((n, i) => (
+                <View key={i} style={[ltrRow(), styles.row, {minHeight: fs(ROW.step * rs)}]}>
+                  <Text allowFontScaling={false} numberOfLines={2}
+                        style={[styles.noteTxt, {fontSize: fs(ROW.fs * rs),
+                                                 lineHeight: fs(ROW.lh * rs),
+                                                 letterSpacing: fs(ROW.ls * rs),
+                                                 paddingLeft: fs(ROW.pad)}]}>
+                    {n}
+                  </Text>
+                  <Image source={CHECK_SRC} resizeMode="stretch"
+                         style={{width: fs(ROW.check * rs), height: fs(ROW.check * rs),
+                                 // העיגול (68) גבוה מהשורה (60.5) — הוא בולט ממנה
+                                 // לשני הצדדים כמו בתמונה, ולא מגדיל אותה.
+                                 marginVertical: fs(-(ROW.check - ROW.step) * rs / 2),
+                                 marginLeft: fs(ROW.gap * rs),
+                                 marginRight: fs(ROW.edge)}} />
+                </View>
+              ))}
+            </ScrollView>
           )}
         </View>
+
+        {/* הכפתור: הציור שלו מהתמונה, והכיתוב — המקורי במצב הרגיל, ובכל
+            מצב אחר טקסט באותו מקום. */}
+        <TvFocusable
+          style={[at(BTN), busy && styles.dim]}
+          disabled={busy}
+          hasFocus={IS_TV}
+          activeOpacity={0.9}
+          accessibilityRole="button"
+          accessibilityLabel={primaryLabel}
+          onPress={onPrimary}>
+          <Image source={BTN_SRC} resizeMode="stretch" style={styles.fillAbs} />
+          {showLabelArt ? (
+            <Image source={BTN_LABEL_SRC} resizeMode="stretch"
+                   style={{position: 'absolute',
+                           left: (BTN_LABEL.x - BTN.x) * k, top: (BTN_LABEL.y - BTN.y) * k,
+                           width: BTN_LABEL.w * k, height: BTN_LABEL.h * k}} />
+          ) : (
+            <View style={{position: 'absolute',
+                          left: (BTN_TEXT.x - BTN.x) * k, top: (BTN_TEXT.y - BTN.y) * k,
+                          width: BTN_TEXT.w * k, height: BTN_TEXT.h * k,
+                          alignItems: 'center', justifyContent: 'center'}}>
+              <Text allowFontScaling={false} numberOfLines={1}
+                    style={[styles.label, {fontSize: fs(LABEL_FS), lineHeight: fs(LABEL_FS * 1.4),
+                                           textShadowRadius: fs(6),
+                                           textShadowOffset: {width: 0, height: fs(2)}}]}>
+                {primaryLabel}
+              </Text>
+            </View>
+          )}
+        </TvFocusable>
+
+        {/* "אחר כך" המקורי, או — בשגיאה ובסיום — אותה שורה עם טקסט אחר. */}
+        {!!secondary && (
+          <TvFocusable
+            style={at(LATER_HIT)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={secondary.label}
+            onPress={secondary.onPress}>
+            {showLaterArt ? (
+              <Image source={LATER_SRC} resizeMode="stretch"
+                     style={{position: 'absolute', left: 0, top: (LATER.y - LATER_HIT.y) * k,
+                             width: LATER.w * k, height: LATER.h * k}} />
+            ) : (
+              <View style={[ltrRow(), styles.laterRow]}>
+                <View style={[styles.hair, {height: Math.max(1, fs(2))}]} />
+                <Text allowFontScaling={false} numberOfLines={1}
+                      style={[styles.laterTxt, {fontSize: fs(LATER_FS), lineHeight: fs(LATER_FS * 1.4),
+                                                marginHorizontal: fs(30)}]}>
+                  {secondary.label}
+                </Text>
+                <View style={[styles.hair, {height: Math.max(1, fs(2))}]} />
+              </View>
+            )}
+          </TvFocusable>
+        )}
       </View>
     </Modal>
+  );
+}
+
+// הרקע במסך נמוך (טלוויזיה לרוחב): שלושת החלקים יחד בקנה מידה אחיד
+// שמכסה את המסך, ממורכזים — כמו תמונה אחת ב-cover.
+function BgStack({width, height}) {
+  const s = Math.max(width / DESIGN_W, height / DESIGN_H);
+  const w = DESIGN_W * s;
+  const left = (width - w) / 2;
+  const top = (height - DESIGN_H * s) / 2;
+  return (
+    <>
+      <Image source={BG_TOP} resizeMode="stretch"
+             style={{position: 'absolute', left, top, width: w, height: BG_CUT_TOP * s + 1}} />
+      <Image source={BG_MID} resizeMode="stretch"
+             style={{position: 'absolute', left, top: top + BG_CUT_TOP * s, width: w,
+                     height: (BG_CUT_BOT - BG_CUT_TOP) * s + 1}} />
+      <Image source={BG_BOT} resizeMode="stretch"
+             style={{position: 'absolute', left, top: top + BG_CUT_BOT * s, width: w,
+                     height: (DESIGN_H - BG_CUT_BOT) * s}} />
+    </>
   );
 }
 
@@ -511,50 +700,45 @@ export async function snooze(latest) {
   } catch (_) {}
 }
 
-const styles = StyleSheet.create(tvStyles({
-  root: {flex: 1, backgroundColor: '#08060C', overflow: 'hidden'},
-  bg: {...StyleSheet.absoluteFillObject, width: undefined, height: undefined},
+// הצבעים נדגמו מהתמונה. כל הגדלים מחושבים בזמן ריצה (‎fs()‎), ולכן אין
+// כאן tvStyles: קנה המידה כבר מגיע מהתמונה עצמה, גם בטלוויזיה.
+const styles = StyleSheet.create({
+  root: {flex: 1, backgroundColor: '#050203', overflow: 'hidden'},
+  fillAbs: {position: 'absolute', left: 0, top: 0, right: 0, bottom: 0,
+            width: '100%', height: '100%'},
+  center: {flex: 1, justifyContent: 'center'},
+  dim: {opacity: 0.55},
 
-  // ── מה שנכתב בתוך החורים שנמחקו מהתמונה ──────────────────────────
-  // כל הגדלים כאן מגיעים מבחוץ, מוכפלים בקנה המידה של הלוח, כדי
-  // שהטקסט יישאר בדיוק בפרופורציה של העיצוב בכל מסך.
-  sub: {color: '#C9CCD4', textAlign: 'center'},
-  pillTxt: {color: colors.text, fontWeight: '700', textAlign: 'center'},
-  noteRow: {flexDirection: 'row-reverse', alignItems: 'flex-start'},
-  noteCheckWrap: {borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: 'rgba(229,9,36,0.25)', borderColor: 'rgba(255,45,70,0.9)'},
-  noteCheck: {color: '#fff', fontWeight: '900'},
-  noteTxt: {flex: 1, color: colors.text, textAlign: 'right'},
+  sub: {position: 'absolute', color: '#F5F5F5', fontFamily: FONT_MED, textAlign: 'center',
+        includeFontPadding: false},
+  pillRow: {alignItems: 'center', justifyContent: 'flex-end'},
+  pillTxt: {color: '#FFFFFF', fontFamily: FONT_MED, includeFontPadding: false},
 
+  rowsFit: {flexGrow: 1, justifyContent: 'center'},
+  row: {alignItems: 'center'},
+  noteTxt: {flex: 1, color: '#FFFFFF', fontFamily: FONT_MED, textAlign: 'right',
+            includeFontPadding: false},
+
+  pctRow: {alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4},
+  pctBig: {color: '#FFFFFF', fontFamily: FONT_BOLD, includeFontPadding: false},
+  pctSmall: {color: '#C9CCD4', fontFamily: FONT, includeFontPadding: false},
   track: {backgroundColor: 'rgba(0,0,0,0.6)', overflow: 'hidden',
-          borderWidth: 1, borderColor: 'rgba(229,9,36,0.45)'},
-  fill: {height: '100%', borderRadius: 99, backgroundColor: colors.primary},
-  pctRow: {flexDirection: 'row-reverse', justifyContent: 'space-between',
-           alignItems: 'baseline', marginTop: 8},
-  pctBig: {color: '#fff', fontWeight: '800'},
-  pctSmall: {color: colors.textSecondary},
+          borderWidth: 1, borderColor: 'rgba(255,45,70,0.6)'},
+  fill: {height: '100%', backgroundColor: '#E50924'},
 
-  // ── הכפתורים ─────────────────────────────────────────────────────
-  actions: {flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center',
-            justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 18, gap: 8},
-  msg: {color: colors.text, fontSize: 15, lineHeight: 23, textAlign: 'center'},
+  msgWrap: {flexGrow: 1, justifyContent: 'center', paddingHorizontal: 6},
+  msg: {color: '#FFFFFF', fontFamily: FONT, textAlign: 'center', includeFontPadding: false},
   msgOk: {color: '#9BF3CF'},
   msgBad: {color: '#FFB1BC'},
-  detail: {color: colors.textMuted, fontSize: 12, textAlign: 'center', writingDirection: 'ltr'},
-  hint: {color: colors.textSecondary, fontSize: 13.5, textAlign: 'center'},
+  detail: {color: '#8A8D96', fontFamily: FONT, textAlign: 'center', writingDirection: 'ltr',
+           includeFontPadding: false, marginTop: 4},
 
-  // גלולה זוהרת, כמו בעיצוב — רק שזו גלולה אמיתית שאפשר ללחוץ עליה.
-  primary: {minHeight: 58, borderRadius: 99, backgroundColor: colors.primary,
-            alignItems: 'center', justifyContent: 'center',
-            shadowColor: colors.primary, shadowOpacity: 0.55, shadowRadius: 18,
-            shadowOffset: {width: 0, height: 8}, elevation: 10},
-  primaryOff: {opacity: 0.55},
-  primaryRow: {flexDirection: 'row-reverse', alignItems: 'center', gap: 9},
-  primaryIcon: {color: '#fff', fontSize: 20, fontWeight: '900'},
-  primaryTxt: {color: '#fff', fontSize: 18, fontWeight: '800'},
-  secondary: {minHeight: 46, alignItems: 'center', justifyContent: 'center'},
-  secondaryRow: {flexDirection: 'row', alignItems: 'center', gap: 12, width: '100%',
-                 justifyContent: 'center'},
-  hair: {flex: 1, maxWidth: 90, height: 1, backgroundColor: 'rgba(255,255,255,0.14)'},
-  secondaryTxt: {color: colors.textSecondary, fontSize: 15.5},
-}));
+  label: {color: '#FFFFFF', fontFamily: FONT_BOLD, includeFontPadding: false,
+          textShadowColor: 'rgba(0,0,0,0.35)'},
+
+  hint: {color: '#A9ACB4', fontFamily: FONT, textAlign: 'center', includeFontPadding: false},
+
+  laterRow: {flex: 1, alignItems: 'center', justifyContent: 'center'},
+  hair: {flex: 1, maxWidth: '32%', backgroundColor: 'rgba(255,255,255,0.28)'},
+  laterTxt: {color: '#BAB9B9', fontFamily: FONT, includeFontPadding: false},
+});

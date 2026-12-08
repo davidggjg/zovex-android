@@ -145,6 +145,15 @@ jobs:
       - name: תפריט הצד של הטלוויזיה
         run: node scripts/test-tv-sidebar.js
 
+      - name: בדיקת מסך העדכון
+        run: node scripts/test-bg-download.js
+
+      - name: בדיקת הורדת סרט ברקע
+        run: node scripts/test-movie-download-bg.js
+
+      - name: בדיקת "שומעים ולא רואים"
+        run: node scripts/test-no-video.js
+
       # ראשונה מבין בדיקות הקוד: קובץ שאינו מתקמפל מפיל את כל השאר
       # בשקט — בדיקת הרינדור פשוט לא טוענת אותו.
       - name: כל קובץ מתקמפל
@@ -173,6 +182,12 @@ jobs:
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)
         run: bash scripts/enable-ffmpeg-decoder.sh
+
+      # "יש דברים שכן שומעים אבל לא רואים את הווידאו" — ExoPlayer מדלג על
+      # רצועת וידאו שאין לה מפענח במכשיר, בלי לזרוק שגיאה. הטלאי מצמיד את
+      # רשימת הרצועות שה-JS רואה לפסק של ExoPlayer עצמו. ראו הסבר בראש הסקריפט.
+      - name: Report only playable video tracks (sound-but-no-picture fix)
+        run: bash scripts/exoplayer-video-track-support.sh
 
       # שידורי IPTV חיים עם keyframes שאינם IDR: בלי זה ExoPlayer נתקע על
       # ספינר לנצח ו-VLC מנגן. ראו הסבר בראש הסקריפט.

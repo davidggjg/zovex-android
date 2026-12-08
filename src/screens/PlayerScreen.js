@@ -822,7 +822,7 @@ function initVideo(el){
   vid.addEventListener('pause',function(){updateUI();postMsg({type:'video_playing',value:false});});
   vid.addEventListener('ended',function(){onProgress();postMsg({type:'video_playing',value:false});clearMediaSession();});
   vid.addEventListener('waiting',function(){loader.style.display='flex';});
-  vid.addEventListener('playing',function(){loader.style.display='none';showCtrls();setupMediaSession(vid);probeAudio();});
+  vid.addEventListener('playing',function(){loader.style.display='none';showCtrls();setupMediaSession(vid);probeAudio();probeVideo();});
   // ── קול שנזרק בשקט ─────────────────────────────────────────────────────
   // תוכן מקודד ב-Dolby Digital Plus (ec-3) לא מתפענח כאן, וה-WebView משמיט
   // את הרצועה **בלי שום אירוע error**: הווידאו מנגן ואין קול. נמדד: 16
@@ -841,6 +841,34 @@ function initVideo(el){
   // webkitVideoDecodedByteCount>0, כלומר הפענוח באמת עובד. ההבחנה הזאת
   // היא מה שמפריד "אין קול" מ"עוד לא התחיל", והיא נכונה גם כשהניגון
   // מקרטע — בלי להישען על הרגע שבו נדגם.
+  // ── תמונה שנזרקת בשקט ──────────────────────────────────────────────────
+  // התאום של הבדיקה שמתחתיה, ובדיוק מאותו סוג: קודק וידאו שה-WebView לא
+  // מפענח (HEVC, AV1, 10 ביט) לא מייצר שום error — הקול מתנגן והמסך שחור.
+  // ‎webkitVideoDecodedByteCount‎ נשאר 0 בזמן שהקול כן מתקדם, וזה הסימן.
+  // ‎videoWidth‎ נבדק גם הוא: יש מכשירים שמדווחים בייטים ולא מציגים כלום.
+  var vidProbeTimer=null,vidProbeDone=false;
+  function stopVidProbe(){
+    if(vidProbeTimer)clearInterval(vidProbeTimer);
+    vidProbeTimer=null;
+  }
+  function probeVideo(){
+    if(vidProbeTimer||vidProbeDone)return;
+    var ticks=0;
+    vidProbeTimer=setInterval(function(){
+      ticks++;
+      var v=vid.webkitVideoDecodedByteCount;
+      var a=vid.webkitAudioDecodedByteCount;
+      // אין מדידה בדפדפן הזה, או שיש תמונה — אין מה לבדוק יותר.
+      if(v===undefined||(v>0&&vid.videoWidth>0)){vidProbeDone=true;stopVidProbe();return;}
+      // הקול מתפענח והזמן מתקדם, ובווידאו אפס. זו לא טעינה איטית.
+      if(a>0&&vid.currentTime>2.5&&!vid.paused){
+        vidProbeDone=true;stopVidProbe();
+        postMsg({type:'no_video',position:vid.currentTime});
+        return;
+      }
+      if(ticks>90){vidProbeDone=true;stopVidProbe();}
+    },1000);
+  }
   var audioProbeTimer=null,audioProbeDone=false;
   function stopAudioProbe(){
     if(audioProbeTimer)clearInterval(audioProbeTimer);
@@ -1464,6 +1492,17 @@ export default function PlayerScreen({route, navigation}) {
           rememberSilent(movie);       // בפעם הבאה ניכנס ישר, בלי ההמתנה
           setNativeAudio({at: Math.max(0, m.position || 0)});
         }
+      } else if (m.type === 'no_video') {
+        // ה-WebView מפענח קול ולא מפענח תמונה. אותה מדרגה שפותרת AVI:
+        // המרה בשרת ל-H.264. ניסיון אחד, ואם גם הוא ייכשל — ‎play_error‎
+        // ימשיך מכאן כרגיל.
+        if (!vtFix && !vtFixFailedRef.current) {
+          const alt = vtFallbackSrc(buildSrc(movie, 0));
+          if (alt) {
+            setVtFix({src: alt, at: Math.max(0, m.position || 0)});
+            setWvKey(k => k + 1);
+          }
+        }
       } else if (m.type === 'video_playing') {
         PipModule?.setVideoPlaying(!!m.value);
       } else if (m.type === 'ctrls') {
@@ -1574,6 +1613,24 @@ export default function PlayerScreen({route, navigation}) {
           // במכשיר מפענח עבורה. אין כאן שגיאה שתפיל אותנו לענף onError,
           // ולכן זו הדרך היחידה לרדת להמרה בשרת — המדרגה שממילא נועדה
           // בדיוק למקרה הזה. השרת מחליט אם זה /vh או /vt.
+          // ── קול כן, תמונה לא ──────────────────────────────────────────
+          //
+          // דוד: "יש דברים שכן שומעים אבל לא רואים את הווידאו, ואני הלכתי
+          // לאותו וידאו ואני כן רואה" — כלומר הקובץ תקין והמכשיר הוא
+          // ההבדל. ExoPlayer לא בוחר רצועת וידאו שאין לה מפענח במכשיר
+          // (HEVC על שבב שאין בו, AV1, 10 ביט, 4K מעל יכולת המפענח), מנגן
+          // את הקול, ולא זורק שום שגיאה — ולכן אף מדרגה בסולם הנפילה-
+          // אחורה לא נדרכה והצופה נשאר עם מסך שחור.
+          //
+          // ‎/vt‎ ממיר בשרת ל-H.264, שכל מכשיר מפענח. אותו מסלול בדיוק
+          // שפותר AVI, רק שכאן מגיעים אליו מאבחנה ולא משגיאה.
+          onNoVideo={at => {
+            if (vtFix || vtFixFailedRef.current) return;
+            const alt = vtFallbackSrc(buildSrc(movie, 0));
+            if (!alt) return;
+            setVtFix({src: alt, at: Math.max(0, at || 0)});
+            setWvKey(k => k + 1);
+          }}
           onNoAudio={at => {
             if (audioFix || audioFixFailedRef.current) return;
             resolveFixSrc(buildSrc(movie, 0)).then(fixed => {

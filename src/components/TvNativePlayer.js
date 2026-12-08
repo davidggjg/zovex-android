@@ -93,6 +93,28 @@ export default function TvNativePlayer({
             setDiag(`אודיו[${a || 'אין'}]  וידאו[${v || 'אין'}]  ` +
                     `משך ${Math.round(d?.duration || 0)}ש`);
           }
+          // ── וידאו שקיים בקובץ ואין בטלוויזיה מה שיציג אותו ─────────────
+          //
+          // דווח: "יש דברים שכן שומעים אבל לא רואים את הווידאו". ExoPlayer
+          // לא בוחר רצועה שאין לה מפענח, ועל רצועת וידאו זה אומר קול בלי
+          // תמונה — בלי ‎onError‎ ובלי שום אירוע, ולכן אף מדרגה בסולם
+          // הנפילה-אחורה לא נדרכת. ‎videoTracks‎ מסונן לפי מה שהמכשיר
+          // יכול להציג (scripts/exoplayer-video-track-support.sh), ולכן
+          // רשימה ריקה כשהקול כן מתנגן פירושה בדיוק זה.
+          //
+          // הטלוויזיה נופלת לאותו ‎/vt‎ שהיא נופלת אליו על AVI — פשוט
+          // בלי לחכות לשגיאה שלא תבוא.
+          const at = d?.audioTracks || [];
+          if (!isLive && !(d?.videoTracks || []).length &&
+              at.some(t => t.selected) && !vtSrc) {
+            const alt = vtFallbackSrc(src);
+            if (alt) {
+              if (debug) setDiag(d2 => `${d2}\nאין רצועת וידאו שהמכשיר מציג — /vt`);
+              setReady(false);
+              setVtSrc(alt);
+              return;
+            }
+          }
           if (!isLive && startTime > 1 && ref.current) {
             try { ref.current.seek(startTime); } catch (_) {}
           }
