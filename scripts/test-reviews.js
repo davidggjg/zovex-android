@@ -210,12 +210,41 @@ t('העמוד רשום בערימת הניווט', () => {
 // בקשה שהועברה מצופה חיצוני: לעבור בין שלוש הלשוניות באצבע.
 t('אפשר להחליק בין שלוש הלשוניות', () => {
   ok(/pagingEnabled/.test(support), 'אין דפדוף אופקי');
-  ok(/onMomentumScrollEnd=\{onSettle\}/.test(support),
-     'עדכון באמצע תנועה הופך את ההחלקה לקופצנית');
   ok(/TABS\.length - 1 - /.test(support),
      'תחת LTR הלשונית הראשונה היא הימנית — בלי ההיפוך הכיוון מתהפך');
   ok(/scrollEnabled=\{!IS_TV\}/.test(support),
      'בטלוויזיה אין אצבע, ודפדוף רק גונב focus');
+});
+
+// ── המעבר עצמו ───────────────────────────────────────────────────────
+// דוד: "המעבר טיפה תקוע, תסדר שירוץ נורמלי ומהיר בין פאנל לפאנל".
+// שלוש הדרישות למטה הן בדיוק שלוש הסיבות שבגללן זה הרגיש תקוע.
+t('הגלולה נעה עם האצבע, לא אחריה', () => {
+  ok(/<Animated\.ScrollView/.test(support),
+     'בלי Animated.ScrollView אין היסט גלילה שאפשר לגזור ממנו');
+  ok(/onScroll=\{onScroll\}/.test(support) && /useNativeDriver: true/.test(support),
+     'אנימציה על ה-thread של JS נתקעת בדיוק כשהגלילה עמוסה');
+  ok(/scrollX\.interpolate\(\{inputRange: \[0, pagerW\]/.test(support),
+     'המיקום של הגלולה חייב להיגזר מהגלילה ולא מטיימר נפרד');
+  ok(!/Animated\.timing\(x/.test(support),
+     'אנימציה שמתחילה אחרי שהגלילה נחה = איחור שנראה כתקיעה');
+});
+t('אין עמוד ריק באמצע ההחלקה', () => {
+  ok(/onScrollBeginDrag=\{onBeginDrag\}/.test(support),
+     'בלי זה הלשונית נבנית רק בסוף התנועה והתוכן נכנס בקפיצה');
+  ok(/TABS\.every\(t => v\[t\.k\]\)/.test(support),
+     'ברגע שהאצבע נוגעת — שלוש הלשוניות מוכנות');
+});
+t('גרירה איטית מסיימת את המעבר גם בלי תאוצה', () => {
+  ok(/onScrollEndDrag=\{onTick\}/.test(support)
+     && /onMomentumScrollEnd=\{onTick\}/.test(support),
+     'בלי onScrollEndDrag גרירה בלי תאוצה משאירה את הלשוניות מאחור');
+});
+t('הלשוניות עטופות ב-memo', () => {
+  ok(/const ReviewsTab = memo\(/.test(support)
+     && /const WriteTab = memo\(/.test(support)
+     && /const BugTab = memo\(/.test(support),
+     'בלי memo כל חציית אמצע מרנדרת מחדש 100 ביקורות באמצע ההחלקה');
 });
 t('לשונית נטענת רק כשמגיעים אליה', () => {
   ok(/const \[seen, setSeen\]/.test(support),

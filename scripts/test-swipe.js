@@ -63,5 +63,20 @@ console.log('\n4. אזור השוליים נשאר צר');
 t('אזור השוליים ≤ 40dp', EDGE <= 40, true);
 t('ו-90% מרוחב המסך נשאר לשורות', (W - 2 * EDGE) / W > 0.8, true);
 
+console.log('\n5. מי מקבל את האצבע קודם');
+// דוד: "אם אני מחליק ימינה על המרובע של 'מה עלה עכשיו' זה מעיף אותי
+// בכלל לצד השני — זה אמור להעביר אותי בין הפריטים של המרובע".
+//
+// הסיבה הייתה שלב ה-capture: ‎onMoveShouldSetPanResponderCapture‎ נשאל
+// **לפני** הילדים, ולכן העטיפה גזלה כל גרירה אופקית — גם זו שהתחילה על
+// הבאנר שיש לו PanResponder משלו, וגם זו שעל שורה אופקית. בשלב ה-bubble
+// הילד נשאל ראשון, והעטיפה מקבלת רק מה שאף אחד לא רצה.
+const edge = fs.readFileSync(path.join(root, 'src/components/EdgeSwipe.js'), 'utf8');
+t('התביעה היא ב-bubble ולא ב-capture',
+  /onMoveShouldSetPanResponder:/.test(edge)
+  && !/onMoveShouldSetPanResponderCapture/.test(edge), true);
+t('נגיעה בלי תנועה לא נתבעת בכלל',
+  /onStartShouldSetPanResponder: \(\) => false/.test(edge), true);
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

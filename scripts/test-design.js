@@ -108,19 +108,32 @@ t('הסרגל מחובר לקצה ולא מרחף',
 // בקשה שהועברה מצופה חיצוני: "שיהיה רשום אם כל סרט זה סרט או סדרה",
 // ו"שיהיה דירוג מבחוץ, 5.3 עם כוכב".
 console.log('\n5. הכרטיס אומר מה הוא');
-t('תג "סדרה" ותג "סרט"',
-  />סדרה</.test(home) && />סרט</.test(home), true);
-t('תג הסרט חלש מתג הסדרה',
-  /badgeSoft:/.test(home) && /badgeTextSoft:/.test(home),
-  'תג בעוצמה זהה על כל כרטיס הופך לרעש');
+t('סרט או סדרה — נקבע מהנתון',
+  /const kind = isLive \? '' : item\.isSeries \? 'סדרה'/.test(home)
+  && /: 'סרט'/.test(home),
+  'בלי זה המשתמש לא יודע אם לחיצה תפתח סרט או רשימת פרקים');
 t('הדירוג נקרא מהנתון ולא מומצא',
   /item\.vote_average != null/.test(home)
   && /Number\.isFinite\(rate\) && rate > 0/.test(home)
   && !/rate\s*\|\|\s*[0-9]/.test(home),
   'ברירת מחדל מספרית לדירוג היא המצאת נתון');
-t('הדירוג והסוג בפינות נגדיות',
-  /rateBadge: \{position: 'absolute', top: 8, left: 8/.test(home)
-  && /badge: \{position: 'absolute', top: 8, right: 8/.test(home), true);
+// ── למה שורת meta ולא תגים על הפוסטר ─────────────────────────────────
+// שני תגים בשתי פינות של כל פוסטר הם שני ריבועים שמכסים את התמונה
+// שבגללה בכלל נכנסים לכרטיס, וברשת של שש עמודות זה עשרים ריבועים על
+// המסך. שורה אחת מתחת לשם נקראת בשטף אחד — "★ 7.4 · סרט · 2024" —
+// ומשאירה את הפוסטר נקי.
+t('הדירוג והסוג יושבים מתחת לשם, לא על הפוסטר',
+  /cardMetaRow: \{flexDirection: 'row-reverse'/.test(home)
+  && /cardMetaTxt: \{/.test(home)
+  && /cardRate: \{/.test(home)
+  && /★ \$\{rateTxt\}/.test(home), true);
+t('אין יותר תגים צפים על הפוסטר לדירוג ולסרט',
+  !/rateBadge:/.test(home) && !/badgeSoft:/.test(home), true);
+t('תג הסדרה ותג השידור החי נשארו',
+  /badge: \{position: 'absolute', top: 8, right: 8/.test(home)
+  && /badgeText\}>סדרה</.test(home)
+  && /liveBadge/.test(home),
+  'אלה שני המצבים שמשנים מה קורה בלחיצה');
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

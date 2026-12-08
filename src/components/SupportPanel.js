@@ -26,10 +26,10 @@
 // "דעתי על האפליקציה" ו"משהו לא עובד לי" הן שתי כוונות שונות, ומי שבא
 // לדווח על תקלה לא צריך לקרוא קודם ביקורות של אחרים.
 // ─────────────────────────────────────────────────────────────────────────────
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   View, Text, ScrollView, TextInput, Image, ActivityIndicator, Animated,
-  Easing, StyleSheet, Linking, KeyboardAvoidingView, Platform, Alert,
+  StyleSheet, Linking, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import TvFocusable from './TvFocusable';
 import {StarRow, StarPicker, Histogram} from './Stars';
@@ -67,12 +67,41 @@ export default function SupportPanel({
   const pager = useRef(null);
   const idx = Math.max(0, TABS.findIndex(t => t.k === tab));
 
+  // ── מה הופך את המעבר לחלק ───────────────────────────────────────────
+  // דוד: "המעבר טיפה תקוע; שירוץ נורמלי ומהיר בין פאנל לפאנל".
+  //
+  // שלוש סיבות היו לתקיעות, וכולן מטופלות כאן:
+  //
+  // 1. הגלולה של הלשוניות רצה אנימציה נפרדת של 240ms שהתחילה רק **אחרי**
+  //    שהאצבע עזבה והגלילה נחה. כלומר האצבע זזה, הכתוביות לא — וזה מה
+  //    שהעין קוראת כ"תקוע". עכשיו ‎scrollX‎ הוא היסט הגלילה עצמו, הגלולה
+  //    נגזרת ממנו ישירות על ה-thread של ה-UI, והיא זזה עם האצבע.
+  //
+  // 2. הלשונית שאליה החלקנו הייתה נבנית רק ב-‎onMomentumScrollEnd‎, ולכן
+  //    במהלך ההחלקה ראינו עמוד **ריק** והתוכן נכנס בקפיצה בסוף. עכשיו
+  //    שלוש הלשוניות נבנות ברגע שהאצבע מתחילה לגרור (ראה ‎onBeginDrag‎).
+  //
+  // 3. גרירה איטית שמסתיימת בלי תאוצה לא מפעילה ‎onMomentumScrollEnd‎
+  //    בכלל, ואז ה-state נשאר על הלשונית הקודמת. עכשיו גם ‎onScrollEndDrag‎
+  //    מסיים את ההחלטה.
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const wRef = useRef(0);
+  const tabRef = useRef(initialTab);
+
   // ── למה הטעינה עצלה ─────────────────────────────────────────────────
   // דפדוף מחזיק את שלוש הלשוניות באותו עץ. אם כולן היו נטענות עם
   // הפתיחה, כל כניסה לתמיכה הייתה שולחת שלוש בקשות לשרת — ולשונית
   // התקלות גם מתחילה סקר כל 15 שניות. לכן לשונית נבנית רק כשמגיעים
   // אליה, ומשם היא נשארת בנויה כדי שהחזרה אליה תהיה מיידית.
+  // נשאר עצל לפתיחה עצמה (בקשה אחת, לא שלוש), ומפסיק להיות עצל ברגע
+  // שהמשתמש נוגע: מי שגורר הולך להגיע לשם בעוד 200ms, ועמוד ריק באמצע
+  // ההחלקה גרוע בהרבה מבקשה אחת מוקדמת.
   const [seen, setSeen] = useState(() => ({[initialTab]: true}));
+  const onBeginDrag = useCallback(() => {
+    setSeen(v => (TABS.every(t => v[t.k])
+      ? v
+      : TABS.reduce((acc, t) => { acc[t.k] = true; return acc; }, {})));
+  }, []);
 
   // ── כיוון הדפדוף ────────────────────────────────────────────────────
   // מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection), ולכן
@@ -80,59 +109,86 @@ export default function SupportPanel({
   // בגלילה האופקית. מכאן ההיפוך, והוא זהה לזה שבגלולת הלשוניות.
   const pageX = useCallback(i => (TABS.length - 1 - i) * w, [w]);
 
+  const land = useCallback(k => {
+    if (tabRef.current === k) return;
+    tabRef.current = k;
+    setSeen(v => (v[k] ? v : {...v, [k]: true}));
+    setTab(k);
+  }, []);
+
   const pickTab = useCallback(k => {
     const i = TABS.findIndex(t => t.k === k);
     if (i < 0) return;
-    setSeen(v => (v[k] ? v : {...v, [k]: true}));
-    setTab(k);
+    land(k);
     if (w && pager.current) pager.current.scrollTo({x: pageX(i), animated: true});
-  }, [w, pageX]);
+  }, [w, pageX, land]);
 
-  // ההחלטה נלקחת בסוף התנועה ולא תוך כדי: עדכון state בכל פריים של
-  // גלילה הוא בדיוק מה שהופך החלקה לקופצנית במכשירים חלשים.
-  const onSettle = useCallback(e => {
-    if (!w) return;
-    const i = TABS.length - 1 - Math.round(e.nativeEvent.contentOffset.x / w);
+  // ── מתי ה-state מתעדכן ──────────────────────────────────────────────
+  // כשחוצים את האמצע, לא כשהגלילה נחה: אחרת הטקסט הנבחר נדלק באיחור של
+  // רבע שנייה אחרי שהעמוד כבר במקום. העלות היא השוואה אחת בפריים ועד
+  // שתי קריאות ‎setState‎ בכל החלקה — והלשוניות עצמן עטופות ב-‎memo‎, ולכן
+  // רינדור מחדש כאן לא נוגע בתוכן שלהן.
+  const onTick = useCallback(e => {
+    const width = wRef.current;
+    if (!width) return;
+    const i = TABS.length - 1 - Math.round(e.nativeEvent.contentOffset.x / width);
     const t = TABS[i];
-    if (!t || t.k === tab) return;
-    setSeen(v => (v[t.k] ? v : {...v, [t.k]: true}));
-    setTab(t.k);
-  }, [w, tab]);
+    if (t) land(t.k);
+  }, [land]);
+
+  // ‎useMemo‎ ולא יצירה מחדש בכל רינדור: ‎Animated.event‎ עם מנוע מקורי
+  // מחבר צומת מקורי לכל מופע, ושרשרת של מופעים מתים היא בדיוק הדליפה
+  // שמאטה גלילה אחרי כמה מעברים.
+  const onScroll = useMemo(() => Animated.event(
+    [{nativeEvent: {contentOffset: {x: scrollX}}}],
+    {useNativeDriver: true, listener: onTick},
+  ), [scrollX, onTick]);
 
   // כשהרוחב נודע לראשונה — לעמוד על הלשונית הפתוחה בלי אנימציה.
   const onLayout = useCallback(ev => {
     const next = ev.nativeEvent.layout.width;
     setW(prev => {
       if (prev === next) return prev;
-      const i = Math.max(0, TABS.findIndex(t => t.k === tab));
+      wRef.current = next;
+      const i = Math.max(0, TABS.findIndex(t => t.k === tabRef.current));
+      const x0 = (TABS.length - 1 - i) * next;
+      // ‎scrollX‎ מקבל את הערך מראש כדי שהגלולה לא תתחיל משמאל ותקפוץ
+      // ימינה בפריים הראשון.
+      scrollX.setValue(x0);
       requestAnimationFrame(() => pager.current &&
-        pager.current.scrollTo({x: (TABS.length - 1 - i) * next, animated: false}));
+        pager.current.scrollTo({x: x0, animated: false}));
       return next;
     });
-  }, [tab]);
+  }, [scrollX]);
 
   const pages = [...TABS].reverse();   // סדר הגלילה: שמאל → ימין
 
   return (
     <View style={styles.root}>
-      <TabBar tab={tab} onTab={pickTab} />
+      <TabBar tab={tab} onTab={pickTab} scrollX={scrollX} pagerW={w} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
+        <Animated.ScrollView
           ref={pager}
           style={styles.flex}
           onLayout={onLayout}
           horizontal
           pagingEnabled
           bounces={false}
+          overScrollMode="never"
+          decelerationRate="fast"
           // בטלוויזיה אין אצבע, והניווט שם הוא בחצים — דפדוף אופקי רק
           // היה גונב את ה-focus מהתוכן.
           scrollEnabled={!IS_TV}
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          onMomentumScrollEnd={onSettle}>
+          scrollEventThrottle={16}
+          onScroll={onScroll}
+          onScrollBeginDrag={onBeginDrag}
+          onScrollEndDrag={onTick}
+          onMomentumScrollEnd={onTick}>
           {pages.map(t => (
             <View key={t.k} style={{width: w || 1}}>
               {!seen[t.k] ? null
@@ -146,7 +202,7 @@ export default function SupportPanel({
                 )}
             </View>
           ))}
-        </ScrollView>
+        </Animated.ScrollView>
       </KeyboardAvoidingView>
       {/* שלוש נקודות מתחת לתוכן: ברגע שאפשר להחליק, צריך לומר את זה.
           תווית "החלק" הייתה נקראת פעם אחת ואז מיותרת; נקודות נשארות
@@ -171,21 +227,18 @@ export default function SupportPanel({
 // מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection), ולכן תחת
 // ‎row-reverse‎ הלשונית הראשונה היא **הימנית**. המיקום של הגלולה נמדד
 // משמאל, ומכאן ההיפוך בחישוב.
-function TabBar({tab, onTab}) {
+function TabBar({tab, onTab, scrollX, pagerW}) {
   const [w, setW] = useState(0);
-  const x = useRef(new Animated.Value(0)).current;
-  const idx = Math.max(0, TABS.findIndex(t => t.k === tab));
   const seg = w ? w / TABS.length : 0;
 
-  useEffect(() => {
-    if (!seg) return;
-    Animated.timing(x, {
-      toValue: (TABS.length - 1 - idx) * seg,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [idx, seg, x]);
+  // ── הגלולה נעה עם האצבע ─────────────────────────────────────────────
+  // קודם הייתה כאן אנימציה עצמאית שהתחילה אחרי שהגלילה נחה. עכשיו
+  // המיקום הוא פונקציה של היסט הגלילה: עמוד שלם (‎pagerW‎) שווה מקטע
+  // שלם (‎seg‎), והאינטרפולציה לינארית וממשיכה מעבר לטווח — ולכן שורה
+  // אחת מכסה את כל הלשוניות, בלי state ובלי טיימר, על ה-thread של ה-UI.
+  const x = seg && pagerW
+    ? scrollX.interpolate({inputRange: [0, pagerW], outputRange: [0, seg]})
+    : 0;
 
   return (
     <View style={styles.tabsWrap}>
@@ -215,7 +268,7 @@ function TabBar({tab, onTab}) {
 }
 
 // ── לשונית 1: הביקורות של כולם ──────────────────────────────────────────
-function ReviewsTab({uid, bottomInset}) {
+const ReviewsTab = memo(function ReviewsTab({uid, bottomInset}) {
   const [state, setState] = useState('loading');
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState(emptySummary());
@@ -271,7 +324,7 @@ function ReviewsTab({uid, bottomInset}) {
       </Text>
     </ScrollView>
   );
-}
+});
 
 // הדירוג הכללי. המספר גדול כי הוא הדבר שמחפשים ראשון, הכוכבים מתחתיו
 // מאשרים אותו בצורה, וההתפלגות לצידו עונה על "ממה הממוצע הזה מורכב".
@@ -330,7 +383,7 @@ function ReviewCard({r, mine}) {
 // ── לשונית 2: הדעה שלי ──────────────────────────────────────────────────
 // אותו טופס גם לכתיבה וגם לעריכה. "עריכה" היא לא מסך אחר — זה אותו
 // טופס שנפתח עם מה שכבר כתבת, וזו הסיבה שאין צורך להסביר איך עורכים.
-function WriteTab({user, uid, onNeedLogin, bottomInset}) {
+const WriteTab = memo(function WriteTab({user, uid, onNeedLogin, bottomInset}) {
   const [state, setState] = useState('loading');
   const [rating, setRating] = useState(0);
   const [text, setText] = useState('');
@@ -469,13 +522,13 @@ function WriteTab({user, uid, onNeedLogin, bottomInset}) {
       </Text>
     </ScrollView>
   );
-}
+});
 
 // ── לשונית 3: דיווח תקלה ────────────────────────────────────────────────
 // זהו פאנל התמיכה הקיים, באותו יעד בדיוק: אותו ‎sendFeedback‎, אותו
 // ‎kind: 'support'‎, אותו ‎g:<email>‎. מה שהשתנה הוא איפה הוא יושב ואיך
 // הוא נראה.
-function BugTab({user, uid, onNeedLogin, bottomInset}) {
+const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset}) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -580,7 +633,7 @@ function BugTab({user, uid, onNeedLogin, bottomInset}) {
       </View>
     </View>
   );
-}
+});
 
 // בלי אימייל אין דרך לחסום מי שמתעלל, וזו אותה החלטה בדיוק שהייתה
 // בחלונית — לא נוספה כאן מגבלה חדשה.

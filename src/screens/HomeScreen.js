@@ -1218,6 +1218,12 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
   const rate = Number(rawRate);
   const rateTxt = Number.isFinite(rate) && rate > 0 ? rate.toFixed(1) : '';
 
+  // סוג הפריט ושנה, בשורה אחת. שידור חי ופרק בודד כבר נושאים תווית
+  // משלהם על התמונה, ולכן להם אין מה להוסיף כאן.
+  const kind = isLive ? '' : item.isSeries ? 'סדרה' : epLabel ? '' : 'סרט';
+  const metaTxt = [kind, item.year ? String(item.year) : '']
+    .filter(Boolean).join('  ·  ');
+
   const dur = Number(item.duration) || 0;
   const pos = Number(item.position) || 0;
   const progressPct = (showProgress && dur > 0 && pos > 0)
@@ -1244,28 +1250,8 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
           ) : (
             <View style={styles.noThumb}><Text style={styles.thumbEmoji}>{isLive ? '📡' : '🎬'}</Text></View>
           )}
-          {/* ── סרט או סדרה ─────────────────────────────────────────
-              הבקשה הייתה שיהיה רשום על כל פריט מה הוא. "סדרה" היה כאן
-              כבר; "סרט" נוסף עכשיו, אבל במשקל נמוך יותר — סדרה היא
-              החריג שצריך לשים לב אליו (יש בה פרקים), וסרט הוא ברירת
-              המחדל. תג בעוצמה זהה על כל כרטיס היה הופך לרעש שהעין
-              מפסיקה לראות, וזה בדיוק מה שהורג תגים. */}
-          {item.isSeries ? (
-            <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>
-          ) : !isLive && !epLabel ? (
-            <View style={[styles.badge, styles.badgeSoft]}>
-              <Text style={[styles.badgeText, styles.badgeTextSoft]}>סרט</Text>
-            </View>
-          ) : null}
+          {item.isSeries && <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>}
           {isLive && <View style={[styles.badge, styles.liveBadge]}><Text style={styles.badgeText}>🔴 LIVE</Text></View>}
-          {/* הדירוג בפינה הנגדית, על התמונה: זה מה שעונה על "כמה זה
-              טוב" לפני שבכלל קוראים את השם. */}
-          {rateTxt ? (
-            <View style={styles.rateBadge}>
-              <Text style={styles.rateStar}>★</Text>
-              <Text style={styles.rateTxt}>{rateTxt}</Text>
-            </View>
-          ) : null}
           {/* פרק בודד — בהורדות, בהמשך צפייה ובמועדפים. השם שלו הוא שם הסדרה,
               ולכן בלי השורה הזו עשרה פרקים שהורדו נראו כעשרה כרטיסים זהים.
               מונח על התמונה ולא מתחת לשם, כדי שגובה הכרטיס לא ישתנה והשורה
@@ -1278,6 +1264,19 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
           )}
         </View>
         <Text style={styles.cardTitle} numberOfLines={2}>{displayTitle}</Text>
+        {/* ── מה זה, וכמה זה טוב ──────────────────────────────────────
+            הבקשה הייתה שיהיה רשום על כל פריט אם הוא סרט או סדרה, ושיהיה
+            דירוג "מבחוץ". הניסיון הראשון היה תג על הפוסטר — וזה הפך כל
+            כרטיס ברשת לכרטיס עם מדבקה, כלומר רעש שהעין מפסיקה לראות
+            (דוד: "החיפוש נראה לי לא יפה"). שורה אחת קטנה מתחת לשם אומרת
+            את אותו דבר בלי לגעת בתמונה, ויש בה מקום גם לשנה.
+            הדירוג נקרא מהנתון ולא מומצא: בלי שדה — אין כוכב. */}
+        {metaTxt ? (
+          <View style={styles.cardMetaRow}>
+            {rateTxt ? <Text style={styles.cardRate}>{`★ ${rateTxt}`}</Text> : null}
+            <Text style={styles.cardMetaTxt} numberOfLines={1}>{metaTxt}</Text>
+          </View>
+        ) : null}
       </TvFocusable>
     </View>
   );
@@ -2718,18 +2717,25 @@ export default function HomeScreen({navigation, route}) {
     </View>
   );
 
+  // ── העיצוב של דף החיפוש ─────────────────────────────────────────────
+  // דוד: "החיפוש נראה לי לא יפה".
+  //
+  // מה היה: מסך שחור שטוח, מלבן עם מסגרת אדומה מלאה סביב שדה הטקסט,
+  // ושתי שורות של צ'יפים זהים בלי שום היררכיה ביניהם. האדום הוא צבע
+  // ההדגשה של האפליקציה — כשהוא מצייר מסגרת שלמה סביב תיבה שעוד לא
+  // נגעו בה, הוא מאבד את המשמעות שלו, וכל מה שנשאר זה "מלבן אדום".
+  //
+  // מה עכשיו: אותו זוהר של שאר המסכים מאחורי החלק העליון, קפסולת
+  // זכוכית אחת עם זכוכית מגדלת בקצה הימני (שם העין מתחילה בעברית),
+  // האדום נשמר **רק** לצ'יפ שנבחר, ושורת מניין תוצאות שמסיימת את
+  // אזור הסינון בקו דק. ההתנהגות לא נגעה: אותו ‎handleSearchChange‎,
+  // אותם צ'יפים, אותה רשת ואותו ‎clearSearch‎.
   const PhoneSearchScreen = !IS_TV && showSearchScreen && (
     <View style={styles.searchScreen}>
+      <AuroraBackdrop height={300} />
       <View style={styles.searchScreenHeader}>
-        <TvFocusable
-          style={styles.searchScreenCloseBtn}
-          onPress={() => {
-            setShowSearchScreen(false); clearSearch();
-            setSearchFilterCat('הכל'); setSearchFilterYear('all');
-          }}>
-          <Text style={styles.searchScreenCloseTxt}>✕</Text>
-        </TvFocusable>
         <View style={styles.searchScreenInputWrap}>
+          <Text style={styles.searchGlyph}>⌕</Text>
           <TextInput
             autoFocus
             style={styles.searchScreenInput}
@@ -2741,6 +2747,17 @@ export default function HomeScreen({navigation, route}) {
             textAlign="right"
           />
         </View>
+        <TvFocusable
+          style={styles.searchScreenCloseBtn}
+          hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+          accessibilityRole="button"
+          accessibilityLabel="סגור חיפוש"
+          onPress={() => {
+            setShowSearchScreen(false); clearSearch();
+            setSearchFilterCat('הכל'); setSearchFilterYear('all');
+          }}>
+          <Text style={styles.searchScreenCloseTxt}>✕</Text>
+        </TvFocusable>
       </View>
 
       {/* חיפוש חכם יותר: ז'אנר ושנה, מצטרפים לטקסט ולא מחליפים אותו.
@@ -2781,6 +2798,17 @@ export default function HomeScreen({navigation, route}) {
         </ScrollView>
       </View>
 
+      {/* מניין תוצאות: שורה אחת שאומרת למשתמש שהסינון שלו עשה משהו.
+          בלי זה צ'יפ שמחזיר שתי תוצאות ורשת חצי ריקה נראים כמו תקלה.
+          מוצג רק כשיש חיפוש או סינון — אחרת זה סתם מספר הקטלוג. */}
+      {qTokens.length || searchFilterCat !== 'הכל' || searchFilterYear !== 'all' ? (
+        <View style={styles.searchMetaRow}>
+          <Text style={styles.searchMetaTxt}>
+            {`${searchScreenItems.length} תוצאות`}
+          </Text>
+        </View>
+      ) : null}
+
       <FlatList
         key={`phone-search-${NUM_COLS}`}
         data={Array.isArray(searchScreenItems) ? searchScreenItems.filter(item => item && item.id) : []}
@@ -2795,10 +2823,16 @@ export default function HomeScreen({navigation, route}) {
           // גם כשהמשתמש כבר בחר סינון ופשוט לא היו תוצאות.
           qTokens.length || searchFilterCat !== 'הכל' || searchFilterYear !== 'all' ? (
             <View style={styles.emptySearchWrap}>
-              <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
-                desc={search
+              {/* פס אדום קצר במקום אימוג'י. אימוג'י כאייקון ממשק נראה
+                  ילדותי ומשתנה בין מכשירים; הפס הוא אותו סימן שמופיע
+                  בכל מצב ריק באפליקציה. */}
+              <View style={styles.searchRule} />
+              <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+              <Text style={styles.searchEmptyTxt}>
+                {search
                   ? `לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`
-                  : 'לא מצאנו כלום עם הסינון הזה. נסו ז\'אנר או שנה אחרים.'} />
+                  : 'לא מצאנו כלום עם הסינון הזה. נסו ז\'אנר או שנה אחרים.'}
+              </Text>
               <TvFocusable style={styles.emptyClearBtn} onPress={() => {
                 clearSearch(); setSearchFilterCat('הכל'); setSearchFilterYear('all');
               }}>
@@ -2807,8 +2841,11 @@ export default function HomeScreen({navigation, route}) {
             </View>
           ) : (
             <View style={styles.emptySearchWrap}>
-              <EmptyState emoji="🔍" title="חפשו סרטים, סדרות וערוצים"
-                desc="התחילו להקליד, או בחרו ז'אנר ושנה" />
+              <View style={styles.searchRule} />
+              <Text style={styles.searchEmptyTitle}>חפשו סרטים, סדרות וערוצים</Text>
+              <Text style={styles.searchEmptyTxt}>
+                התחילו להקליד, או בחרו ז'אנר ושנה
+              </Text>
             </View>
           )
         }
@@ -2930,15 +2967,22 @@ export default function HomeScreen({navigation, route}) {
                 // לא רק "לא נמצאו תוצאות". clearSearch היא אותה פונקציה
                 // שכפתור ה-✕ בתיבת החיפוש כבר קורא לה.
                 <View style={styles.emptySearchWrap}>
-                  <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
-                    desc={`לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`} />
+                  {/* אותו מצב ריק כמו בדף החיפוש — פס במקום אימוג'י. */}
+                  <View style={styles.searchRule} />
+                  <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+                  <Text style={styles.searchEmptyTxt}>
+                    {`לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`}
+                  </Text>
                   <TvFocusable style={styles.emptyClearBtn} onPress={clearSearch}>
                     <Text style={styles.emptyClearTxt}>נקה חיפוש</Text>
                   </TvFocusable>
                 </View>
               ) : (
-                <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
-                  desc="נסו מילה אחרת או בדקו את האיות" />
+                <View style={styles.emptySearchWrap}>
+                  <View style={styles.searchRule} />
+                  <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+                  <Text style={styles.searchEmptyTxt}>נסו מילה אחרת או בדקו את האיות</Text>
+                </View>
               )
             }
           />
@@ -3245,34 +3289,57 @@ const styles = StyleSheet.create(tvStyles({
   supportHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10},
   supportSub: {color: colors.textMuted, fontSize: font.caption, textAlign: 'right',
                marginTop: 2},
+  // ‎row-reverse‎: מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection),
+  // ולכן זה מה שמביא את השדה לקצה הימני ואת הסגירה לשמאלי.
   searchScreenHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
+    flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,
   },
   searchScreenCloseBtn: {
-    width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
   },
-  searchScreenCloseTxt: {color: colors.text, fontSize: 16, fontWeight: '700'},
+  searchScreenCloseTxt: {color: colors.textSecondary, fontSize: 20, fontWeight: '700'},
+  // קפסולה ולא מלבן, וגבול זכוכית ולא אדום: האדום באפליקציה אומר
+  // "זה נבחר", ומסגרת אדומה סביב תיבה ריקה שוחקת אותו.
   searchScreenInputWrap: {
-    flex: 1, borderRadius: radius.button, borderWidth: 1, borderColor: colors.primary,
-    backgroundColor: colors.surfaceElevated,
+    flex: 1, height: 46, flexDirection: 'row-reverse', alignItems: 'center',
+    paddingHorizontal: 14,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.glassBorder,
+    backgroundColor: colors.glass,
   },
+  searchGlyph: {color: colors.textMuted, fontSize: 22, fontWeight: '700',
+                marginLeft: 8, lineHeight: 26},
   searchScreenInput: {
-    color: colors.text, fontSize: font.body, paddingHorizontal: 16, paddingVertical: 12,
+    flex: 1, color: colors.text, fontSize: font.body, paddingVertical: 0,
   },
   // ── צ'יפי סינון (ז'אנר/שנה)) בדף החיפוש ──
-  searchFilters: {paddingBottom: 6},
+  searchFilters: {paddingBottom: 2},
   // כל ScrollView אופקי במיכל אנכי חייב את זה — ראה LegalScreen.
   hScroll: {flexGrow: 0, flexShrink: 0},
   filterRow: {flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 5},
+  // צ'יפ שלא נבחר הוא קו בלבד; הנבחר הוא היחיד שמתמלא. שתי שורות של
+  // כפתורים ממולאים נראו כמו שתי שורות של "לחץ עליי", ובלי להבדיל ביניהם
+  // גם לא היה אפשר לדעת מה כבר נבחר.
   filterChip: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill,
-    backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 13, paddingVertical: 6, borderRadius: radius.pill,
+    backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border,
   },
-  filterChipActive: {backgroundColor: colors.focusTint, borderColor: colors.primary},
+  filterChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
   filterChipTxt: {color: colors.textSecondary, fontSize: 13, fontWeight: '700'},
-  filterChipTxtActive: {color: colors.primaryHi},
+  filterChipTxtActive: {color: '#fff'},
+  // קו דק שמסיים את אזור הסינון, ומפריד אותו מהרשת.
+  searchMetaRow: {
+    paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+  },
+  searchMetaTxt: {color: colors.textMuted, fontSize: 12, fontWeight: '700',
+                  textAlign: 'right'},
+  searchRule: {width: 44, height: 3, borderRadius: 2,
+               backgroundColor: colors.primary, marginBottom: 14},
+  searchEmptyTitle: {color: colors.text, fontSize: 18, fontWeight: '800',
+                     textAlign: 'center'},
+  searchEmptyTxt: {color: colors.textMuted, fontSize: 13, lineHeight: 19,
+                   textAlign: 'center', marginTop: 6, maxWidth: 300},
 
   // ── Category button row ──
   catsRow: {
@@ -3364,15 +3431,12 @@ const styles = StyleSheet.create(tvStyles({
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   liveBadge: {backgroundColor: colors.primary, borderColor: colors.primaryHi},
   badgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
-  badgeSoft: {backgroundColor: 'rgba(8,9,13,0.62)'},
-  badgeTextSoft: {color: 'rgba(255,255,255,0.72)', fontWeight: '700'},
-  // ‎left‎ ולא ‎right‎: מנוע הפריסה נעול על LTR, והתג של סוג הפריט כבר
-  // יושב בימין. שתי פינות נגדיות, בלי התנגשות.
-  rateBadge: {position: 'absolute', top: 8, left: 8, flexDirection: 'row-reverse',
-              alignItems: 'center', gap: 3, backgroundColor: 'rgba(8,9,13,0.72)',
-              borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 3},
-  rateStar: {color: '#FFC02E', fontSize: 10, lineHeight: 13},
-  rateTxt: {color: '#fff', fontSize: 10, fontWeight: '800', lineHeight: 13},
+  // ‎row-reverse‎: המנוע נעול על LTR, וההתחלה העברית היא בימין.
+  cardMetaRow: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6,
+                paddingHorizontal: 2, paddingTop: 2},
+  cardMetaTxt: {color: colors.textMuted, fontSize: 11, fontWeight: '600',
+                textAlign: 'right'},
+  cardRate: {color: '#FFC02E', fontSize: 11, fontWeight: '800'},
   epBadge: {position: 'absolute', bottom: 6, left: 6, right: 6, alignItems: 'center',
             backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: 6, paddingVertical: 3},
   epBadgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
@@ -3393,8 +3457,8 @@ const styles = StyleSheet.create(tvStyles({
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
   emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
              fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},
-  emptySearchWrap: {marginTop: 30, alignItems: 'center'},
-  emptyClearBtn: {marginTop: 4, paddingVertical: 10, paddingHorizontal: 20,
+  emptySearchWrap: {marginTop: 44, alignItems: 'center', paddingHorizontal: 24},
+  emptyClearBtn: {marginTop: 16, paddingVertical: 10, paddingHorizontal: 20,
                   borderRadius: radius.pill, backgroundColor: colors.hairline},
   emptyClearTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
   historyEmpty: {alignItems: 'center', marginTop: 80, paddingHorizontal: 30},

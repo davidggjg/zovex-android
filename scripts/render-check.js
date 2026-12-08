@@ -64,7 +64,12 @@ RN.Animated={
   View:host('Animated.View'),Text:host('Animated.Text'),Image:host('Animated.Image'),
   ScrollView:host('Animated.ScrollView'),
   createAnimatedComponent:C=>C,
-  Value:class{constructor(v){this.v=v}interpolate(){return 0}setValue(){}},
+  Value:class{constructor(v){this.v=v}interpolate(){return 0}setValue(){}
+    addListener(){return 0}removeListener(){}removeAllListeners(){}stopAnimation(){}},
+  // ‎Animated.event‎ מחזיר מטפל אירועים. במוק הוא רק מעביר לאזנה, אם יש
+  // — מה שמספיק כדי לרנדר, וגם מוודא שהחתימה עצמה נקראת נכון.
+  event:(_cfg,opts)=>(ev=>{const l=opts&&opts.listener;if(l)l(ev);}),
+  divide:()=>0,add:()=>0,multiply:()=>0,subtract:()=>0,modulo:()=>0,
   timing:()=>({start(){},stop(){}}),spring:()=>({start(){},stop(){}}),
   loop:()=>({start(){},stop(){}}),sequence:()=>({start(){},stop(){}}),
   parallel:()=>({start(){},stop(){}}),
