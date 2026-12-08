@@ -53,8 +53,11 @@ t('אלכסון שהוא בעיקר אנכי', sw(8, 40, 40), false);
 t('רעד קטן', sw(8, 9), false);
 
 console.log('\n3. כיוון');
-t('גרירה שמאלה → הבא', swipeDirection(-MIN_SWIPE), 1);
-t('גרירה ימינה → הקודם', swipeDirection(MIN_SWIPE), -1);
+// דוד: "עשית את המעבר בין הפאנלים בצורה הפוכה". הסרגל מסודר מימין
+// לשמאל, ולכן העמוד הבא יושב משמאל — ומושכים אותו פנימה בגרירה ימינה,
+// כמו דף בספר בעברית.
+t('גרירה ימינה → הבא', swipeDirection(MIN_SWIPE), 1);
+t('גרירה שמאלה → הקודם', swipeDirection(-MIN_SWIPE), -1);
 t('קצר מדי → כלום', swipeDirection(MIN_SWIPE - 1), 0);
 t('קצר מדי לצד השני → כלום', swipeDirection(-MIN_SWIPE + 1), 0);
 
@@ -81,6 +84,32 @@ t('גם ב-capture נתפסת רק החלקה מהקצה',
   /const claim = \(_e, g\) =>[\s\S]{0,160}isPageSwipe\(/.test(edge), true);
 t('נגיעה בלי תנועה לא נתבעת בכלל',
   /onStartShouldSetPanResponder: \(\) => false/.test(edge), true);
+
+console.log('\n6. העמוד נגרר עם האצבע');
+// דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
+// השנייה אלא שממש יזוז עם האצבע".
+const home6 = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
+t('המרחק מדווח בכל פריים, לא רק בסוף',
+  /onPanResponderMove: \(_e, g\) => \{ if \(onMove\) onMove\(g\.dx\); \}/.test(edge)
+  && /onMove=\{onDragMove\}/.test(home6), true);
+t('מחווה שבוטלה מחזירה את העמוד',
+  /onPanResponderTerminate: \(\) => \{ if \(onCancel\) onCancel\(\); \}/.test(edge)
+  && /onCancel=\{\(\) => settleDrag\(false\)\}/.test(home6), true);
+t('העמוד צמוד לאצבע',
+  /dragX\.setValue\(d\.startX \+ x\)/.test(home6), true);
+t('המצב מתחלף רק כשהתנועה הגיעה ליעד',
+  /\}\)\.start\(\(\) => \{\s*\n\s*if \(commit\) goPage\(d\.dir\);/.test(home6),
+  true);
+t('מי שזז מצויר מעל, והסרגל נשאר מעל הכל',
+  /zIndex: 200, transform: \[\{translateX: dragX\}\]/.test(home6)
+  && /bottomNavWrap: \{[\s\S]{0,200}zIndex: 999/.test(home6), true);
+t('שלוש השכבות נבנות גם כתצוגה מקדימה',
+  /drag\.key === 'profile'/.test(home6)
+  && /drag\.key === 'support'/.test(home6)
+  && /drag\.key === 'search'/.test(home6), true);
+t('המקלדת לא קופצת באמצע גרירה',
+  /autoFocus=\{showSearchScreen\}/.test(home6)
+  && /phoneSearchRef\.current\?\.focus\(\)/.test(home6), true);
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

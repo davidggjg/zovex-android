@@ -15,6 +15,7 @@ import {
   RefreshControl,
   Dimensions,
   Animated,
+  Easing,
   AppState,
   Platform,
   BackHandler,
@@ -1410,6 +1411,8 @@ export default function HomeScreen({navigation, route}) {
   // חיפוש בטלוויזיה: המרובע נעצר על העטיפה, ולחיצה מרכזית מרימה את החסימה
   // ומעבירה focus לתיבה — כך המקלדת נפתחת דרך RN, שאמין יותר מפתיחה ידנית.
   const searchRef = useRef(null);
+  // שדה החיפוש של דף החיפוש בטלפון — ראה ההסבר ליד autoFocus שם.
+  const phoneSearchRef = useRef(null);
   const [searchTyping, setSearchTyping] = useState(false);
   // דף חיפוש ייעודי לטלפון בלבד (ראה showSearchScreen למטה, ליד PhoneSearchScreen).
   // בטלוויזיה הסרגל העליון נשאר כפי שהיה.
@@ -2117,12 +2120,18 @@ export default function HomeScreen({navigation, route}) {
   // עמודים בזמן שהסרגל מראה חמישה — כלומר שני מסלולים שונים לאותו
   // ניווט. עכשיו הסדר כאן זהה לסדר בסרגל, מימין לשמאל.
   const PAGES = ['home', 'search', 'favorites', 'profile', 'support'];
+  // שלושה מתוך החמישה הם שכבה שמצוירת *מעל* מסך הבית; "בית" ו"מועדפים"
+  // הם אותו מסך בסיס עם קטגוריה אחרת, ולכן הם אינם שכבה.
+  const OVERLAY_PAGE = {search: true, profile: true, support: true};
+  // הסדר כאן הוא סדר הבדיקה ולא סדר העמודים: החיפוש הוא שכבה שיכולה
+  // להיות פתוחה מעל כל קטגוריה, ולכן הוא נבדק לפני הקטגוריה.
+  const pageAt = useCallback(() => (
+    showSupportPage ? 4 : showProfile ? 3 : showSearchScreen ? 1
+      : category === 'מועדפים' ? 2 : 0
+  ), [showSupportPage, showProfile, showSearchScreen, category]);
+
   const goPage = useCallback(dir => {
-    // הסדר כאן הוא סדר הבדיקה ולא סדר העמודים: החיפוש הוא שכבה שיכולה
-    // להיות פתוחה מעל כל קטגוריה, ולכן הוא נבדק לפני הקטגוריה.
-    const at = showSupportPage ? 4 : showProfile ? 3 : showSearchScreen ? 1
-      : category === 'מועדפים' ? 2 : 0;
-    const next = PAGES[at + dir];
+    const next = PAGES[pageAt() + dir];
     if (!next) return;
     // יציאה מהחיפוש מנקה אותו — אותה סגירה בדיוק שהסרגל התחתון עושה,
     // ולא ניקוי חדש: שתי דרכים לצאת שמשאירות שני מצבים שונים הן בדיוק
@@ -2135,10 +2144,94 @@ export default function HomeScreen({navigation, route}) {
       setShowProfile(true); return;
     }
     setShowProfile(false);
-    if (next === 'search') { setShowSearchScreen(true); return; }
+    if (next === 'search') {
+      setShowSearchScreen(true);
+      // הדף כבר מצויר (תצוגה מקדימה של הגרירה), ולכן ‎autoFocus‎ לא ירוץ
+      // שוב — המיקוד מועמד כאן, אחרי שהמעבר הושלם.
+      setTimeout(() => phoneSearchRef.current?.focus(), 60);
+      return;
+    }
     setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
     clearSearchRef.current?.();
-  }, [showProfile, showSupportPage, showSearchScreen, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pageAt, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── העמוד נגרר עם האצבע ─────────────────────────────────────────────
+  //
+  // דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
+  // השנייה אלא שממש יזוז עם האצבע".
+  //
+  // ## מי זז
+  //
+  // חמשת העמודים אינם חמישה מסכים שיושבים זה לצד זה: "בית" ו"מועדפים"
+  // הם מסך הבסיס עם קטגוריה אחרת, ו"חיפוש", "פרופיל" ו"תמיכה" הן שכבות
+  // שמצוירות מעליו. לכן אי אפשר להזיז רצועה אחת של חמישה עמודים — מה
+  // שזז הוא תמיד **השכבה**:
+  //
+  //   • אם העמוד שאליו הולכים הוא שכבה — היא נכנסת מהצד שממנו האצבע
+  //     מושכת, ומכסה את מה שהיה.
+  //   • אם הוא מסך הבסיס — השכבה הנוכחית יוצאת לכיוון האצבע ומגלה אותו.
+  //
+  // בשני המקרים התרגום הוא ‎startX + dx‎, כלומר העמוד צמוד לאצבע לאורך
+  // כל הדרך. בעזיבה הוא ממשיך לאותה נקודה שאליה האצבע כבר הגיעה (170ms)
+  // ורק אז המצב מתחלף — ולכן אין קפיצה בין מה שרואים למה שקרה.
+  //
+  // ## למה zIndex 200
+  //
+  // סדר הציור בין השכבות קבוע בעץ (פרופיל לפני תמיכה), ובמעבר אחד —
+  // מהתמיכה חזרה לפרופיל — דווקא הפרופיל צריך להיות מעל. הרמה זמנית של
+  // מי שזז פותרת את זה בלי לגעת בסדר העץ. 200 ולא יותר: הסרגל התחתון
+  // (999) חייב להישאר מעל הכל, כמו בכל שאר האפליקציה.
+  const dragX = useRef(new Animated.Value(0)).current;
+  const [drag, setDrag] = useState(null);
+  const dragRef = useRef(null);
+
+  const clearDrag = useCallback(() => {
+    dragRef.current = null;
+    setDrag(null);
+    dragX.setValue(0);
+  }, [dragX]);
+
+  const onDragMove = useCallback(x => {
+    const dir = x > 0 ? 1 : x < 0 ? -1 : 0;
+    if (!dir) return;
+    let d = dragRef.current;
+    if (!d || d.dir !== dir) {
+      const from = pageAt();
+      const next = PAGES[from + dir];
+      // קצה השרשרת, או מעבר שאין בו שכבה שתזוז: לא גוררים כלום.
+      const key = next && (OVERLAY_PAGE[next] ? next : PAGES[from]);
+      if (!key || !OVERLAY_PAGE[key]) { clearDrag(); return; }
+      const enter = !!OVERLAY_PAGE[next];
+      d = {dir, key, enter, startX: enter ? -dir * SW : 0};
+      dragRef.current = d;
+      setDrag(d);
+    }
+    dragX.setValue(d.startX + x);
+  }, [pageAt, dragX, clearDrag]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const settleDrag = useCallback((commit, dir) => {
+    const d = dragRef.current;
+    if (!d) { if (commit && dir) goPage(dir); clearDrag(); return; }
+    dragRef.current = null;
+    Animated.timing(dragX, {
+      toValue: commit ? (d.enter ? 0 : d.dir * SW) : d.startX,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      if (commit) goPage(d.dir);
+      setDrag(null);
+      dragX.setValue(0);
+    });
+  }, [goPage, dragX, clearDrag]);
+
+  // ‎transform‎ רק למי שזז כרגע; לכל השאר אין סגנון נוסף בכלל, ולכן אין
+  // שום מצב שבו ערך ישן נשאר תקוע על עמוד שכבר במקומו.
+  const dragStyle = useCallback(k => (
+    drag && drag.key === k
+      ? {zIndex: 200, transform: [{translateX: dragX}]}
+      : null
+  ), [drag, dragX]);
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -2752,8 +2845,8 @@ export default function HomeScreen({navigation, route}) {
   // מצויר **לפני** BottomNav בעץ, ולכן הסרגל נשאר מעליו ונראה כל הזמן.
   // אין כאן ✕: היציאה היא לחיצה על לשונית אחרת, או "אחורה" — בדיוק כמו
   // בכל עמוד אחר. מרווח תחתון בגובה הסרגל, כדי שהשורה האחרונה לא תיחתך.
-  const ProfilePage = !IS_TV && showProfile && (
-    <View style={styles.profilePage}>
+  const ProfilePage = !IS_TV && (showProfile || (drag && drag.key === 'profile')) && (
+    <Animated.View style={[styles.profilePage, dragStyle('profile')]}>
       <View style={styles.profileHeader}>
         <Text style={styles.profileTitle}>פרופיל</Text>
       </View>
@@ -2766,11 +2859,11 @@ export default function HomeScreen({navigation, route}) {
         onSupport={openSupport}
         contentStyle={styles.profileBody}
       />
-    </View>
+    </Animated.View>
   );
 
-  const SupportPage = !IS_TV && showSupportPage && (
-    <View style={styles.profilePage}>
+  const SupportPage = !IS_TV && (showSupportPage || (drag && drag.key === 'support')) && (
+    <Animated.View style={[styles.profilePage, dragStyle('support')]}>
       <View style={styles.supportHeader}>
         <Text style={styles.profileTitle}>תמיכה וביקורות</Text>
         <Text style={styles.supportSub}>מה חושבים על ZOVEX, ואיך לדווח על תקלה</Text>
@@ -2783,7 +2876,7 @@ export default function HomeScreen({navigation, route}) {
         onNeedLogin={startSignIn}
         bottomInset={keyboardUp ? 0 : BOTTOM_CHROME}
       />
-    </View>
+    </Animated.View>
   );
 
   // ── העיצוב של דף החיפוש ─────────────────────────────────────────────
@@ -2799,14 +2892,18 @@ export default function HomeScreen({navigation, route}) {
   // האדום נשמר **רק** לצ'יפ שנבחר, ושורת מניין תוצאות שמסיימת את
   // אזור הסינון בקו דק. ההתנהגות לא נגעה: אותו ‎handleSearchChange‎,
   // אותם צ'יפים, אותה רשת ואותו ‎clearSearch‎.
-  const PhoneSearchScreen = !IS_TV && showSearchScreen && (
-    <View style={styles.searchScreen}>
+  const PhoneSearchScreen = !IS_TV && (showSearchScreen || (drag && drag.key === 'search')) && (
+    <Animated.View style={[styles.searchScreen, dragStyle('search')]}>
       <AuroraBackdrop height={300} />
       <View style={styles.searchScreenHeader}>
         <View style={styles.searchScreenInputWrap}>
           <Text style={styles.searchGlyph}>⌕</Text>
+          {/* ‎autoFocus‎ רק כשהדף באמת נפתח: בזמן גרירה הוא מצויר כתצוגה
+              מקדימה, ומקלדת שקופצת באמצע תנועה היא בדיוק מה שהורס אותה.
+              כשהגרירה מסתיימת במעבר, ‎goPage‎ מעמיד את המיקוד בעצמו. */}
           <TextInput
-            autoFocus
+            ref={phoneSearchRef}
+            autoFocus={showSearchScreen}
             style={styles.searchScreenInput}
             placeholder="מה בא לך לצפות בו?"
             placeholderTextColor="rgba(255,255,255,0.35)"
@@ -2919,12 +3016,14 @@ export default function HomeScreen({navigation, route}) {
           )
         }
       />
-    </View>
+    </Animated.View>
   );
 
   return (
     <EdgeSwipe style={styles.container} enabled={swipeEnabled} capture={swipeCapture}
-      onSwipe={goPage}>
+      onMove={onDragMove}
+      onCancel={() => settleDrag(false)}
+      onSwipe={dir => settleDrag(true, dir)}>
       {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
           רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
       <AuroraBackdrop />

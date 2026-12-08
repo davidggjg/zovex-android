@@ -48,10 +48,19 @@ export function isPageSwipe({x0, dx, dy, width}) {
   return nearEdge && Math.abs(dx) > MIN_MOVE && Math.abs(dx) > Math.abs(dy) * 2;
 }
 
+// ── הכיוון ───────────────────────────────────────────────────────────────
+//
+// דוד: "עשית את המעבר בין הפאנלים בצורה הפוכה, צריך לשנות את כיוון
+// האצבעות".
+//
+// הסרגל התחתון מסודר מימין לשמאל — בית, חיפוש, מועדפים, פרופיל, תמיכה —
+// כלומר העמוד הבא יושב **משמאל** לעמוד הנוכחי. כדי להביא אותו פנימה
+// מושכים את המסך ימינה, בדיוק כמו שמושכים דף ספר בעברית. קודם זה היה
+// הפוך, ולכן האצבע הלכה לכיוון אחד והמסך לכיוון השני.
 /** לאן ההחלקה הזו מובילה: 1 קדימה, ‎-1‎ אחורה, 0 לא מספיק. */
 export function swipeDirection(dx) {
-  if (dx <= -MIN_SWIPE) return 1;    // גרירה שמאלה → העמוד הבא
-  if (dx >= MIN_SWIPE) return -1;    // גרירה ימינה → העמוד הקודם
+  if (dx >= MIN_SWIPE) return 1;     // גרירה ימינה → העמוד הבא (שמאלה בסרגל)
+  if (dx <= -MIN_SWIPE) return -1;   // גרירה שמאלה → העמוד הקודם
   return 0;
 }
 
@@ -62,7 +71,19 @@ export function swipeDirection(dx) {
 // פירושו שאין שום דרך לצאת באצבע. ‎capture‎ נותן לקצה עדיפות על הילד,
 // ומופעל רק באותם מסכים. התנאי לא משתנה: גם ב-capture נתפסת רק החלקה
 // שמתחילה בשוליים, ולכן הילד ממשיך לקבל את כל השאר.
-export default function EdgeSwipe({onSwipe, enabled = true, capture = false, style, children}) {
+// ── ‎onMove‎ ו-‎onCancel‎: למה לא מספיק לדווח בסוף ────────────────────────
+//
+// דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
+// השנייה אלא שממש יזוז עם האצבע".
+//
+// קודם הרכיב הזה דיווח רק ברגע שהאצבע עוזבת, ולכן המסך היה מתחלף בבת
+// אחת אחרי שהתנועה כבר נגמרה — כלומר המשתמש עשה תנועה ואז, בנפרד, קרה
+// משהו. ‎onMove‎ מדווח את המרחק בכל פריים כדי שהעמוד ייגרר עם האצבע,
+// ו-‎onCancel‎ מדווח שהמחווה נגמרה בלי מעבר (קצרה מדי, או שמערכת ההפעלה
+// לקחה את התנועה) כדי שמי שמצייר יחזיר את העמוד למקומו.
+export default function EdgeSwipe({
+  onSwipe, onMove, onCancel, enabled = true, capture = false, style, children,
+}) {
   const responder = useMemo(
     () => {
       const claim = (_e, g) =>
@@ -76,14 +97,19 @@ export default function EdgeSwipe({onSwipe, enabled = true, capture = false, sty
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponderCapture: capture ? claim : () => false,
         onMoveShouldSetPanResponder: claim,
+        onPanResponderMove: (_e, g) => { if (onMove) onMove(g.dx); },
         onPanResponderRelease: (_e, g) => {
           const d = swipeDirection(g.dx);
-          if (d) onSwipe(d);
+          if (d) onSwipe(d, g.dx);
+          else if (onCancel) onCancel();
         },
+        // המערכת לקחה את התנועה (למשל מחוות "חזור" של אנדרואיד). בלי
+        // הענף הזה העמוד היה נשאר תקוע באמצע הדרך.
+        onPanResponderTerminate: () => { if (onCancel) onCancel(); },
         onPanResponderTerminationRequest: () => false,
       });
     },
-    [enabled, capture, onSwipe],
+    [enabled, capture, onSwipe, onMove, onCancel],
   );
 
   return (

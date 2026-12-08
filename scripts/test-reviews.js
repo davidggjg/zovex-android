@@ -188,12 +188,13 @@ t('עמוד התמיכה יושב מתחת לסרגל התחתון, כמו הפ�
   const home = strip(read('src/screens/HomeScreen.js'));
   ok(!/navigation\.navigate\('Support'/.test(home),
      'ניווט למסך נפרד מעלים את הסרגל התחתון');
-  ok(/const SupportPage = !IS_TV && showSupportPage/.test(home),
-     'העמוד חייב להיות רכיב של מסך הבית');
+  ok(/const SupportPage = !IS_TV && \(showSupportPage \|\| \(drag && drag\.key === 'support'\)\)/.test(home),
+     'העמוד חייב להיות רכיב של מסך הבית (ולהיבנות גם כתצוגה מקדימה בזמן גרירה)');
   const order = [home.indexOf('{SupportPage}'), home.indexOf('{BottomNav}')];
   ok(order[0] > 0 && order[1] > order[0],
      'העמוד חייב להיות מצויר לפני הסרגל, אחרת הסרגל מתחתיו');
-  ok(/style=\{styles\.profilePage\}/.test(home.slice(home.indexOf('const SupportPage'))),
+  ok(/style=\{\[styles\.profilePage, dragStyle\('support'\)\]\}/
+       .test(home.slice(home.indexOf('const SupportPage'))),
      'אותו מכל בדיוק כמו עמוד הפרופיל — zIndex נמוך מהסרגל');
   ok(/bottomInset=\{keyboardUp \? 0 : BOTTOM_CHROME\}/.test(home),
      'ריפוד בגובה הסרגל, ויורד איתו כשהמקלדת עולה');

@@ -132,6 +132,14 @@ Module._extensions['.js']=function(mod,file){
     configFile:false,babelrc:false}).code;
   mod._compile(code,file);
 };
+// ── require של תמונה ──────────────────────────────────────────────────
+// ב-Metro ‎require('x.png')‎ מוחזר כמזהה נכס, לא כמודול JS. ל-Node אין
+// מטפל לסיומת הזו והוא נופל חזרה ל-‎.js‎ — כלומר מנסה להריץ את ה-PNG
+// כקוד ונשבר על התו הראשון. מאז שמסך העדכון מציג את הסמל האמיתי, זה
+// מפיל את כל הבדיקה הזו ולא רק אותו.
+for (const e of ['.png','.jpg','.jpeg','.gif','.webp','.svg'])
+  Module._extensions[e]=function(mod){mod.exports=1;};
+
 global.fetch=()=>Promise.reject(new Error('no net'));
 
 function scan(node,parent='root',out=[]){
