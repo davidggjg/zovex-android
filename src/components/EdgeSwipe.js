@@ -55,25 +55,35 @@ export function swipeDirection(dx) {
   return 0;
 }
 
-export default function EdgeSwipe({onSwipe, enabled = true, style, children}) {
+// ── ‎capture‎: מי נשאל ראשון ──────────────────────────────────────────────
+//
+// ברירת המחדל היא bubble, מהסיבה שלמעלה. אבל יש מסכים שכל שטחם מכוסה
+// בילד שתופס החלקות אופקיות — דפדוף הלשוניות של התמיכה — ושם bubble
+// פירושו שאין שום דרך לצאת באצבע. ‎capture‎ נותן לקצה עדיפות על הילד,
+// ומופעל רק באותם מסכים. התנאי לא משתנה: גם ב-capture נתפסת רק החלקה
+// שמתחילה בשוליים, ולכן הילד ממשיך לקבל את כל השאר.
+export default function EdgeSwipe({onSwipe, enabled = true, capture = false, style, children}) {
   const responder = useMemo(
-    () =>
-      PanResponder.create({
+    () => {
+      const claim = (_e, g) =>
+        !!enabled &&
+        isPageSwipe({
+          x0: g.x0, dx: g.dx, dy: g.dy,
+          width: Dimensions.get('window').width,
+        });
+      return PanResponder.create({
         // לא תופסים על נגיעה: לחיצה על כרטיס חייבת להישאר לחיצה.
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_e, g) =>
-          !!enabled &&
-          isPageSwipe({
-            x0: g.x0, dx: g.dx, dy: g.dy,
-            width: Dimensions.get('window').width,
-          }),
+        onMoveShouldSetPanResponderCapture: capture ? claim : () => false,
+        onMoveShouldSetPanResponder: claim,
         onPanResponderRelease: (_e, g) => {
           const d = swipeDirection(g.dx);
           if (d) onSwipe(d);
         },
         onPanResponderTerminationRequest: () => false,
-      }),
-    [enabled, onSwipe],
+      });
+    },
+    [enabled, capture, onSwipe],
   );
 
   return (

@@ -1286,7 +1286,12 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
           ) : (
             <View style={styles.noThumb}><Text style={styles.thumbEmoji}>{isLive ? '📡' : '🎬'}</Text></View>
           )}
-          {item.isSeries && <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>}
+          {/* ── למה אין כאן יותר תג "סדרה" ────────────────────────────
+              דוד: "שיהיה כתוב על כל אחד מהם סרט או סדרה רק למטה, לא גם
+              על התמונה". התג על הפוסטר והשורה מתחתיו אמרו את אותו דבר
+              פעמיים, והאחד מהם כיסה את התמונה.
+              ‎LIVE‎ נשאר: הוא לא סוג הפריט אלא מצב — "זה משודר עכשיו" —
+              והוא משנה מה קורה בלחיצה. */}
           {isLive && <View style={[styles.badge, styles.liveBadge]}><Text style={styles.badgeText}>🔴 LIVE</Text></View>}
           {/* פרק בודד — בהורדות, בהמשך צפייה ובמועדפים. השם שלו הוא שם הסדרה,
               ולכן בלי השורה הזו עשרה פרקים שהורדו נראו כעשרה כרטיסים זהים.
@@ -2105,11 +2110,24 @@ export default function HomeScreen({navigation, route}) {
   // רגיל: עכשיו יש לה לשונית פעילה בסרגל ו"אחורה" שמחזיר ממנה, כלומר
   // היא ניתנת לביטול בדיוק כמו הפרופיל. החיפוש נשאר מחוץ לשרשרת — הוא
   // שכבה עם סגירה משלו.
-  const PAGES = ['home', 'favorites', 'profile', 'support'];
+  //
+  // ── חמישה עמודים, בדיוק כמו בסרגל ──────────────────────────────────
+  // דוד: "שיהיה אפשר לעבור עם האצבע בין פאנל לפאנל... בכל חמשת
+  // הפאנלים". החיפוש והתמיכה היו מחוץ לשרשרת, ולכן האצבע עצרה בשלושה
+  // עמודים בזמן שהסרגל מראה חמישה — כלומר שני מסלולים שונים לאותו
+  // ניווט. עכשיו הסדר כאן זהה לסדר בסרגל, מימין לשמאל.
+  const PAGES = ['home', 'search', 'favorites', 'profile', 'support'];
   const goPage = useCallback(dir => {
-    const at = showSupportPage ? 3 : showProfile ? 2 : category === 'מועדפים' ? 1 : 0;
+    // הסדר כאן הוא סדר הבדיקה ולא סדר העמודים: החיפוש הוא שכבה שיכולה
+    // להיות פתוחה מעל כל קטגוריה, ולכן הוא נבדק לפני הקטגוריה.
+    const at = showSupportPage ? 4 : showProfile ? 3 : showSearchScreen ? 1
+      : category === 'מועדפים' ? 2 : 0;
     const next = PAGES[at + dir];
     if (!next) return;
+    // יציאה מהחיפוש מנקה אותו — אותה סגירה בדיוק שהסרגל התחתון עושה,
+    // ולא ניקוי חדש: שתי דרכים לצאת שמשאירות שני מצבים שונים הן בדיוק
+    // איך שמגיעים למסך חיפוש ריק עם צ'יפ שנשאר דלוק.
+    if (next !== 'search') closeSearchScreenRef.current?.();
     if (next === 'support') { setShowProfile(false); setShowSupportPage(true); return; }
     setShowSupportPage(false);
     if (next === 'profile') {
@@ -2117,9 +2135,10 @@ export default function HomeScreen({navigation, route}) {
       setShowProfile(true); return;
     }
     setShowProfile(false);
+    if (next === 'search') { setShowSearchScreen(true); return; }
     setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
     clearSearchRef.current?.();
-  }, [showProfile, showSupportPage, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showProfile, showSupportPage, showSearchScreen, category, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -2577,13 +2596,19 @@ export default function HomeScreen({navigation, route}) {
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
   closeSearchScreenRef.current = closeSearchScreen;
-  // כשמשהו פתוח מעל המסך, החלקה שייכת לו ולא לניווט.
-  // ‎!showSupportPage‎: בתוך התמיכה ההחלקה שייכת לשלוש הלשוניות שלה.
-  // EdgeSwipe תופס בשלב ה-capture, כלומר הוא היה בולע כל החלקה שמתחילה
-  // ב-32 הפיקסלים שבקצה — ושם בדיוק האצבע מתחילה כשמדפדפים. היציאה
-  // מהתמיכה נשארת מה שהיא: הסרגל התחתון ו"אחורה".
-  const swipeEnabled = !IS_TV && !showSearchScreen && !detailItem && !showSupportPage &&
+  // ── מתי האצבע מנווטת בין עמודים ─────────────────────────────────
+  // חלון שפתוח *מעל* המסך (פרטי פריט, ערוץ חי, קטגוריות, תרומה) בולע
+  // את ההחלקה — שם היא שייכת לו. חמשת העמודים עצמם כולם בשרשרת.
+  const swipeEnabled = !IS_TV && !detailItem &&
                        !liveChannel && !showCatModal && !showSupport && !showDonation;
+  // ── למה דווקא בתמיכה תופסים לפני הילדים ─────────────────────────
+  // בתמיכה יושב דפדוף אופקי משלה שתופס את כל רוחב המסך, כולל 32
+  // הפיקסלים שבקצה. בשלב הרגיל (bubble) הוא תמיד היה מנצח, ולכן לא
+  // הייתה שום דרך לצאת מהתמיכה באצבע. ‎capture‎ נותן לקצה עדיפות שם
+  // ושם בלבד: בתוך התמיכה מדפדפים בין הלשוניות בכל מקום חוץ מהקצה,
+  // ומהקצה יוצאים לפרופיל. במסך הבית זה נשאר הפוך — הבאנר והשורות
+  // מקבלים את האצבע ראשונים, וזה מה שדוד ביקש במפורש.
+  const swipeCapture = showSupportPage;
 
   // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
   const BottomNav = !IS_TV && !keyboardUp && (
@@ -2898,7 +2923,8 @@ export default function HomeScreen({navigation, route}) {
   );
 
   return (
-    <EdgeSwipe style={styles.container} enabled={swipeEnabled} onSwipe={goPage}>
+    <EdgeSwipe style={styles.container} enabled={swipeEnabled} capture={swipeCapture}
+      onSwipe={goPage}>
       {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
           רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
       <AuroraBackdrop />
@@ -3443,7 +3469,26 @@ const styles = StyleSheet.create(tvStyles({
   // חדשה, פס צר ומעוגל נותן אפקט דומה בעלות אפסית.
   liveIconWrap: {marginLeft: 8, justifyContent: 'center'},
   rowTitle: {color: colors.text, fontSize: font.section + 1, fontWeight: '800', textAlign: 'right', letterSpacing: 0.2},
-  rowList: {paddingHorizontal: 10 + OVERSCAN_X},
+  // ── למה flexGrow כאן ────────────────────────────────────────────
+  //
+  // דוד שלח סרטון של "המשך צפייה": שני כרטיסים שקופצים בין צד ימין
+  // לצד שמאל של השורה, בלי שנגעו בהם. מדידה על הסרטון פריים-פריים
+  // מראה בדיוק שני מצבים — תוכן צמוד ימין ותוכן צמוד שמאל — ומעבר
+  // חד ביניהם, בלי שום תנועה באמצע.
+  //
+  // הסיבה: שורה עם שני כרטיסים (≈240dp) צרה מהמסך (≈390dp), ולכן
+  // ל-ScrollView יש 150dp של אוויר, והיישור של התוכן בתוך האוויר הזה
+  // נקבע בשכבה הנייטיבית — שם כיוון הפריסה של המכשיר הוא עברית, כלומר
+  // RTL. בכל פעם שהרשימה נבנית מחדש (וזו בדיוק "המשך צפייה": כל חזרה
+  // מהנגן משנה את ההיסטוריה), התוכן נמדד שוב ולרגע הוא יושב בקצה השני.
+  // שורה מלאה לא סובלת מזה כי אין בה אוויר לקפוץ בתוכו.
+  //
+  // ‎flexGrow: 1‎ נותן למיכל התוכן את רוחב המסך גם כשיש בו שני כרטיסים,
+  // כלומר אין יותר אוויר ואין מה ליישר; ‎justifyContent: 'flex-end'‎
+  // משאיר את הכרטיסים בצד שבו הם נראים היום. בשורה מלאה לשניהם אין
+  // שום השפעה — אין מקום פנוי.
+  rowList: {paddingHorizontal: 10 + OVERSCAN_X, flexGrow: 1,
+            justifyContent: 'flex-end'},
 
   // ── Card ──
   // 14 ולא 10: אותו רדיוס עיגול שכבר כויל באתר (.zv-card__art), כדי

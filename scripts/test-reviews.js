@@ -251,10 +251,19 @@ t('לשונית נטענת רק כשמגיעים אליה', () => {
      'שלוש לשוניות שנטענות יחד = שלוש בקשות לשרת בכל פתיחה');
   ok(/!seen\[t\.k\] \? null/.test(support), 'הטעינה אינה עצלה');
 });
-t('ההחלקה בתוך התמיכה לא נלחמת בהחלקה בין העמודים', () => {
+// ── מי מקבל את האצבע בתוך התמיכה ────────────────────────────────────
+// הדפדוף של שלוש הלשוניות תופס את כל רוחב המסך, ולכן בלי יוצא מן הכלל
+// לקצה לא הייתה שום דרך לצאת מהתמיכה באצבע. היוצא מן הכלל צר: רק
+// החלקה שמתחילה ב-32 הפיקסלים שבשוליים, ורק במסך הזה.
+t('מהתמיכה יוצאים מהקצה, ומדפדפים בכל שאר השטח', () => {
   const home = strip(read('src/screens/HomeScreen.js'));
-  ok(/!showSupportPage &&/.test(home.slice(home.indexOf('const swipeEnabled'))),
-     'EdgeSwipe תופס בשלב capture ובולע את הדפדוף בקצוות');
+  ok(/const swipeCapture = showSupportPage;/.test(home),
+     'בלי capture בתמיכה הדפדוף הפנימי בולע כל החלקה ואין יציאה באצבע');
+  ok(/capture=\{swipeCapture\}/.test(home), 'ה-prop לא מחובר');
+  const edge = strip(read('src/components/EdgeSwipe.js'));
+  ok(/capture = false/.test(edge), 'ברירת המחדל חייבת להישאר bubble');
+  ok(/onMoveShouldSetPanResponderCapture: capture \? claim : \(\) => false/.test(edge),
+     'capture חייב להיות אותו תנאי קצה בדיוק, אחרת הוא גוזל שורות');
 });
 
 // ── סדר הסרגל התחתון ────────────────────────────────────────────────────
@@ -278,10 +287,17 @@ t('סדר הלשוניות על המסך, מימין לשמאל: בית, חיפ�
   eq(order.slice().reverse(), ['בית', 'חיפוש', 'מועדפים', 'פרופיל', 'תמיכה'],
      'הסדר שנראה על המסך (מימין לשמאל) אינו מה שנקבע');
 });
-t('סדר ההחלקה תואם את סדר הסרגל', () => {
+t('סדר ההחלקה תואם את סדר הסרגל, בכל חמשת העמודים', () => {
   const home = strip(read('src/screens/HomeScreen.js'));
-  ok(/const PAGES = \['home', 'favorites', 'profile', 'support'\]/.test(home),
+  ok(/const PAGES = \['home', 'search', 'favorites', 'profile', 'support'\]/.test(home),
      'ההחלקה והסרגל חייבים להסכים על הסדר, אחרת החלקה מרגישה שבורה');
+  ok(/showSupportPage \? 4 : showProfile \? 3 : showSearchScreen \? 1/.test(home),
+     'החיפוש הוא שכבה מעל קטגוריה, ולכן הוא נבדק לפניה');
+  ok(/if \(next !== 'search'\) closeSearchScreenRef\.current\?\.\(\);/.test(home),
+     'יציאה מהחיפוש חייבת לנקות אותו כמו שהסרגל מנקה');
+  const sw = home.slice(home.indexOf('const swipeEnabled'), home.indexOf('const swipeCapture'));
+  ok(!/showSearchScreen/.test(sw) && !/showSupportPage/.test(sw),
+     'שני העמודים האלה חייבים להיות בשרשרת, לא מחוצה לה');
 });
 t('אין "הרשימה שלי" ואין "שלי" בסרגל', () => {
   const home = strip(read('src/screens/HomeScreen.js'));

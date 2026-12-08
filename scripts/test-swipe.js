@@ -72,9 +72,13 @@ console.log('\n5. מי מקבל את האצבע קודם');
 // הבאנר שיש לו PanResponder משלו, וגם זו שעל שורה אופקית. בשלב ה-bubble
 // הילד נשאל ראשון, והעטיפה מקבלת רק מה שאף אחד לא רצה.
 const edge = fs.readFileSync(path.join(root, 'src/components/EdgeSwipe.js'), 'utf8');
-t('התביעה היא ב-bubble ולא ב-capture',
-  /onMoveShouldSetPanResponder:/.test(edge)
-  && !/onMoveShouldSetPanResponderCapture/.test(edge), true);
+t('ברירת המחדל היא bubble',
+  /capture = false/.test(edge)
+  && /onMoveShouldSetPanResponderCapture: capture \? claim : \(\) => false/.test(edge)
+  && /onMoveShouldSetPanResponder: claim/.test(edge), true);
+// תנאי אחר ל-capture היה גוזל לשורות את ההחלקה בדיוק כמו קודם.
+t('גם ב-capture נתפסת רק החלקה מהקצה',
+  /const claim = \(_e, g\) =>[\s\S]{0,160}isPageSwipe\(/.test(edge), true);
 t('נגיעה בלי תנועה לא נתבעת בכלל',
   /onStartShouldSetPanResponder: \(\) => false/.test(edge), true);
 
