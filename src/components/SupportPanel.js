@@ -304,6 +304,19 @@ const ReviewsTab = memo(function ReviewsTab({uid, bottomInset}) {
       contentContainerStyle={[styles.scroll, {paddingBottom: bottomInset + spacing.xxxl}]}
       showsVerticalScrollIndicator={false}>
       <SummaryCard summary={summary} />
+      {/* ── למה כותרת לרשימה ───────────────────────────────────────────
+          בלעדיה הדירוג הכללי והביקורות הן ערימה אחת של כרטיסים שנראים
+          אותו דבר, ואי אפשר לדעת איפה נגמר הסיכום ואיפה מתחילות הדעות.
+          המספר הוא ‎items.length‎ — אותה רשימה שמצוירת מתחת, בלי שום
+          קריאה או חישוב נוסף. */}
+      {items.length > 0 ? (
+        <View style={styles.listHead}>
+          <Text style={styles.listHeadTitle}>מה אנשים אומרים</Text>
+          <Text style={styles.listHeadCount}>
+            {items.length === 1 ? 'ביקורת אחת' : `${items.length} ביקורות`}
+          </Text>
+        </View>
+      ) : null}
       {items.length === 0 ? (
         <View style={styles.emptyCard}>
           <View style={styles.rule} />
@@ -348,18 +361,50 @@ function SummaryCard({summary}) {
   );
 }
 
+// ── צבע לאווטאר של מי שאין לו תמונה ─────────────────────────────────
+//
+// עיגול אפור עם אות הוא מה שמייצר את הרושם של "רשימה עצובה": חמישה
+// כרטיסים זהים, ובכל אחד אותו עיגול. הצבע נגזר מהשם בלבד — אותו משתמש
+// מקבל תמיד את אותו צבע, בכל מכשיר ובכל פתיחה, בלי שום נתון חדש
+// ובלי שמירה של כלום. כל הגוונים כהים דיים כדי שאות לבנה תיקרא עליהם.
+const AVATAR_COLORS = [
+  '#3B5BDB', '#2F9E44', '#9C36B5', '#0B7285', '#B35C00', '#C2255C',
+];
+function avatarColor(name) {
+  const t = String(name || '');
+  let h = 0;
+  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
+// ── כרטיס ביקורת ────────────────────────────────────────────────────
+//
+// דוד: "תסדר את הקטע של איך שהביקורת של האנשים מופיע בצורה הרבה יותר
+// יפה ומקצועית".
+//
+// מה היה: שם, ומתחתיו שורה אחת שבה נדחסו הכוכבים, נקודה מפרידה והזמן.
+// שלושה סוגי מידע באותו גובה ובאותו גודל — ולכן אין היררכיה, והעין לא
+// יודעת מה הדבר החשוב. התגית "הביקורת שלי" ישבה מעל הכל ודחפה את
+// הכרטיס כולו למטה.
+//
+// מה עכשיו, וזו התבנית המקובלת בכל חנות אפליקציות: שלוש עמודות בשורה
+// העליונה — אווטאר בימין (שם העין מתחילה), שם ודירוג באמצע, וזמן בקצה
+// הנגדי. הדירוג מקבל גם מספר לצד הכוכבים, כי "4.0" נקרא מיד ואילו
+// ספירת כוכבים דורשת רגע. הטקסט מתחיל בשורה חדשה עם אוויר מעליו.
+//
+// שום דבר בנתונים לא השתנה: אותם שדות בדיוק (‎name‎, ‎picture‎, ‎rating‎,
+// ‎ts‎, ‎edited_ts‎, ‎text‎), אותו ‎timeAgo‎, ואותו ‎mine‎ שמגיע מבחוץ.
 function ReviewCard({r, mine}) {
   const initial = (r.name || '•').trim().charAt(0);
+  const rating = Number(r.rating) || 0;
   return (
     <View style={[styles.card, mine && styles.cardMine]}>
-      {mine ? (
-        <View style={styles.mineTag}><Text style={styles.mineTagTxt}>הביקורת שלי</Text></View>
-      ) : null}
       <View style={styles.cardTop}>
         {r.picture ? (
           <Image source={{uri: r.picture}} style={styles.avatar} />
         ) : (
-          <View style={[styles.avatar, styles.avatarFallback]}>
+          <View style={[styles.avatar, styles.avatarFallback,
+                        {backgroundColor: avatarColor(r.name)}]}>
             <Text style={styles.avatarTxt}>{initial}</Text>
           </View>
         )}
@@ -368,11 +413,20 @@ function ReviewCard({r, mine}) {
             {r.name || 'משתמש ZOVEX'}
           </Text>
           <View style={styles.cardMeta}>
-            <StarRow value={Number(r.rating) || 0} size={11} />
-            <Text style={styles.dot}>·</Text>
-            <Text style={styles.cardTime}>{timeAgo(r.ts)}</Text>
-            {r.edited_ts ? <Text style={styles.cardTime}>· נערך</Text> : null}
+            <StarRow value={rating} size={12} />
+            {rating ? (
+              <Text style={styles.cardRateNum}>{rating.toFixed(1)}</Text>
+            ) : null}
           </View>
+        </View>
+        <View style={styles.cardSide}>
+          <Text style={styles.cardTime}>{timeAgo(r.ts)}</Text>
+          {r.edited_ts ? <Text style={styles.cardTime}>נערך</Text> : null}
+          {mine ? (
+            <View style={styles.mineTag}>
+              <Text style={styles.mineTagTxt}>שלי</Text>
+            </View>
+          ) : null}
         </View>
       </View>
       {r.text ? <Text style={styles.cardTxt}>{r.text}</Text> : null}
@@ -721,30 +775,47 @@ const styles = StyleSheet.create(tvStyles({
                backgroundColor: colors.glassBorder, marginVertical: 4},
   sumRight: {flex: 1},
 
+  // ── כותרת הרשימה ──────────────────────────────────────────────────
+  listHead: {flexDirection: 'row-reverse', alignItems: 'center',
+             justifyContent: 'space-between', paddingHorizontal: 2,
+             paddingTop: spacing.sm},
+  listHeadTitle: {color: colors.text, fontSize: font.cardTitle,
+                  fontWeight: font.weightBold},
+  listHeadCount: {color: colors.textMuted, fontSize: font.caption,
+                  fontWeight: font.weightMed},
+
   // ── כרטיס ─────────────────────────────────────────────────────────
-  card: {backgroundColor: colors.surface, borderRadius: 18,
-         padding: spacing.lg, gap: 6,
-         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
-         ...topLight(0.07)},
-  cardMine: {borderColor: colors.primary},
-  mineTag: {alignSelf: 'flex-end', backgroundColor: colors.focusTint,
-            borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3,
-            marginBottom: 2},
-  mineTagTxt: {color: colors.primaryHi, fontSize: font.caption,
+  // בלי ‎topLight‎ כאן, בכוונה: על כרטיס אחד זה עומק, על עשרים כרטיסים
+  // זהים זה עשרים משטחים מוארים שמתחרים על אותה תשומת לב. ההארה נשארת
+  // על כרטיס הסיכום בלבד, וזה מה שאומר "זה הכרטיס החשוב".
+  card: {backgroundColor: colors.surface, borderRadius: 16,
+         padding: spacing.lg,
+         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  cardMine: {borderColor: colors.primary, backgroundColor: colors.surfaceElevated},
+  mineTag: {backgroundColor: colors.focusTint, borderRadius: radius.pill,
+            paddingHorizontal: 8, paddingVertical: 2, marginTop: 2},
+  mineTagTxt: {color: colors.primaryHi, fontSize: 10,
                fontWeight: font.weightBold},
-  cardTop: {flexDirection: 'row-reverse', alignItems: 'center', gap: spacing.md},
-  avatar: {width: 40, height: 40, borderRadius: 20,
+  // ‎flex-start‎ ולא ‎center‎: שם ארוך שנשבר לשתי שורות היה מזיז את
+  // האווטאר ואת הזמן למטה, כלומר שלוש עמודות שמתיישרות אחרת בכל כרטיס.
+  cardTop: {flexDirection: 'row-reverse', alignItems: 'flex-start',
+            gap: spacing.md},
+  avatar: {width: 42, height: 42, borderRadius: 21,
            backgroundColor: colors.surfaceElevated,
            borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  avatarFallback: {alignItems: 'center', justifyContent: 'center'},
-  avatarTxt: {color: colors.text, fontSize: font.body, fontWeight: font.weightBold},
+  avatarFallback: {alignItems: 'center', justifyContent: 'center',
+                   borderColor: 'rgba(255,255,255,0.18)'},
+  avatarTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
   cardName: {color: colors.text, fontSize: font.cardTitle, fontWeight: font.weightBold,
              textAlign: 'right'},
-  cardMeta: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 4},
-  dot: {color: colors.textMuted, fontSize: font.caption},
-  cardTime: {color: colors.textMuted, fontSize: font.caption},
-  cardTxt: {color: colors.textSecondary, fontSize: font.body, lineHeight: 22,
-            textAlign: 'right', marginTop: 8},
+  cardMeta: {flexDirection: 'row-reverse', alignItems: 'center', gap: 7, marginTop: 5},
+  // המספר לצד הכוכבים: "4.0" נקרא במבט, ספירת כוכבים דורשת רגע.
+  cardRateNum: {color: colors.textSecondary, fontSize: font.caption,
+                fontWeight: font.weightBold},
+  cardSide: {alignItems: 'flex-start', gap: 2, paddingTop: 1},
+  cardTime: {color: colors.textMuted, fontSize: font.caption, textAlign: 'left'},
+  cardTxt: {color: colors.textSecondary, fontSize: font.body, lineHeight: 23,
+            textAlign: 'right', marginTop: spacing.md},
 
   emptyCard: {backgroundColor: colors.surface, borderRadius: 18,
               padding: spacing.xxl, alignItems: 'center', gap: 10,

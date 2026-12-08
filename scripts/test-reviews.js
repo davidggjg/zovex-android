@@ -369,5 +369,37 @@ t('אורך הביקורת מוגבל בשני הצדדים', () => {
   ok(/MAX_TEXT = 600/.test(read('server/reviews_router.py')), 'אין הגבלה בשרת');
 });
 
+// ── איך ביקורת נראית ─────────────────────────────────────────────────
+// דוד: "תסדר את הקטע של איך שהביקורת של האנשים מופיע בצורה הרבה יותר
+// יפה ומקצועית". הבדיקות נועלות את המבנה, לא את הטעם.
+t('הכרטיס בנוי משלוש עמודות', () => {
+  ok(/cardTop: \{flexDirection: 'row-reverse', alignItems: 'flex-start'/.test(support),
+     'יישור למרכז מזיז את האווטאר ואת הזמן כששם נשבר לשתי שורות');
+  ok(/styles\.cardSide/.test(support) && /cardSide: \{alignItems: 'flex-start'/.test(support),
+     'הזמן צריך עמודה בקצה הנגדי, לא להידחס מתחת לשם');
+});
+t('לדירוג יש גם מספר, לא רק כוכבים', () => {
+  ok(/cardRateNum/.test(support) && /rating\.toFixed\(1\)/.test(support),
+     '"4.0" נקרא במבט; ספירת כוכבים דורשת רגע');
+});
+t('אווטאר בלי תמונה מקבל צבע מהשם', () => {
+  ok(/function avatarColor\(name\)/.test(support)
+     && /AVATAR_COLORS\[h % AVATAR_COLORS\.length\]/.test(support),
+     'עיגול אפור זהה בכל כרטיס הוא מה שנראה "עצוב"');
+  ok(!/Math\.random/.test(support),
+     'צבע מוגרל היה משתנה בכל רינדור — אותו משתמש חייב אותו צבע');
+});
+t('ההארה נשמרת לכרטיס הסיכום בלבד', () => {
+  const card = support.match(/card: \{[^}]*\}/);
+  ok(!!card && !/topLight/.test(card[0]),
+     'עשרים משטחים מוארים זהים מבטלים זה את זה');
+  ok(/sumCard: \{[\s\S]{0,400}topLight/.test(support), 'הסיכום איבד את העומק');
+});
+t('לרשימה יש כותרת ומניין', () => {
+  ok(/listHead/.test(support) && /מה אנשים אומרים/.test(support), 'אין כותרת');
+  ok(/items\.length === 1 \? 'ביקורת אחת'/.test(support),
+     'המניין נגזר מאותה רשימה שמצוירת, בלי קריאה נוספת');
+});
+
 console.log(`\nreviews: ${pass} עברו, ${fail} נכשלו`);
 process.exit(fail ? 1 : 0);

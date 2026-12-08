@@ -23,7 +23,7 @@ import {
   NativeModules,
   Keyboard,
 } from 'react-native';
-import {tvStyles, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
+import {tvStyles, ts, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
 import {setCurrentEmail} from '../api/access';
 import {setGoogleSub} from '../api/userStore';
@@ -122,6 +122,42 @@ const OverlayWrap = IS_TV
 // לה — האריח השישי נדחף החוצה והרשת נשברת.
 const CARD_W = Math.floor((SW - 16 - 2 * OVERSCAN_X - NUM_COLS * 10) / NUM_COLS);
 const CARD_H = Math.floor(CARD_W * 1.48);
+
+// ── למה המידות האלה יושבות כאן ולא בתוך הסגנונות ────────────────────
+//
+// דוד: "בהמשך צפייה יש באג קטן, זה זז טיפה בצורה לא צפויה".
+//
+// שתי סיבות, ושתיהן אותו שורש — מקום אחד מחשב מידה ומקום אחר מניח
+// מידה אחרת:
+//
+// 1. ‎getItemLayout‎ של השורות האופקיות הצהיר שכל פריט תופס ‎CARD_W + 10‎,
+//    אבל ‎cardShadow‎ מוסיף ‎marginHorizontal: 3‎ בכל צד — כלומר הרוחב
+//    האמיתי הוא ‎CARD_W + 6‎. ההפרש הוא 4dp לפריט, והוא **מצטבר**: בפריט
+//    העשירי ה-FlatList חושב שהוא 40dp ימינה ממקום הימצאו. מכאן גם
+//    ההיעלמות וההופעה בטיימינג לא נכון (removeClippedSubviews עובד לפי
+//    אותו חישוב), וגם התזוזה הקטנה כשהרשימה מרנדרת אצווה חדשה.
+//    שורת "המשך צפייה" היא זו שבה זה בולט, כי היא היחידה שנבנית מחדש
+//    בכל חזרה מהנגן — ‎history‎ משתנה, וה-‎useMemo‎ מחזיר פריטים חדשים.
+//
+// 2. גובה הכרטיס לא היה קבוע: שם בשורה אחת מול שם בשתיים, ושורת meta
+//    שמופיעה רק למי שיש לו שנה או דירוג. גובה שורה אופקית הוא גובה
+//    הכרטיס הגבוה **שמחובר כרגע**, ולכן כרטיס גבוה שנגלל פנימה הגביה
+//    את השורה ודחף את כל מה שמתחתיה למטה. זה לא נראה כמו שינוי גובה —
+//    זה נראה כמו תזוזה.
+//
+// עכשיו המרווח הוא קבוע אחד שגם הסגנון וגם ‎getItemLayout‎ קוראים, וגוש
+// הטקסט של הכרטיס הוא בגובה קבוע.
+const CARD_MARGIN = 3;                                // בכל צד של cardShadow
+const CARD_STRIDE = CARD_W + 2 * ts(CARD_MARGIN);     // מה שפריט תופס באמת
+// ‎ts‎ ולא מספר חשוף: ‎height‎ אינו מוכפל ב-tvStyles (ראה ההסבר שם), ולכן
+// גוש בגובה קבוע היה נשאר קטן בטלוויזיה בעוד הגופן שבתוכו הוכפל.
+const CARD_TITLE_LH = Math.round(font.cardTitle * 1.26);   // 19 / 21
+const CARD_META_H = 16;
+// גובה השם נקבע לשתי שורות תמיד, ולא רק הגוש כולו: אחרת שורת ה-meta
+// הייתה נדבקת לשם בן שורה אחת ויורדת אצל שם בן שתיים, כלומר אותה שורה
+// בשני גבהים שונים בתוך אותה שורת כרטיסים.
+const CARD_TITLE_H = ts(5 + CARD_TITLE_LH * 2);
+const CARD_TEXT_H = CARD_TITLE_H + ts(CARD_META_H);
 // באנר הראשי. בטלפון הפוסטרים לאורך (2:3), ולכן הגובה נגזר מהרוחב. בטלוויזיה
 // אותה נוסחה נתנה 1.25 × 1920 = 2400 פיקסלים על מסך שגובהו 1080 — באנר גבוה
 // פי שניים מהמסך, וזה מה שחרג. כאן הוא נחסם מול *גובה* המסך: בטלוויזיה 58%,
@@ -1263,7 +1299,12 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
             </View>
           )}
         </View>
-        <Text style={styles.cardTitle} numberOfLines={2}>{displayTitle}</Text>
+        {/* ── גובה קבוע ──────────────────────────────────────────────
+            שם בשורה אחת ושם בשתיים נתנו שני גבהים, ושורת ה-meta הופיעה
+            רק לחלק מהפריטים. בשורה אופקית זה מתרגם לתזוזה אנכית של כל
+            מה שמתחתיה בכל פעם שכרטיס גבוה נגלל פנימה. ראה CARD_TEXT_H. */}
+        <View style={styles.cardText}>
+          <Text style={styles.cardTitle} numberOfLines={2}>{displayTitle}</Text>
         {/* ── מה זה, וכמה זה טוב ──────────────────────────────────────
             הבקשה הייתה שיהיה רשום על כל פריט אם הוא סרט או סדרה, ושיהיה
             דירוג "מבחוץ". הניסיון הראשון היה תג על הפוסטר — וזה הפך כל
@@ -1271,12 +1312,13 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
             (דוד: "החיפוש נראה לי לא יפה"). שורה אחת קטנה מתחת לשם אומרת
             את אותו דבר בלי לגעת בתמונה, ויש בה מקום גם לשנה.
             הדירוג נקרא מהנתון ולא מומצא: בלי שדה — אין כוכב. */}
-        {metaTxt ? (
           <View style={styles.cardMetaRow}>
             {rateTxt ? <Text style={styles.cardRate}>{`★ ${rateTxt}`}</Text> : null}
-            <Text style={styles.cardMetaTxt} numberOfLines={1}>{metaTxt}</Text>
+            {metaTxt ? (
+              <Text style={styles.cardMetaTxt} numberOfLines={1}>{metaTxt}</Text>
+            ) : null}
           </View>
-        ) : null}
+        </View>
       </TvFocusable>
     </View>
   );
@@ -1331,8 +1373,10 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
         // כל הכרטיסים ברוחב זהה, ולכן אפשר לומר ל-FlatList איפה כל אחד
         // יושב במקום שימדוד. חוסך מדידה אסינכרונית בכל אצווה, וזה בדיוק
         // העומס שמתחרה עם מקשי השלט על אותו thread.
-        getItemLayout={(d, i) => ({length: CARD_W + 10,
-                                   offset: (CARD_W + 10) * i, index: i})}
+        // ‎CARD_STRIDE‎ ולא מספר שנכתב כאן ביד: זה חייב להיות אותו רוחב
+        // שהכרטיס תופס בפועל, אחרת הסטייה מצטברת לכל אורך השורה.
+        getItemLayout={(d, i) => ({length: CARD_STRIDE,
+                                   offset: CARD_STRIDE * i, index: i})}
         renderItem={({item, index}) => (
           <MovieCard item={item} onPress={onPress}
             hasTVPreferredFocus={IS_TV && firstRow && index === 0}
@@ -3407,7 +3451,8 @@ const styles = StyleSheet.create(tvStyles({
   // עומק (DESIGN_SYSTEM_HE: "שכבות/צללים עדינים, לא מסגרות"). ה-margin
   // עבר לעטיפה כי היא העוטפת החיצונית עכשיו — ה-FlatList מודד לפי
   // CARD_W+10 במילא (getItemLayout), כך שזה לא זז.
-  cardShadow: {marginHorizontal: 3, borderRadius: radius.card, backgroundColor: colors.bg},
+  cardShadow: {marginHorizontal: CARD_MARGIN, borderRadius: radius.card,
+               backgroundColor: colors.bg},
   // כרטיס שידור חי זוהר באדום (elevation + shadowColor צבעוני, אנדרואיד 9+).
   // בטלוויזיה לא: שם הסימון מצויר בנייטיב והצל רק מכביד.
   cardShadowLive: IS_TV ? {} : {elevation: 8, shadowColor: colors.auroraRed},
@@ -3425,15 +3470,21 @@ const styles = StyleSheet.create(tvStyles({
   cardImgLive: {width: '100%', height: '100%', resizeMode: 'contain', padding: 8},
   noThumb: {width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surfaceElevated},
   thumbEmoji: {fontSize: 28},
-  cardTitle: {color: colors.text, fontSize: font.cardTitle, fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right'},
+  // גוש הטקסט של הכרטיס בגובה קבוע — ראה CARD_TEXT_H.
+  cardText: {height: CARD_TEXT_H, overflow: 'hidden'},
+  cardTitle: {color: colors.text, fontSize: font.cardTitle, lineHeight: CARD_TITLE_LH,
+              fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right',
+              height: CARD_TITLE_H, textAlignVertical: 'top'},
   badge: {position: 'absolute', top: 8, right: 8, backgroundColor: colors.glass, borderRadius: radius.pill,
           paddingHorizontal: 8, paddingVertical: 3,
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   liveBadge: {backgroundColor: colors.primary, borderColor: colors.primaryHi},
   badgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
   // ‎row-reverse‎: המנוע נעול על LTR, וההתחלה העברית היא בימין.
+  // תמיד מצויר, גם כשאין מה לכתוב בו: שורה שמופיעה רק לחלק מהפריטים
+  // היא בדיוק מה שמשנה את גובה השורה באמצע גלילה.
   cardMetaRow: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6,
-                paddingHorizontal: 2, paddingTop: 2},
+                height: CARD_META_H, paddingHorizontal: 2},
   cardMetaTxt: {color: colors.textMuted, fontSize: 11, fontWeight: '600',
                 textAlign: 'right'},
   cardRate: {color: '#FFC02E', fontSize: 11, fontWeight: '800'},

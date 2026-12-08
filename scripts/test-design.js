@@ -135,5 +135,22 @@ t('תג הסדרה ותג השידור החי נשארו',
   && /liveBadge/.test(home),
   'אלה שני המצבים שמשנים מה קורה בלחיצה');
 
+// ── 6. השורה האופקית לא זזה ────────────────────────────────────────────
+// דוד: "בהמשך צפייה יש באג קטן, זה זז טיפה בצורה לא צפויה".
+console.log('\n6. השורה האופקית לא זזה');
+t('getItemLayout מדווח את הרוחב האמיתי',
+  /const CARD_STRIDE = CARD_W \+ 2 \* ts\(CARD_MARGIN\)/.test(home)
+  && /length: CARD_STRIDE,\s*\n\s*offset: CARD_STRIDE \* i/.test(home)
+  && /marginHorizontal: CARD_MARGIN/.test(home),
+  'מספר שנכתב ביד ליד מרווח אמיתי אחר = סטייה שמצטברת לכל אורך השורה');
+t('גוש הטקסט של הכרטיס בגובה קבוע',
+  /cardText: \{height: CARD_TEXT_H/.test(home)
+  && /height: CARD_TITLE_H, textAlignVertical: 'top'/.test(home)
+  && /height: CARD_META_H/.test(home),
+  'גובה שורה = גובה הכרטיס הגבוה שמחובר, ולכן כרטיס גבוה שנגלל פנימה דוחף את העמוד');
+t('הגבהים מוכפלים בטלוויזיה',
+  /const CARD_TITLE_H = ts\(/.test(home) && /const CARD_TEXT_H = CARD_TITLE_H \+ ts\(/.test(home),
+  'height אינו מוכפל ב-tvStyles — בלי ts הגוש היה נשאר קטן והגופן גדל');
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
