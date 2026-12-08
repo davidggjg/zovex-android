@@ -80,80 +80,90 @@ class SecureDownloadModule(private val ctx: ReactApplicationContext) :
         private const val GCM_TAG_BITS = 128
         private const val CTR_IV_LEN = 16
         private const val BUF = 1 shl 16
-    }
 
-    // ── מפתח-העל, בחומרה ────────────────────────────────────────────────
-    private fun masterKey(): SecretKey {
-        val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        // ── מפתח-העל, בחומרה ────────────────────────────────────────────────
+        private fun masterKey(): SecretKey {
+            val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
 
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    // המכשיר חייב להיות פתוח כדי לפרוש את המפתח. הורדה מנוגנת
-                    // רק כשהמשתמש מול המסך ממילא, ולכן זה לא עולה בכלום.
-                    setUnlockedDeviceRequired(true)
-                    // StrongBox הוא שבב נפרד. לא בכל מכשיר יש, ולכן ננסה
-                    // ונפיל חזרה ל-TEE אם הוא לא קיים (ראה ה-catch למטה).
-                    setIsStrongBoxBacked(true)
-                }
-            }
-            .build()
-        return try {
-            gen.init(spec)
-            gen.generateKey()
-        } catch (_: Throwable) {
-            // אין StrongBox / המכשיר דחה את הדרישות המחמירות. נופלים ל-TEE,
-            // שהוא עדיין מפתח שלא ניתן לייצוא.
-            val fallback = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-            fallback.init(
-                KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build(),
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
-            fallback.generateKey()
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        // המכשיר חייב להיות פתוח כדי לפרוש את המפתח. הורדה מנוגנת
+                        // רק כשהמשתמש מול המסך ממילא, ולכן זה לא עולה בכלום.
+                        setUnlockedDeviceRequired(true)
+                        // StrongBox הוא שבב נפרד. לא בכל מכשיר יש, ולכן ננסה
+                        // ונפיל חזרה ל-TEE אם הוא לא קיים (ראה ה-catch למטה).
+                        setIsStrongBoxBacked(true)
+                    }
+                }
+                .build()
+            return try {
+                gen.init(spec)
+                gen.generateKey()
+            } catch (_: Throwable) {
+                // אין StrongBox / המכשיר דחה את הדרישות המחמירות. נופלים ל-TEE,
+                // שהוא עדיין מפתח שלא ניתן לייצוא.
+                val fallback = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+                fallback.init(
+                    KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build(),
+                )
+                fallback.generateKey()
+            }
         }
-    }
 
-    private fun wrap(dataKey: ByteArray): Pair<ByteArray, ByteArray> {
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, masterKey())
-        return Pair(c.iv.copyOf(), c.doFinal(dataKey))
-    }
+        private fun wrap(dataKey: ByteArray): Pair<ByteArray, ByteArray> {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, masterKey())
+            return Pair(c.iv.copyOf(), c.doFinal(dataKey))
+        }
 
-    private fun unwrap(gcmIv: ByteArray, wrapped: ByteArray): ByteArray {
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(GCM_TAG_BITS, gcmIv))
-        return c.doFinal(wrapped)
-    }
+        private fun unwrap(gcmIv: ByteArray, wrapped: ByteArray): ByteArray {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(GCM_TAG_BITS, gcmIv))
+            return c.doFinal(wrapped)
+        }
 
-    // ── כתיבה ───────────────────────────────────────────────────────────
-    /**
-     * מצפין [srcPath] אל [dstPath] ומוחק את המקור. הקובץ הגלוי לא שורד
-     * את הקריאה הזאת — זו כל הנקודה.
-     */
-    @ReactMethod
-    fun encryptFile(srcPath: String, dstPath: String, promise: Promise) {
-        thread {
+        private fun writeHeader(out: OutputStream, gcmIv: ByteArray, wrapped: ByteArray, ctrIv: ByteArray) {
+            out.write(MAGIC)
+            out.write(byteArrayOf(VERSION))
+            out.write(byteArrayOf((wrapped.size shr 8).toByte(), (wrapped.size and 0xFF).toByte()))
+            out.write(gcmIv)
+            out.write(wrapped)
+            out.write(ctrIv)
+        }
+
+        // ── הצפנה סינכרונית ─────────────────────────────────────────────
+        //
+        // יושבת ב-companion ולא במחלקה כי לא רק ה-JS קורא לה: שירות
+        // ההורדה ברקע (‎DownloadService‎) מצפין את הקובץ בעצמו ברגע
+        // שההורדה נגמרת, גם כשהאפליקציה סגורה ואין בכלל ReactContext.
+        //
+        // הקריפטו עצמו לא השתנה: אותו מפתח-על, אותה כותרת, אותו פורמט —
+        // ולכן קבצים שהורדו בגרסאות קודמות ממשיכים להתנגן.
+        //
+        // מחזירה את גודל היעד. זורקת אם משהו נכשל, ואז היעד נמחק.
+        fun encryptSync(srcPath: String, dstPath: String): Long {
+            val src = File(srcPath)
+            if (!src.exists()) throw IllegalStateException("source missing: $srcPath")
+            val dst = File(dstPath)
+            dst.parentFile?.mkdirs()
+            if (dst.exists()) dst.delete()
             try {
-                val src = File(srcPath)
-                if (!src.exists()) throw IllegalStateException("source missing: $srcPath")
-                val dst = File(dstPath)
-                dst.parentFile?.mkdirs()
-                if (dst.exists()) dst.delete()
-
                 val rnd = SecureRandom()
                 val dataKey = ByteArray(32).also { rnd.nextBytes(it) }
                 val ctrIv = ByteArray(CTR_IV_LEN).also { rnd.nextBytes(it) }
@@ -165,7 +175,6 @@ class SecureDownloadModule(private val ctx: ReactApplicationContext) :
                     SecretKeySpec(dataKey, "AES"),
                     IvParameterSpec(ctrIv),
                 )
-
                 src.inputStream().use { input ->
                     dst.outputStream().use { out ->
                         writeHeader(out, gcmIv, wrapped, ctrIv)
@@ -183,21 +192,31 @@ class SecureDownloadModule(private val ctx: ReactApplicationContext) :
                 // המקור נמחק רק אחרי שהיעד נכתב במלואו: הפסקה באמצע משאירה
                 // את ההורדה הגולמית, לא כלום.
                 src.delete()
-                promise.resolve(dst.length().toDouble())
+                return dst.length()
             } catch (e: Throwable) {
-                try { File(dstPath).delete() } catch (_: Throwable) {}
-                promise.reject("encrypt_failed", e.message, e)
+                try { dst.delete() } catch (_: Throwable) {}
+                throw e
             }
         }
     }
 
-    private fun writeHeader(out: OutputStream, gcmIv: ByteArray, wrapped: ByteArray, ctrIv: ByteArray) {
-        out.write(MAGIC)
-        out.write(byteArrayOf(VERSION))
-        out.write(byteArrayOf((wrapped.size shr 8).toByte(), (wrapped.size and 0xFF).toByte()))
-        out.write(gcmIv)
-        out.write(wrapped)
-        out.write(ctrIv)
+    // ── כתיבה ───────────────────────────────────────────────────────────
+    /**
+     * מצפין [srcPath] אל [dstPath] ומוחק את המקור. הקובץ הגלוי לא שורד
+     * את הקריאה הזאת — זו כל הנקודה.
+     *
+     * עטיפה דקה מעל ‎encryptSync‎, שיושבת ב-companion כדי ששירות ההורדה
+     * ברקע יוכל לקרוא לה בלי ReactContext.
+     */
+    @ReactMethod
+    fun encryptFile(srcPath: String, dstPath: String, promise: Promise) {
+        thread {
+            try {
+                promise.resolve(encryptSync(srcPath, dstPath).toDouble())
+            } catch (e: Throwable) {
+                promise.reject("encrypt_failed", e.message, e)
+            }
+        }
     }
 
     private class Header(val dataKey: ByteArray, val ctrIv: ByteArray, val offset: Long)

@@ -1,10 +1,57 @@
 import RNFS from 'react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {NativeModules} from 'react-native';
+import {NativeEventEmitter, NativeModules} from 'react-native';
 
 import {downloadableUrl} from '../utils/videoSource';
 
-const {SecureDownload} = NativeModules;
+const {SecureDownload, MovieDownloader} = NativeModules;
+
+// ── למה ההורדה לא רצה כאן יותר ───────────────────────────────────────────────
+//
+// דוד: "אני רוצה ממש שזה יפעל ברקע, שאני אראה בטלפון התראה שזה פועל ברקע
+// וזה ממשיך להוריד, שבהתראה יהיה לי כפתור ביטול".
+//
+// ‎RNFS.downloadFile‎ רץ בתוך האפליקציה: אנדרואיד משהה את ה-JS כשיוצאים
+// ממנה ורשאי להרוג את התהליך, וקובץ של 1.6GB באמצע הדרך הוא בדיוק מה
+// שנהרג ראשון. ‎MovieDownloader‎ מעביר את העבודה לשירות חזית נייטיבי
+// (‎DownloadService.kt‎) שמוריד, מצפין, ומחזיק התראה עם כפתור ביטול.
+//
+// ‎RNFS‎ נשאר כאן כמסלול גיבוי — למקרה שהמודול חסר (גרסה ישנה, או מכשיר
+// שבו שירות החזית נדחה).
+export const bgDownloads = MovieDownloader
+  ? new NativeEventEmitter(MovieDownloader)
+  : null;
+/** האירוע ששולח ‎DownloadService‎ בכל טיק התקדמות. */
+export const BG_EVENT = 'zovexDownload';
+
+export const hasBackgroundDownloads = !!MovieDownloader;
+
+export function bgStatus() {
+  return MovieDownloader ? MovieDownloader.status() : Promise.resolve(null);
+}
+
+export function cancelDownload() {
+  return MovieDownloader ? MovieDownloader.cancel() : Promise.resolve(false);
+}
+
+/**
+ * ממיר מצב של השירות הנייטיבי לאותה צורת התקדמות שמסלול ‎RNFS‎ מייצר,
+ * כדי שה-UI לא יצטרך לדעת מי מהשניים מוריד.
+ */
+export function bgProgress(st) {
+  const total = Number(st && st.total) || 0;
+  const bytesWritten = Number(st && st.bytes) || 0;
+  const speed = Number(st && st.speed) || 0;
+  return {
+    phase: (st && st.phase) || 'downloading',
+    pct: total > 0 ? bytesWritten / total : 0,
+    bytesWritten,
+    contentLength: total,
+    speed,
+    eta: speed > 0 && total > bytesWritten
+      ? Math.round((total - bytesWritten) / speed) : null,
+  };
+}
 
 // ── Offline downloads ────────────────────────────────────────────────────────
 //
@@ -115,7 +162,152 @@ export function isItemDownloadable(item) {
   return !!downloadableUrl(item);
 }
 
+// ── השלמת הורדות שנגמרו כשהאפליקציה הייתה סגורה ──────────────────────────
+//
+// רשימת ההורדות חיה ב-AsyncStorage, ואין לשירות הנייטיבי גישה אליה. לכן
+// הוא כותב ‎<id>.done.json‎ ליד הקובץ המוצפן, ואנחנו כותבים ‎<id>.meta.json‎
+// לפני שהוא מתחיל — בו יושבים השם, הסדרה ושאר השדות שרק ה-JS מכיר.
+// החיבור בין השניים קורה כאן.
+//
+// נקרא בעליית האפליקציה ובכל פעם שמסך ההורדות נפתח. בטוח להיקרא שוב:
+// אחרי שכניסה נוספה, שני הקבצים נמחקים.
+const metaPathFor = id => `${DL_DIR}/${id}.meta.json`;
+const donePathFor = id => `${DL_DIR}/${id}.done.json`;
+
+async function readJson(path) {
+  try {
+    if (!(await RNFS.exists(path))) return null;
+    return JSON.parse(await RNFS.readFile(path, 'utf8'));
+  } catch (_) { return null; }
+}
+
+export async function finalizePendingDownloads() {
+  await ensureDirs();
+  let added = 0;
+  let files = [];
+  try { files = await RNFS.readDir(DL_DIR); } catch (_) { return 0; }
+  for (const f of files) {
+    if (!f.name.endsWith('.done.json')) continue;
+    const id = f.name.slice(0, -'.done.json'.length);
+    const done = await readJson(f.path);
+    const meta = await readJson(metaPathFor(id));
+    try { await RNFS.unlink(f.path); } catch (_) {}
+    try { await RNFS.unlink(metaPathFor(id)); } catch (_) {}
+    if (!done || !done.securePath || !(await RNFS.exists(done.securePath))) continue;
+    const entry = {
+      id,
+      title: (meta && meta.title) || '',
+      seriesName: (meta && meta.seriesName) || null,
+      seasonNumber: (meta && meta.seasonNumber) || null,
+      episodeNumber: (meta && meta.episodeNumber) || null,
+      episodeTitle: (meta && meta.episodeTitle) || null,
+      posterLocalPath:
+        meta && meta.posterLocalPath && (await RNFS.exists(meta.posterLocalPath))
+          ? meta.posterLocalPath : null,
+      securePath: done.securePath,
+      sizeBytes: Number(done.sizeBytes) || 0,
+      downloadedAt: new Date(Number(done.at) || Date.now()).toISOString(),
+    };
+    const manifest = (await loadManifest()).filter(m => m.id !== id);
+    manifest.push(entry);
+    await saveManifest(manifest);
+    added++;
+  }
+  return added;
+}
+
+/** הפוסטר קטן, ויורד כאן ולא בשירות — אין טעם לכתוב HTTP נייטיב בשבילו. */
+async function fetchPoster(item, id) {
+  if (!item.thumbnail_url) return null;
+  const posterPath = `${DL_DIR}/${id}.poster.jpg`;
+  try {
+    if (await RNFS.exists(posterPath)) await RNFS.unlink(posterPath);
+    await RNFS.downloadFile({fromUrl: item.thumbnail_url, toFile: posterPath}).promise;
+    return (await RNFS.exists(posterPath)) ? posterPath : null;
+  } catch (_) {
+    return null;   // nice-to-have לגלישה במצב לא מקוון; לא קריטי
+  }
+}
+
+/**
+ * מוריד פריט. עם המודול הנייטיבי ההורדה רצה בשירות חזית וממשיכה גם
+ * כשיוצאים מהאפליקציה; ההבטחה שמוחזרת כאן היא רק עבור המסך שפתוח כרגע,
+ * ואם הוא נסגר — ההורדה לא שמה לב.
+ *
+ * זורק ‎{cancelled: true}‎ על ביטול יזום, כדי שהמסך לא יציג שגיאה על
+ * משהו שהמשתמש עשה בכוונה.
+ */
 export async function downloadItem(item, onProgress) {
+  await ensureDirs();
+  const id = String(item.id);
+  // אותה כתובת בדיוק שהכפתור נשען עליה. קודם כאן נקרא השדה הגולמי, ולכן
+  // פריט טלגרם היה מנסה להוריד ‎t.me/…‎ — דף HTML, לא וידאו.
+  const videoUrl = downloadableUrl(item);
+  if (!videoUrl) throw new Error('אין קישור וידאו ישיר להורדה');
+  if (!SecureDownload) {
+    // בלי המודול הנייטיב אין הצפנה, ושמירת וידאו גלוי על המכשיר היא בדיוק
+    // מה שתוקן כאן. עדיף להיכשל ולהגיד למה מאשר "להצליח" בלי הגנה.
+    throw new Error('רכיב ההצפנה אינו זמין בגרסה הזו — עדכן את האפליקציה');
+  }
+  if (!MovieDownloader) return downloadWithRnfs(item, onProgress);
+
+  const securePath = encPathFor(id);
+  const partPath = `${DL_DIR}/${id}.part`;
+  for (const f of [partPath, securePath, donePathFor(id)]) {
+    try { if (await RNFS.exists(f)) await RNFS.unlink(f); } catch (_) {}
+  }
+
+  const posterLocalPath = await fetchPoster(item, id);
+  // נכתב **לפני** ההתחלה: אם המשתמש סוגר את האפליקציה וההורדה נגמרת
+  // ברקע, זה כל מה שיישאר כדי לדעת איזה סרט זה היה.
+  await RNFS.writeFile(metaPathFor(id), JSON.stringify({
+    title: item.title || item.name || '',
+    seriesName: item.series_name || null,
+    seasonNumber: item.season_number || null,
+    episodeNumber: item.episode_number || null,
+    episodeTitle: item.episode_title || null,
+    posterLocalPath,
+  }), 'utf8');
+
+  await MovieDownloader.start({
+    id,
+    url: videoUrl,
+    partPath,
+    securePath,
+    title: item.title || item.name || '',
+    size: Number(item.size_bytes) || 0,
+  });
+
+  return await new Promise((resolve, reject) => {
+    const finish = async st => {
+      sub.remove();
+      if (st && st.error) {
+        try { await RNFS.unlink(metaPathFor(id)); } catch (_) {}
+        reject(new Error(st.error));
+        return;
+      }
+      // גם על ביטול: ‎finalize‎ מוחק את קבצי העזר שנשארו מאחור.
+      const added = await finalizePendingDownloads();
+      if (!added) {
+        try { await RNFS.unlink(metaPathFor(id)); } catch (_) {}
+        reject(Object.assign(new Error('ההורדה בוטלה'), {cancelled: true}));
+        return;
+      }
+      const entry = (await loadManifest()).find(m => m.id === id);
+      resolve(entry);
+    };
+    const sub = bgDownloads.addListener(BG_EVENT, st => {
+      if (st.phase === 'idle') { finish(st); return; }
+      onProgress?.(bgProgress(st));
+    });
+    // אם השירות כבר סיים לפני שהספקנו להירשם, אף אירוע לא יגיע.
+    MovieDownloader.status().then(st => {
+      if (st && st.phase === 'idle') finish(st);
+    }).catch(() => {});
+  });
+}
+
+async function downloadWithRnfs(item, onProgress) {
   await ensureDirs();
   const id = String(item.id);
   // אותה כתובת בדיוק שהכפתור נשען עליה. קודם כאן נקרא השדה הגולמי, ולכן

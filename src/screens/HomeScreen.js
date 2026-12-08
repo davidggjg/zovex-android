@@ -55,8 +55,14 @@ import {
   deleteDownload,
   preparePlayback,
   purgeLegacyDownloads,
+  finalizePendingDownloads,
   downloadEntryToMovie,
   isItemDownloadable,
+  bgDownloads,
+  BG_EVENT,
+  bgStatus,
+  bgProgress,
+  cancelDownload,
 } from '../api/downloads';
 import {useIsFocused} from '@react-navigation/native';
 import {verifyPanelCode} from '../api/savedUpload';
@@ -210,7 +216,7 @@ function fmtEta(sec) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-function DownloadControl({item, compact, downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload}) {
+function DownloadControl({item, compact, downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload, onCancelDownload}) {
   if (!item || !isItemDownloadable(item)) return null;
   const id = String(item.id);
   const isThisDownloading = downloadingId === id;
@@ -224,6 +230,8 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
     // בשלב ההורדה מוצגות סטטיסטיקות חיות: כמה מתוך כמה, מהירות, וזמן שנותר.
     // הקבצים גדולים (לרוב 1GB+) על קו איטי, ולכן האחוז לבדו יכול להיראות
     // תקוע — ספירת ה-MB והמהירות זזות תוך שנייה.
+    // ההצפנה כבר רצה על הקובץ המלא — ביטול כאן פירושו לזרוק הורדה שנגמרה,
+    // ולכן אין כאן כפתור. זה חלון של שניות.
     if (downloadProgress?.phase === 'encrypting') {
       return (
         <View style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}>
@@ -239,13 +247,23 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
       ? `${(downloadProgress.speed / 1048576).toFixed(1)}MB/s` : null;
     const eta = fmtEta(downloadProgress?.eta);
     const parts = [`מוריד ${pct}%`, mb, spd, eta ? `נותרו ${eta}` : null].filter(Boolean);
+    // דוד: "אין ביטול". הצ'יפ עצמו הוא הכפתור — לחיצה עליו עוצרת את
+    // ההורדה ומוחקת את מה שירד. ה-✕ שם כדי שזה לא ייראה כמו תווית.
     return (
-      <View style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}>
+      <TvFocusable
+        style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}
+        activeOpacity={0.8}
+        onPress={() => onCancelDownload?.(id)}>
         <ActivityIndicator size="small" color={colors.primary} />
-        {!compact && (
-          <Text style={mdStyles.dlBtnTxt}>{parts.join(' · ')}</Text>
+        {compact ? (
+          <Text style={[mdStyles.dlBtnTxt, mdStyles.dlCancelTxt]}>✕</Text>
+        ) : (
+          <>
+            <Text style={mdStyles.dlBtnTxt}>{parts.join(' · ')}</Text>
+            <Text style={[mdStyles.dlBtnTxt, mdStyles.dlCancelTxt]}>✕</Text>
+          </>
         )}
-      </View>
+      </TvFocusable>
     );
   }
   if (isDownloaded) {
@@ -271,6 +289,7 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
 function MovieDetailModal({
   item, allMovies, onClose, onPlayDirect,
   downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload,
+  onCancelDownload,
   isFavorite, onToggleFavorite,
   isInHistory, onRemoveFromHistory,
 }) {
@@ -577,6 +596,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                 downloadProgress={downloadProgress}
                 onDownload={onDownload}
                 onDeleteDownload={onDeleteDownload}
+                onCancelDownload={onCancelDownload}
               />
               {/* שיתוף — מוסתר בטלוויזיה: אין שם למי לשתף ואין מקלדת, והכפתור
                   רק גוזל תחנה בניווט עם השלט. */}
@@ -672,6 +692,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                       downloadProgress={downloadProgress}
                       onDownload={onDownload}
                       onDeleteDownload={onDeleteDownload}
+                      onCancelDownload={onCancelDownload}
                     />
                     <Text style={mdStyles.epPlayIcon}>▶</Text>
                   </TvFocusable>
@@ -886,6 +907,7 @@ const mdStyles = StyleSheet.create(tvStyles({
   // היה מתפרש כשגיאה/אזהרה, לא כהצלחה.
   dlBtnDone: {backgroundColor: 'rgba(60,191,138,0.16)'},
   dlBtnDoneTxt: {color: colors.success},
+  dlCancelTxt: {color: colors.textSecondary, fontSize: 14, fontWeight: '800'},
   epsSection: {paddingHorizontal: 16, paddingBottom: 24},
   seasonRow: {flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 4, borderTopWidth: 1, borderTopColor: colors.border},
   seasonBtn: {backgroundColor: colors.surfaceElevated, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8},
@@ -1726,7 +1748,38 @@ export default function HomeScreen({navigation, route}) {
     // מנקה הורדות מדורות קודמים (XOR ישן, או וידאו שנשמר גלוי) לפני
     // שמציגים את הרשימה, כדי שלא יוצג "הורד" על קובץ שאי אפשר לנגן
     // ושאין סיבה שיישאר על המכשיר. ראה purgeLegacyDownloads.
-    purgeLegacyDownloads().catch(() => {}).then(refreshDownloads);
+    // ובאותה הזדמנות: הורדה שהשירות סיים בזמן שהאפליקציה הייתה סגורה
+    // מחכה כקובץ ‎.done.json‎ ליד הווידאו המוצפן, ונכנסת לרשימה כאן.
+    purgeLegacyDownloads()
+      .catch(() => {})
+      .then(() => finalizePendingDownloads().catch(() => {}))
+      .then(refreshDownloads);
+  }, [refreshDownloads]);
+
+  // ── הורדה שרצה בשירות ברקע ─────────────────────────────────────────────
+  //
+  // ההורדה עצמה חיה בשירות חזית נייטיבי, לא כאן, ולכן היא ממשיכה כשיוצאים
+  // מהאפליקציה — וגם כשהמערכת הורגת את התהליך. מה שהיה חסר הוא שהמסך
+  // יזהה הורדה שכבר רצה כשחוזרים אליו, במקום להציג כפתור "הורדה" כאילו
+  // כלום לא קורה (וזו בדיוק הסיבה שההורדה *נראתה* מתבטלת ביציאה).
+  useEffect(() => {
+    if (!bgDownloads) return undefined;
+    const sub = bgDownloads.addListener(BG_EVENT, st => {
+      if (!st || st.phase === 'idle') {
+        setDownloadingId(null);
+        setDownloadProgress(null);
+        finalizePendingDownloads().catch(() => {}).then(refreshDownloads);
+        return;
+      }
+      setDownloadingId(String(st.id));
+      setDownloadProgress(bgProgress(st));
+    });
+    bgStatus().then(st => {
+      if (!st || !st.id || st.phase === 'idle') return;
+      setDownloadingId(String(st.id));
+      setDownloadProgress(bgProgress(st));
+    }).catch(() => {});
+    return () => sub.remove();
   }, [refreshDownloads]);
   const downloadedIds = useMemo(() => new Set(downloads.map(d => d.id)), [downloads]);
 
@@ -2048,12 +2101,33 @@ export default function HomeScreen({navigation, route}) {
       await downloadItem(item, p => setDownloadProgress(p));
       refreshDownloads();
     } catch (e) {
-      Alert.alert('שגיאת הורדה', e?.message || 'לא ניתן להוריד את התוכן הזה');
+      // ביטול הוא לא שגיאה. המשתמש לחץ על ✕ או על כפתור ההתראה, והוא
+      // יודע מצוין מה קרה — התראה שמודיעה לו על זה היא רק מעצבנת.
+      if (!e?.cancelled) {
+        Alert.alert('שגיאת הורדה', e?.message || 'לא ניתן להוריד את התוכן הזה');
+      }
     } finally {
       setDownloadingId(null);
       setDownloadProgress(null);
     }
   }, [downloadingId, refreshDownloads]);
+
+  /**
+   * ביטול הורדה. ההורדה חיה בשירות, ולכן גם הביטול עובר דרכו — אותו
+   * מסלול בדיוק שכפתור "ביטול" שבהתראה מפעיל. המסך לא מנקה את המצב כאן
+   * אלא מחכה לאירוע ‎idle‎ מהשירות, כדי שלא יציג "אין הורדה" על הורדה
+   * שבפועל עוד נסגרת.
+   */
+  const handleCancelDownload = useCallback(() => {
+    Alert.alert('ביטול הורדה', 'לעצור את ההורדה ולמחוק את מה שירד?', [
+      {text: 'להמשיך להוריד', style: 'cancel'},
+      {
+        text: 'בטל הורדה',
+        style: 'destructive',
+        onPress: () => { cancelDownload().catch(() => {}); },
+      },
+    ]);
+  }, []);
 
   const handleDeleteDownload = useCallback(async id => {
     await deleteDownload(id);
@@ -3211,6 +3285,7 @@ export default function HomeScreen({navigation, route}) {
           downloadProgress={downloadProgress}
           onDownload={handleDownloadItem}
           onDeleteDownload={handleDeleteDownload}
+          onCancelDownload={handleCancelDownload}
           isFavorite={favIds.has(String(detailItem.id))}
           onToggleFavorite={user?.id ? toggleFavorite : null}
           isInHistory={user?.id ? history.some(h => String(h.media_id) === String(detailItem.id)) : false}
