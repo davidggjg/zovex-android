@@ -45,7 +45,21 @@ import TvFocusable from './TvFocusable';
 import {colors} from '../theme/tokens';
 import {tvStyles} from '../theme/tvScale';
 
-const {ApkInstaller} = NativeModules;
+const {ApkInstaller, ApkDownloader} = NativeModules;
+
+// ── למה ההורדה לא רצה כאן ──────────────────────────────────────────────
+//
+// דוד: "אם אני יוצא מהאפליקציה וחוזר זה מתבטל — אני רוצה שזה יפעל ברקע".
+//
+// הורדה שרצה בתוך האפליקציה חיה בדיוק כל עוד התהליך חי, ואנדרואיד רשאי
+// להרוג תהליך ברקע מתי שבא לו. ‎ApkDownloader‎ מוסר את העבודה ל-
+// ‎DownloadManager‎ של מערכת ההפעלה: הוא ממשיך כשיוצאים, שורד הרג של
+// התהליך, מתחבר מחדש אחרי נפילת רשת, ומציג התראה משלו עם התקדמות.
+//
+// המסך הזה רק שואל אותו "מה המצב" כל חצי שנייה כשהוא פתוח, ושואל פעם
+// אחת גם בפתיחה — ככה חזרה לאפליקציה מוצאת הורדה שכבר רצה במקום להתחיל
+// אותה מחדש. ‎RNFS‎ נשאר כגיבוי למכשיר שבו שירות ההורדות כבוי.
+const POLL_MS = 500;
 
 // ── הלוח: העיצוב של דוד עצמו ───────────────────────────────────────────
 //
@@ -128,10 +142,21 @@ export default function UpdateScreen({info, forced, onClose}) {
   const [detail, setDetail] = useState('');
 
   const resumeStart = useRef(false);
+  const pollRef = useRef(null);
+  const cancelled = useRef(false);
+  // ‎say('')‎ בכל שאילתה היה מאפס את ההודעה חמש פעמים בשנייה ומרנדר מחדש
+  // את כל המסך. ה-ref אומר אם בכלל יש מה לנקות.
+  const msgRef = useRef(null);
+  const jobRef = useRef(null);      // מזהה ההורדה של RNFS, למסלול הגיבוי
+  const donePath = useRef('');
   const notes = splitNotes(info.notes);
   const busy = mode === 'downloading';
 
-  const say = (text, kind) => { setMsg(text ? {text, kind} : null); setDetail(''); };
+  const say = (text, kind) => {
+    msgRef.current = text ? {text, kind} : null;
+    setMsg(msgRef.current);
+    setDetail('');
+  };
 
   const openBrowser = useCallback(() => {
     Linking.openURL(info.url).catch(() => {});
@@ -156,19 +181,58 @@ export default function UpdateScreen({info, forced, onClose}) {
 
   const dest = `${RNFS.CachesDirectoryPath}/zovex-update.apk`;
 
-  const start = useCallback(async () => {
-    if (!ApkInstaller) return openBrowser();
-    say('בודקים הרשאות…');
-    let allowed = true;
-    try { allowed = await ApkInstaller.canInstall(); } catch (_) { allowed = true; }
-    if (!allowed) {
-      setMode('settings');
-      say('פעם אחת בלבד: אנדרואיד מבקש אישור להתקין עדכונים מהאפליקציה. לוחצים "פתיחת ההגדרות", מפעילים "התרה ממקור זה" וחוזרים לכאן — העדכון ימשיך לבד.');
-      return;
+  // ── המעקב אחרי ההורדה שרצה במערכת ────────────────────────────────────
+  //
+  // אין כאן callback: ‎DownloadManager‎ רץ בתהליך אחר ולא מדווח ל-JS.
+  // שאילתה כל חצי שנייה היא זולה (שורה אחת ממסד נתונים מקומי) והיא רצה
+  // רק כל עוד המסך פתוח — ברגע שיוצאים ממנו ההורדה ממשיכה בלעדינו.
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  const onStatus = useCallback(st => {
+    if (!st || st.state === 'none') return false;
+    const total = st.total > 0 ? st.total : Number(info.size) || 0;
+    setBytes({loaded: st.bytes || 0, total});
+    if (total > 0) setPct(Math.min(100, ((st.bytes || 0) / total) * 100));
+
+    if (st.state === 'success') {
+      stopPoll();
+      donePath.current = st.path;
+      setPct(100);
+      say('ההורדה הסתיימה. פותחים את ההתקנה…');
+      // ‎clear‎ ולא ‎cancel‎: הקובץ נשאר, רק הרישום אצל המערכת נמחק —
+      // אחרת שאילתה הבאה תדווח שוב "הסתיים" ותפתח את המתקין פעמיים.
+      ApkDownloader.clear().catch(() => {});
+      setTimeout(() => openInstaller(st.path), 250);
+      return true;
     }
-    setMode('downloading');
-    setPct(0);
-    say('');
+    if (st.state === 'failed') {
+      stopPoll();
+      ApkDownloader.cancel().catch(() => {});
+      fail(st.reason || 'download');
+      return true;
+    }
+    // ‎paused‎ הוא מצב לגיטימי: אין רשת, או שהמערכת מחכה ל-Wi-Fi. הפס
+    // עומד, ולכן חייבים לומר למה — אחרת זה נראה כמו תקיעה.
+    if (st.state === 'paused') say(st.reason || 'ההורדה מושהית');
+    else if (msgRef.current) say('');
+    return true;
+  }, [fail, info.size, openInstaller, stopPoll]);
+
+  const watch = useCallback(() => {
+    stopPoll();
+    pollRef.current = setInterval(() => {
+      ApkDownloader.status().then(onStatus).catch(() => {});
+    }, POLL_MS);
+  }, [onStatus, stopPoll]);
+
+  // ── ההורדה עצמה ──────────────────────────────────────────────────────
+  //
+  // מסלול הגיבוי: מכשיר שבו אפליקציית ההורדות של המערכת כבויה. שם אין
+  // ברירה אלא להוריד בתוך האפליקציה, עם כל מה שזה אומר — אבל לפחות יש
+  // ביטול, ולא מסך שלא מגיב.
+  const startLegacy = useCallback(async () => {
     try {
       if (await RNFS.exists(dest)) await RNFS.unlink(dest).catch(() => {});
       const task = RNFS.downloadFile({
@@ -181,19 +245,85 @@ export default function UpdateScreen({info, forced, onClose}) {
           if (total > 0) setPct((r.bytesWritten / total) * 100);
         },
       });
+      jobRef.current = task.jobId;
       const res = await task.promise;
+      jobRef.current = null;
       if (res.statusCode !== 200) throw new Error('HTTP ' + res.statusCode);
       const st = await RNFS.stat(dest);
       // APK אמיתי שוקל עשרות מגה. קובץ זעיר הוא דף שגיאה שהורד בטעות, ואם
       // נעביר אותו למתקין המשתמש יראה "האפליקציה לא הותקנה" בלי סיבה.
       if (Number(st.size) < 1000000) throw new Error('הקובץ שהתקבל אינו תקין');
       setPct(100);
+      donePath.current = dest;
       say('ההורדה הסתיימה. פותחים את ההתקנה…');
       setTimeout(() => openInstaller(dest), 250);
     } catch (e) {
+      jobRef.current = null;
+      // ביטול יזום אינו תקלה, ואין מה להציג עליו.
+      if (cancelled.current) { cancelled.current = false; return; }
       fail((e && e.message) || 'download');
     }
-  }, [dest, fail, info.size, info.url, openBrowser, openInstaller]);
+  }, [dest, fail, info.size, info.url, openInstaller]);
+
+  const start = useCallback(async () => {
+    if (!ApkInstaller) return openBrowser();
+    say('בודקים הרשאות…');
+    let allowed = true;
+    try { allowed = await ApkInstaller.canInstall(); } catch (_) { allowed = true; }
+    if (!allowed) {
+      setMode('settings');
+      say('פעם אחת בלבד: אנדרואיד מבקש אישור להתקין עדכונים מהאפליקציה. לוחצים "פתיחת ההגדרות", מפעילים "התרה ממקור זה" וחוזרים לכאן — העדכון ימשיך לבד.');
+      return;
+    }
+    cancelled.current = false;
+    setMode('downloading');
+    setPct(0);
+    setBytes({loaded: 0, total: Number(info.size) || 0});
+    say('');
+    if (ApkDownloader) {
+      try {
+        await ApkDownloader.start(info.url);
+        watch();
+        return;
+      } catch (_) {
+        // שירות ההורדות כבוי במכשיר. ממשיכים במסלול הגיבוי בשקט.
+      }
+    }
+    startLegacy();
+  }, [info.size, info.url, openBrowser, startLegacy, watch]);
+
+  // ── ביטול ────────────────────────────────────────────────────────────
+  const cancel = useCallback(async () => {
+    cancelled.current = true;
+    stopPoll();
+    if (jobRef.current != null) {
+      try { RNFS.stopDownload(jobRef.current); } catch (_) {}
+      jobRef.current = null;
+    }
+    if (ApkDownloader) await ApkDownloader.cancel().catch(() => {});
+    setMode('start');
+    setPct(0);
+    setBytes({loaded: 0, total: Number(info.size) || 0});
+    say('');
+  }, [info.size, stopPoll]);
+
+  // ── פתיחת המסך: אולי כבר יש הורדה שרצה ───────────────────────────────
+  //
+  // זה הלב של "שימשיך ברקע". בלי זה אפשר להוריד ברקע כמה שרוצים —
+  // ברגע שחוזרים, המסך לא יודע על כך ומציג "עדכון עכשיו" כאילו כלום.
+  useEffect(() => {
+    if (!ApkDownloader) return undefined;
+    let alive = true;
+    ApkDownloader.status().then(st => {
+      if (!alive || !st || st.state === 'none') return;
+      if (st.state === 'success') { onStatus(st); return; }
+      if (st.state === 'failed') { ApkDownloader.cancel().catch(() => {}); return; }
+      setMode('downloading');
+      onStatus(st);
+      watch();
+    }).catch(() => {});
+    return () => { alive = false; stopPoll(); };
+  }, [onStatus, watch, stopPoll]);
 
   // חזרה מההגדרות ממשיכה לבד. בלי זה המשתמש נותן אישור, חוזר, ורואה את אותו
   // מסך בדיוק — ולא ברור לו שמשהו השתנה.
@@ -211,7 +341,9 @@ export default function UpdateScreen({info, forced, onClose}) {
       ApkInstaller.openInstallSettings().catch(() => {});
       return;
     }
-    if (mode === 'reinstall') { openInstaller(dest); return; }
+    // ‎donePath‎ ולא ‎dest‎: כשההורדה רצה במערכת הקובץ יושב בתיקייה אחרת,
+    // ופתיחה חוזרת של המתקין על הנתיב הישן נכשלת ב"קובץ לא נמצא".
+    if (mode === 'reinstall') { openInstaller(donePath.current || dest); return; }
     start();
   };
 
@@ -219,11 +351,14 @@ export default function UpdateScreen({info, forced, onClose}) {
     mode === 'settings' ? 'פתיחת ההגדרות'
     : mode === 'reinstall' ? 'לפתוח שוב את ההתקנה'
     : mode === 'retry' ? 'לנסות שוב'
-    : mode === 'downloading' ? 'מוריד…'
+    : mode === 'downloading' ? 'מוריד ברקע…'
     : 'עדכון עכשיו';
 
+  // בזמן הורדה הכפתור השני הוא ביטול, וגם בעדכון מחויב: אחרת המשתמש
+  // לוחץ "עדכון עכשיו" בטעות ונשאר תקוע מול פס שאי אפשר לעצור.
   const secondary =
-    mode === 'retry' ? {label: 'הורדה בדפדפן', onPress: openBrowser}
+    mode === 'downloading' ? {label: 'ביטול ההורדה', onPress: cancel}
+    : mode === 'retry' ? {label: 'הורדה בדפדפן', onPress: openBrowser}
     : mode === 'reinstall' ? {label: 'סגירה', onPress: () => onClose(false)}
     : forced ? null
     : {label: 'אחר כך', onPress: () => onClose(true)};
@@ -325,6 +460,11 @@ export default function UpdateScreen({info, forced, onClose}) {
             </Text>
           )}
           {!!detail && <Text style={styles.detail}>{detail}</Text>}
+          {/* השורה הזו היא כל ההבדל בין "אפשר לצאת" לבין משתמש שיושב
+              ומחכה מול פס, כי אין שום דרך אחרת לדעת שזה בטוח. */}
+          {busy && !msg && (
+            <Text style={styles.hint}>אפשר לצאת מהאפליקציה — ההורדה ממשיכה ברקע</Text>
+          )}
 
           <TvFocusable
             style={[styles.primary, busy && styles.primaryOff]}
@@ -337,7 +477,7 @@ export default function UpdateScreen({info, forced, onClose}) {
           </TvFocusable>
           {/* שני קווי שׂער סביב הכפתור המשני, כמו בעיצוב: בלעדיהם "אחר כך"
               נראה כמו טקסט שנשכח מתחת לכפתור ולא כמו בחירה שנייה. */}
-          {!!secondary && !busy && (
+          {!!secondary && (
             <TvFocusable style={styles.secondary} onPress={secondary.onPress}>
               <View style={styles.secondaryRow}>
                 <View style={styles.hair} />
@@ -401,6 +541,7 @@ const styles = StyleSheet.create(tvStyles({
   msgOk: {color: '#9BF3CF'},
   msgBad: {color: '#FFB1BC'},
   detail: {color: colors.textMuted, fontSize: 12, textAlign: 'center', writingDirection: 'ltr'},
+  hint: {color: colors.textSecondary, fontSize: 13.5, textAlign: 'center'},
 
   // גלולה זוהרת, כמו בעיצוב — רק שזו גלולה אמיתית שאפשר ללחוץ עליה.
   primary: {minHeight: 58, borderRadius: 99, backgroundColor: colors.primary,

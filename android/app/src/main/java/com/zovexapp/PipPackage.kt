@@ -7,7 +7,8 @@ import com.facebook.react.uimanager.ViewManager
 
 class PipPackage : ReactPackage {
     override fun createNativeModules(ctx: ReactApplicationContext): List<NativeModule> =
-        listOf(PipModule(ctx), ApkInstallerModule(ctx), ReminderModule(ctx),
+        listOf(PipModule(ctx), ApkInstallerModule(ctx), ApkDownloadModule(ctx),
+               ReminderModule(ctx),
                VideoPickerModule(ctx), UploadModule(ctx), SecureDownloadModule(ctx),
                CrashLog(ctx), DevTvModule(ctx),
                com.zovexapp.zvauth.ZvAuthModule(ctx))
