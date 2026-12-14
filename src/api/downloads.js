@@ -229,6 +229,68 @@ async function fetchPoster(item, id) {
   }
 }
 
+// ── [DL_CANT_PLAY_AVI] לא מורידים 1.6GB שאי אפשר לנגן ───────────────────
+//
+// דווח: "עשיתי הורדה לסרט הזה, גם הורדתי אותו עד הסוף, וזה רושם לי את
+// זה" — "לא הצלחתי לנגן את הפריט הזה (direct 4)". ואחר כך: "מה שאני
+// מוריד לא עובד, לא משנה מה".
+//
+// הסיבה אחת ואותה סיבה שבגללה הזרמת AVI נעצרת באמצע: ההורדה שומרת את
+// הקובץ **כמו שהוא**, ולכן הניגון המקומי מגיע לאותו ‎AviExtractor‎ של
+// Media3 1.3.1 שמכיר ‎idx1‎ בלבד ועוצר בסוף המקטע הראשון. ראה
+// [AVI_IS_OPENDML] ב-src/screens/PlayerScreen.js להוכחה מקוד המקור.
+//
+// בהזרמה יש לנו עקיפה — ניתוב ל-‎/vt‎ בשרת. להורדה אין: הקובץ כבר על
+// המכשיר ואין מי שימיר אותו. לכן עדיף לומר את זה מראש מאשר לתת לצופה
+// לחכות לגיגה וחצי ואז להראות לו שגיאה.
+//
+// זה נבדק מול השרת ולא מנוחש מהשם: אין סיומת בכתובת ‎/stream/<chat>/<id>‎,
+// ו-‎/vodinfo‎ הוא מי שיודע מה המכולה. אין תשובה מהשרת → מורידים. חסימה
+// על סמך ניחוש היא גרועה מכשל.
+//
+// כשייכנס ה-remux בשרת (server/PROMPT_VT_SEEK.md §3.5) הבדיקה הזאת
+// מיותרת, כי ההורדה תקבל MP4.
+const DL_CANT_PLAY = ['avi', 'asf', 'mpeg-ps'];
+
+function vodInfoUrlFor(videoUrl) {
+  const m = String(videoUrl || '').match(/^(.*)\/stream\/(-?\d+)\/(\d+)(\?.*)?$/);
+  return m ? `${m[1]}/vodinfo/${m[2]}/${m[3]}${m[4] || ''}` : null;
+}
+
+/** המכולה לפי השרת, או ‎null‎ כשאי אפשר לברר. לעולם לא זורק. */
+async function probeContainer(videoUrl) {
+  const u = vodInfoUrlFor(videoUrl);
+  if (!u) return null;
+  try {
+    const c = new AbortController();
+    const to = setTimeout(() => c.abort(), 8000);
+    const r = await fetch(u, {signal: c.signal});
+    clearTimeout(to);
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && d.container ? String(d.container) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * זורק הודעה מוסברת כשהמכולה היא כזאת שהנגן המקומי לא מסיים לנגן.
+ * ראה [DL_CANT_PLAY_AVI].
+ */
+async function refuseUnplayable(videoUrl) {
+  const container = await probeContainer(videoUrl);
+  if (container && DL_CANT_PLAY.includes(container)) {
+    throw Object.assign(
+      new Error(
+        'הקובץ הזה שמור בפורמט ' + container.toUpperCase() + ', ונגן ' +
+        'האנדרואיד לא מצליח לנגן קבצים כאלה עד הסוף — הסרט ייעצר באמצע. ' +
+        'בהזרמה אנחנו עוקפים את זה דרך השרת, ולכן אפשר לצפות בו רגיל, ' +
+        'אבל אין טעם להוריד אותו.'),
+      {unplayableContainer: container});
+  }
+}
+
 /**
  * מוריד פריט. עם המודול הנייטיבי ההורדה רצה בשירות חזית וממשיכה גם
  * כשיוצאים מהאפליקציה; ההבטחה שמוחזרת כאן היא רק עבור המסך שפתוח כרגע,
@@ -244,6 +306,8 @@ export async function downloadItem(item, onProgress) {
   // פריט טלגרם היה מנסה להוריד ‎t.me/…‎ — דף HTML, לא וידאו.
   const videoUrl = downloadableUrl(item);
   if (!videoUrl) throw new Error('אין קישור וידאו ישיר להורדה');
+  // [DL_CANT_PLAY_AVI] לפני כל השאר, ולפני שמורידים ביט אחד.
+  await refuseUnplayable(videoUrl);
   if (!SecureDownload) {
     // בלי המודול הנייטיב אין הצפנה, ושמירת וידאו גלוי על המכשיר היא בדיוק
     // מה שתוקן כאן. עדיף להיכשל ולהגיד למה מאשר "להצליח" בלי הגנה.

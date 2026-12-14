@@ -55,6 +55,9 @@ export function vtFallbackSrc(src) {
 
 const ACCENT = '#e91e8c';
 const HIDE_AFTER = 3500;
+// כמה זמן המתנה באמצע הסרט נחשבת "טעינה" ולא גמגום חולף. ראה
+// [MID_PLAY_SPINNER] למטה.
+const BUF_DELAY_MS = 350;
 
 // ── שידור חי ─────────────────────────────────────────────────────────────────
 // דווח: אותו קישור מתנגן ב-VLC תוך ~10 שניות, באפליקציה לוקח "נצח", ויש ערוצים
@@ -149,6 +152,37 @@ export default function NativePlayer({
   const [srcVariant, setSrcVariant] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ready, setReady] = useState(false);
+
+  // ── [MID_PLAY_SPINNER] גלגל טעינה גם באמצע הסרט ─────────────────────
+  //
+  // דווח: "אם אני מעביר קצת אז זה טוען את התוכן, זה כאילו עושה גלגל
+  // טעינה — אצלנו זה לא מראה את גלגל הטעינה, זה לא מראה כלום".
+  //
+  // נכון. ‎ready‎ נדלק פעם אחת ב-‎onLoad‎ ומכאן והלאה הוא דולק עד שגיאה,
+  // ולכן כל המתנה שאחרי הפתיחה — גרירה למקום שעוד לא ירד, דילוג ±10 אל
+  // מחוץ למאגר, או רשת שנחלשה באמצע — נראתה כמו תמונה קפואה בלי שום
+  // חיווי, ובלי שום דרך לדעת אם הנגן עובד או נתקע.
+  //
+  // ‎react-native-video 6.4.5‎ חושף בדיוק את האירוע החסר:
+  //   node_modules/react-native-video/src/types/events.ts:240
+  //     onBuffer?: (e: OnBufferData) => void; //Android, iOS
+  //   node_modules/react-native-video/src/specs/VideoNativeComponent.ts:165
+  //     export type OnBufferData = Readonly<{isBuffering: boolean}>;
+  //
+  // ההשהיה: ExoPlayer נכנס ל-BUFFERING ויוצא ממנו גם על גמגום של חלק
+  // שנייה בנגינה רגילה. בלי השהיה הגלגל היה מהבהב לאורך כל הסרט, וזה
+  // גרוע מכלום. לכן הוא נדלק רק אחרי ‎BUF_DELAY_MS‎ של המתנה רצופה —
+  // והכיבוי מיידי, כי ברגע שיש תמונה אין מה לחכות.
+  const [buffering, setBuffering] = useState(false);
+  const bufTimer = useRef(null);
+  const markBuffering = useCallback(on => {
+    if (bufTimer.current) { clearTimeout(bufTimer.current); bufTimer.current = null; }
+    if (!on) { setBuffering(false); return; }
+    bufTimer.current = setTimeout(() => setBuffering(true), BUF_DELAY_MS);
+  }, []);
+  useEffect(() => () => {
+    if (bufTimer.current) clearTimeout(bufTimer.current);
+  }, []);
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
   const [shown, setShown] = useState(true);
@@ -231,7 +265,7 @@ export default function NativePlayer({
 
   const skip = d => { seekTo(posRef.current + d); flashSkip(d > 0 ? 1 : -1); poke(); };
 
-  useEffect(() => { setSrcVariant(0); }, [src, vtSrc]);
+  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, vtSrc, markBuffering]);
 
   // סרגל ההתקדמות. PanResponder ולא Slider חיצוני — אין ספריית slider
   // בפרויקט, והוספת תלות בשביל פס אחד לא מוצדקת.
@@ -388,8 +422,12 @@ export default function NativePlayer({
         // ההתראה מופיעה ונעצרת ברגע שהמסך נכבה, וזה גרוע משלא להציג
         // אותה בכלל.
         playInBackground={!isLive}
+        // [MID_PLAY_SPINNER] ‎isBuffering‎ הוא האירוע היחיד שמבדיל בין
+        // "ממתין לנתונים" לבין "מנגן". ראה ההערה על ‎markBuffering‎.
+        onBuffer={({isBuffering}) => markBuffering(!!isBuffering)}
         onLoad={d => {
           setReady(true);
+          markBuffering(false);
           const dd = d?.duration || 0;
           const best = Math.max(dd, knownDuration || 0);
           durRef.current = best;
@@ -586,7 +624,7 @@ export default function NativePlayer({
         </Animated.View>
       )}
 
-      {!ready && (
+      {(!ready || buffering) && (
         <View style={styles.center} pointerEvents="none">
           <ActivityIndicator color={ACCENT} size="large" />
           {/* ספינר עירום לא אומר לצופה כלום, ובשידור חי ההמתנה ארוכה
@@ -633,7 +671,7 @@ export default function NativePlayer({
                 כפתור הפעלה לפני שיש מה להפעיל גם לא עושה כלום. לכן בזמן
                 הטעינה יושב כאן מקום ריק בדיוק בגודל הכפתור, והספינר של
                 השכבה שמעל נוחת לתוכו. הכפתורים שלצדדים לא זזים. */}
-            {ready ? (
+            {ready && !buffering ? (
               <TouchableOpacity style={styles.cbtn}
                 onPress={() => { setPaused(p => !p); poke(); }}>
                 <Text style={styles.play}>{paused ? '▶' : '❚❚'}</Text>

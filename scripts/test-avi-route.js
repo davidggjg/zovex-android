@@ -68,20 +68,46 @@ t('המדידה עצמה תועדה',
   /GET \/fs\/-1003936100530\/7170\s+→ 200\s+text\/html/.test(ps),
   'בלי המספרים זה נראה כמו ניחוש, וזה לא היה ניחוש');
 
-// ── מה שהוסר, ולמה ───────────────────────────────────────────────────────
-console.log('\n2. אין ניתוב מראש להמרה לפי מכולה');
-// זה היה התיקון הקודם שלי, והוא טיפל בתסמין של הבאג שלמעלה.
-// ברגע שהנגן מקבל /stream אמיתי אין סיבה להניח שהוא נכשל על AVI.
+// ── הניתוב שחזר, ולמה ───────────────────────────────────────────────────
+console.log('\n2. AVI גדול מנותב מראש להמרה');
+// ההיסטוריה כאן חשובה כדי שלא נסתובב בעיגול שלישי:
+//   1.0.108 — ניתבנו AVI מראש, כניחוש.
+//   1.0.109 — הסרנו, כי התגלה ש-/fs הגיש HTML לכל סרט ולא רק ל-AVI.
+//   עכשיו  — החזרנו, הפעם עם הוכחה מקוד המקור של Media3 1.3.1:
+//            AviExtractor מכיר idx1 בלבד, עוצר ב-moviEnd של המקטע
+//            הראשון, ולכן קובץ OpenDML (כל AVI מעל 1GB) "נגמר" באמצע —
+//            ובלי onError, כלומר בלי שום הסלמה.
 
-t('DEVICE_CANT_OPEN הוסר', !/const DEVICE_CANT_OPEN = \[/.test(ps));
-t('אין ניתוב לפי d.container', !/DEVICE_CANT_OPEN\.includes/.test(ps));
-t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps));
-t('ההחלטה תועדה', /\[AVI_GOES_NATIVE\]/.test(ps));
-t('תועד ש-AviExtractor בברירת המחדל', /AviExtractor/.test(ps));
-t('תועד ש-MPEG-4 SP חובה ב-CDD', /CDD/.test(ps));
+t('DEVICE_CANT_OPEN קיים', /const DEVICE_CANT_OPEN = \['avi', 'asf', 'mpeg-ps'\];/.test(ps),
+  'avi/asf/mpeg-ps — אלה שלושת אלה ש-ExoPlayer לא מסיים');
+t('matroska ו-webm אינם ברשימה',
+  !/DEVICE_CANT_OPEN[\s\S]{0,60}matroska/.test(ps) &&
+  !/const DEVICE_CANT_OPEN = \[[^\]]*webm/.test(ps),
+  'MKV מתנגן מצוין; להמיר אותו זה 503 לכל צופה שלישי');
+t('unknown אינו ברשימה',
+  !/const DEVICE_CANT_OPEN = \[[^\]]*unknown/.test(ps),
+  'מכולה שלא זוהתה אינה סיבה להמיר');
+t('יש ניתוב לפי d.container',
+  /d\.url && d\.kind === 'hls' && d\.container &&[\s\S]{0,40}DEVICE_CANT_OPEN\.includes\(d\.container\)/.test(ps));
+t('הניתוב מתחיל מ-VT_AT',
+  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,160}setVtFix\(\{src: d\.url, at: VT_AT\}\)/.test(ps));
+t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps),
+  'ההחלטה נלקחת מ-/vodinfo בכל פתיחה, בלי מטמון שמתיישן');
+t('ההחלטה החדשה תועדה', /\[AVI_IS_OPENDML\]/.test(ps));
+t('ההחלטה הישנה כבר לא בקוד', !/const DEVICE_CANT_OPEN = \['avi'\];/.test(ps) &&
+  /\[AVI_GOES_NATIVE\], הוסר/.test(ps),
+  'ההיפוך מתועד בשם, כדי שלא יבוצע שוב בלי לקרוא');
+t('ההוכחה עצמה בקוד',
+  /FOURCC_idx1 = 0x31786469/.test(ps) && /moviEnd = moviStart/.test(ps) &&
+  /AVIX/.test(ps) && /OpenDML/.test(ps),
+  'בלי המספרים מהמקור זה שוב ניחוש');
+t('תועד שזו לא שגיאה',
+  /\*\*לא שגיאה\*\*/.test(ps) && /onError‎ לא נורה/.test(ps),
+  'זאת הסיבה שאי אפשר להסתמך על סולם הנפילה-אחורה');
 t('תועדה הסכנה שבהעמסת ההמרה',
-  /VT_MAX_CONCURRENT=2/.test(ps) && /503/.test(ps),
-  'כבר נמדד פעם אחת מה קורה כששולחים קבוצה שלמה להמרה');
+  /503/.test(ps), 'כבר נמדד פעם אחת מה קורה כששולחים קבוצה שלמה להמרה');
+t('התיקון בשרת מצוין', /PROMPT_VT_SEEK\.md §3\.5/.test(ps),
+  'remux ל-MP4 עם -c copy הוא הפתרון, והניתוב הוא עקיפה');
 
 // ── מה שנשאר ────────────────────────────────────────────────────────────
 console.log('\n3. /vt נשאר נפילה-אחורה, לא ברירת מחדל');
@@ -128,6 +154,39 @@ t('forgetSilent עדיין נקרא בכל מסלולי הכשל',
 t('knownDuration עדיין מועבר לנגן', /knownDuration=\{knownDuration\}/.test(ps));
 t('/vodinfo עדיין נקרא', /fetchVodInfo\(info\)/.test(ps));
 t('VODINFO_TRIES נשאר', /const VODINFO_TRIES = 3;/.test(ps));
+
+// ── ההורדה ────────────────────────────────────────────────────────────────
+console.log('\n6. לא מורידים קובץ שאי אפשר יהיה לנגן');
+// "מה שאני מוריד לא עובד, לא משנה מה" — אותו באג בדיוק, רק שבהורדה
+// אין לנו לאן לברוח: הקובץ כבר על המכשיר ואין מי שימיר אותו.
+const dl = read('src/api/downloads.js');
+const hs = read('src/screens/HomeScreen.js');
+
+t('יש בדיקה לפני הורדה', /await refuseUnplayable\(videoUrl\);/.test(dl));
+t('היא רצה לפני שיורד ביט אחד',
+  dl.indexOf('await refuseUnplayable(videoUrl);') <
+  dl.indexOf('MovieDownloader.start('));
+t('הרשימה זהה לזו שבנגן',
+  /const DL_CANT_PLAY = \['avi', 'asf', 'mpeg-ps'\];/.test(dl));
+t('המכולה נבדקת מול השרת ולא מנוחשת מהשם',
+  /\/vodinfo\/\$\{m\[2\]\}\/\$\{m\[3\]\}/.test(dl) &&
+  /d && d\.container \? String\(d\.container\) : null/.test(dl));
+t('אין תשובה → מורידים',
+  /} catch \(_\) \{\n    return null;\n  }/.test(dl) &&
+  /if \(container && DL_CANT_PLAY\.includes\(container\)\)/.test(dl),
+  'חסימה על סמך ניחוש גרועה מכשל');
+t('לבדיקה יש תקרת זמן', /setTimeout\(\(\) => c\.abort\(\), 8000\)/.test(dl),
+  '/vodinfo כבר נמדד נופל ב-11.1 שניות על חלק מהפריטים');
+t('ההודעה מסבירה ולא סתם נכשלת',
+  /אין טעם להוריד אותו/.test(dl) && /אפשר לצפות בו רגיל/.test(dl));
+t('הכותרת במסך לא אומרת "שגיאה"',
+  /Alert\.alert\('אי אפשר להוריד את הסרט הזה', e\.message\)/.test(hs),
+  'כותרת שגיאה הייתה שולחת את הצופה לנסות שוב');
+t('ההחלטה תועדה בשני הקבצים',
+  /\[DL_CANT_PLAY_AVI\]/.test(dl) && /\[DL_CANT_PLAY_AVI\]/.test(hs));
+t('מצוין מתי להסיר את החסימה',
+  /PROMPT_VT_SEEK\.md §3\.5/.test(dl),
+  'כשההורדה תקבל MP4 מהשרת אין יותר סיבה לחסום');
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

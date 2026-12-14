@@ -37,10 +37,15 @@ console.log('\n1. הכפתור אומר מה הוא עושה, ושואל לפנ�
 t('אין יותר אימוג׳י פח בכפתור', !/<Text style=\{mdStyles\.rmTxt\}>🗑<\/Text>/.test(hs),
   'אימוג׳י מצויר אחרת בכל מכשיר — אותה בעיה שכבר תועדה על ה-⏩ בנגן');
 t('יש טקסט במקומו', /הסר מהרשימה/.test(hs));
-t('הטקסט לא נשבר לשתי שורות',
-  /<Text style=\{mdStyles\.rmTxt\} numberOfLines=\{1\}>/.test(hs));
+// שתי הבדיקות האלה נכתבו בסיבוב הקודם, כשהכפתור היה לבדו. אחרי
+// [ACTION_ROW_WRAP] (סעיף 8) הכוונה הפוכה: בטלפון של 360dp השורה
+// נשברת לשתיים, והכפתור מקבל את חצי הרוחב — שם שתי שורות קצרות
+// עדיפות על "הס…". הגופן ירד ל-12.5 עם lineHeight קבוע, כדי ששתי
+// השורות ייכנסו לגובה הכפתור.
+t('הטקסט יכול לרדת לשתי שורות',
+  /<Text style=\{mdStyles\.rmTxt\} numberOfLines=\{2\}>/.test(hs));
 t('גודל הגופן הותאם לטקסט ולא לאימוג׳י',
-  /rmTxt: \{fontSize: 13,/.test(hs),
+  /rmTxt: \{fontSize: 12\.5,/.test(hs) && /lineHeight: 15/.test(hs),
   '18 היה גודל של אימוג׳י בודד');
 t('כפתור הטלוויזיה כבר לא ברוחב של אימוג׳י',
   !/rmBtn: IS_TV\s*\n\s*\?\s*\{width: 52,/.test(hs));
@@ -94,13 +99,16 @@ t('שירותי ההורדה וההעלאה לא נפגעו',
 // ── 3. הספינר וכפתור ההפעלה ──────────────────────────────────────────────
 console.log('\n3. הספינר במקום הכפתור, לא מעליו');
 
-t('כפתור ההפעלה מצויר רק כשמוכן',
-  /\{ready \? \(\s*\n\s*<TouchableOpacity style=\{styles\.cbtn\}/.test(np));
+// ‎&& !buffering‎ נוסף בסעיף 7: גם טעינה באמצע הסרט מדליקה את הגלגל,
+// ולכן גם אז הכפתור חייב לפנות לו את המקום.
+t('כפתור ההפעלה מצויר רק כשמוכן ולא בטעינה',
+  /\{ready && !buffering \? \(\s*\n\s*<TouchableOpacity style=\{styles\.cbtn\}/.test(np));
 t('בזמן הטעינה יש מקום ריק בדיוק בגודלו',
   /\) : \(\s*\n\s*<View style=\{styles\.cbtn\} \/>\s*\n\s*\)\}/.test(np),
   'בלי זה כפתורי הדילוג שלצדדים זזים ברגע שהסרט נטען');
 t('הספינר עדיין קיים', /<ActivityIndicator color=\{ACCENT\} size="large" \/>/.test(np));
-t('הספינר עדיין רק כשלא מוכן', /\{!ready && \(/.test(np));
+t('הספינר בכל מצב שבו אין תמונה', /\{\(!ready \|\| buffering\) && \(/.test(np),
+  'היה ‎!ready‎ בלבד, וזה בדיוק מה שהשאיר את הגרירה בלי שום חיווי');
 t('הודעת השידור החי נשארה', /\{!!liveMsg && <Text style=\{styles\.liveMsg\}/.test(np));
 t('כפתורי הדילוג לא נגענו בהם',
   (np.match(/onPress=\{\(\) => skip\(-?10\)\}/g) || []).length === 2);
@@ -172,6 +180,49 @@ t('הסיבה המקורית מקושרת ל-NOT_XTREAM', /ראה \[NOT_XTREAM\]
 const lsrc2 = read('src/utils/liveSource.js');
 t('כתובת מקומית מקבלת ניסיון אחד progressive',
   /if \(!isLive\) return \[\{url: u\}\];/.test(lsrc2));
+
+// ── 7. גלגל טעינה באמצע הסרט ─────────────────────────────────────────────
+console.log('\n7. גלגל טעינה גם אחרי שהסרט כבר נפתח');
+// "אם אני מעביר קצת אז זה טוען את התוכן, זה כאילו עושה גלגל טעינה —
+//  אצלנו זה לא מראה את גלגל הטעינה, זה לא מראה כלום."
+
+t('onBuffer מחובר', /onBuffer=\{\(\{isBuffering\}\) => markBuffering\(!!isBuffering\)\}/.test(np),
+  'זה האירוע היחיד שמבדיל בין "ממתין לנתונים" לבין "מנגן"');
+t('יש מצב buffering', /const \[buffering, setBuffering\] = useState\(false\);/.test(np));
+t('הדלקה מושהית, כיבוי מיידי',
+  /if \(!on\) \{ setBuffering\(false\); return; \}/.test(np) &&
+  /setTimeout\(\(\) => setBuffering\(true\), BUF_DELAY_MS\)/.test(np),
+  'בלי ההשהיה הגלגל מהבהב על כל גמגום של חלק שנייה');
+t('ההשהיה מוגדרת פעם אחת', /const BUF_DELAY_MS = 350;/.test(np));
+t('הטיימר מתנקה בפירוק',
+  /if \(bufTimer\.current\) clearTimeout\(bufTimer\.current\);\n  \}, \[\]\);/.test(np));
+t('מתאפס בהחלפת מקור',
+  /setSrcVariant\(0\); markBuffering\(false\);/.test(np),
+  'טיימר תלוי ועומד לא ידליק גלגל על מקור חדש');
+t('onLoad מכבה אותו', /setReady\(true\);\n          markBuffering\(false\);/.test(np));
+t('השכבה מוצגת גם על buffering', /\{\(!ready \|\| buffering\) && \(/.test(np));
+t('כפתור ההפעלה לא נחת על הגלגל',
+  /\{ready && !buffering \? \(/.test(np),
+  'אותו תיקון של סעיף 3, גם במצב החדש');
+t('ההחלטה תועדה', /\[MID_PLAY_SPINNER\]/.test(np));
+t('ההוכחה שהאירוע קיים בגרסה שלנו',
+  /onBuffer\?: \(e: OnBufferData\) => void; \/\/Android, iOS/.test(np) &&
+  /OnBufferData = Readonly<\{isBuffering: boolean\}>/.test(np));
+t('בנגן ה-WebView זה כבר היה',
+  /vid\.addEventListener\('waiting',function\(\)\{loader\.style\.display='flex';\}\);/.test(ps),
+  'שם ה-waiting כבר הדליק את ה-loader — רק הנייטיב היה אילם');
+
+// ── 8. שורת הפעולות בטלפון צר ────────────────────────────────────────────
+console.log('\n8. "הס…" — שורת הפעולות בטלפון צר');
+
+t('יש רוחב מינימלי לכפתורי המשנה', /const SEC_BTN_MIN = 78;/.test(hs),
+  'בלעדיו flexBasis:0 גורם לכך ששום כפתור לעולם אינו "גדול מדי", ולכן flexWrap לא נדרך אף פעם');
+t('הוא מוחל על ארבעת הכפתורים',
+  (hs.match(/minWidth: SEC_BTN_MIN/g) || []).length >= 4);
+t('ההחלטה תועדה', /\[ACTION_ROW_WRAP\]/.test(hs));
+t('התווית יכולה לרדת לשתי שורות',
+  /<Text style=\{mdStyles\.rmTxt\} numberOfLines=\{2\}>/.test(hs),
+  'עדיף שתי שורות קצרות מאשר "הס…"');
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

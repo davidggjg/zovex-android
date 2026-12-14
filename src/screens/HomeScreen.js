@@ -114,6 +114,26 @@ import {sha256hex} from '../utils/sha256';
 // (‎strings‎ על ה-bundle), ואז זה לא סוד אלא כתובת. hash אינו הופך את זה
 // להגנה אמיתית — מי שמפרק את האפליקציה רואה את המנגנון — אבל הוא מונע
 // את הדרך הקלה.
+// ── [ACTION_ROW_WRAP] רוחב מינימלי לכפתורי המשנה בחלון הסרט ─────────────
+//
+// דווח, עם צילום מסך: "תראי איך נראה הסרגל, תחשבי איך זה בטלפונים יותר
+// קטנים משלי — בכלל לא רואים". בצילום: ♡ | הס… | ↓ הורדה | שתף, ו"הסר
+// מהרשימה" נחתך ל"הס…".
+//
+// הסיבה: כל הכפתורים היו flexGrow:1 + flexBasis:0 **בלי רוחב מינימלי**,
+// ולכן ארבעה כפתורים נדחסו תמיד לשורה אחת — גם כשהטקסט לא נכנס. ככל
+// שהמסך צר יותר כך הם צרים יותר, בלי גבול תחתון.
+//
+// ‎actionsRow‎ כבר היה flexWrap:'wrap', אבל flexBasis:0 ביטל אותו:
+// כשהבסיס הוא 0 שום דבר לא "גדול מדי" ולכן שום דבר לא עובר שורה.
+// רוחב מינימלי הוא מה שמפעיל את הגלישה בפועל.
+//
+// 78: "הורדה" ו"שתף" נכנסים בנוחות, ו"הסר מהרשימה" נכנס בשתי שורות
+// קצרות. ארבעה כפתורים = 4×78 + 3×8 רווח = 336. על מסך 360dp עם שוליים
+// של 16 נשארים 328, כלומר הם עוברים לשתי שורות של שניים — וזה בדיוק
+// מה שצריך לקרות בטלפון קטן, במקום טקסט חתוך.
+const SEC_BTN_MIN = 78;
+
 const DEV_TV_HASH = '35527531dd7ae589e5ce3026ad0e80acc3c34b458f152bc29bee133203159644';
 const NUM_COLS = IS_TV ? 6 : 3;
 // בטלוויזיה שכבת רקע לוחצת היא יעד focus מיותר; בטלפון היא הדרך לסגור.
@@ -599,7 +619,9 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                   style={mdStyles.rmBtn}
                   activeOpacity={0.8}
                   onPress={() => onRemoveFromHistory(item, onClose)}>
-                  <Text style={mdStyles.rmTxt} numberOfLines={1}>
+                  {/* שתי שורות ולא אחת: "הסר מהרשימה" לא נכנס בשורה
+                      אחת בכפתור צר, והוא נחתך ל"הס…". ראה ACTION_ROW_WRAP. */}
+                  <Text style={mdStyles.rmTxt} numberOfLines={2}>
                     הסר מהרשימה
                   </Text>
                 </TvFocusable>
@@ -864,7 +886,7 @@ const mdStyles = StyleSheet.create(tvStyles({
   // בגדלים שונים בשורה אחת. flexWrap מעביר אותם לשורה השנייה אוטומטית, בלי
   // לשנות את מבנה ה-JSX. בטלוויזיה הכול נשאר שורה אחת בדיוק כמו קודם.
   actionsRow: IS_TV ? {flexDirection: 'row', gap: 10}
-                    : {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
+                    : {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   playBtn: IS_TV
     ? {flex: 1, backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 14, alignItems: 'center'}
     : {flexBasis: '100%', backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 15,
@@ -873,8 +895,8 @@ const mdStyles = StyleSheet.create(tvStyles({
   favBtn: IS_TV
     ? {width: 52, marginRight: 8, borderRadius: 12, paddingVertical: 14,
        alignItems: 'center', justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
-       justifyContent: 'center', backgroundColor: colors.glass,
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       alignItems: 'center', justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   favBtnOn: {backgroundColor: colors.focusTint},
   favTxt: {fontSize: 20, color: colors.text},
@@ -884,17 +906,17 @@ const mdStyles = StyleSheet.create(tvStyles({
     ? {borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18,
        alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       paddingHorizontal: 4, alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  // היה fontSize 18 לאימוג'י בודד. עכשיו זה טקסט בשורה של כפתורים
-  // צרים, ולכן קטן יותר ו-numberOfLines={1} על הטקסט עצמו.
-  rmTxt: {fontSize: 13, fontWeight: '700', color: colors.text,
-          textAlign: 'center'},
+  rmTxt: {fontSize: 12.5, fontWeight: '700', color: colors.text,
+          textAlign: 'center', lineHeight: 15},
   shareBtn: IS_TV
     ? {backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14,
        paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center'}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   shareTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
@@ -915,7 +937,8 @@ const mdStyles = StyleSheet.create(tvStyles({
     backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16,
     // טלפון: חולק את שורת הכפתורים המשניים שווה בשווה עם השאר (ראה actionsRow).
     // דחוס עם flexShrink כדי שטקסט התקדמות ארוך ("מוריד 40% · 3MB/s…") לא ידחוף החוצה.
-    ...(IS_TV ? {} : {flexGrow: 1.4, flexBasis: 0, minHeight: 48, flexShrink: 1,
+    ...(IS_TV ? {} : {flexGrow: 1.4, flexBasis: 0, minWidth: SEC_BTN_MIN + 12,
+                      minHeight: 48, flexShrink: 1,
                       backgroundColor: colors.glass, borderWidth: StyleSheet.hairlineWidth,
                       borderColor: colors.glassBorder}),
   },
@@ -2137,7 +2160,11 @@ export default function HomeScreen({navigation, route}) {
     } catch (e) {
       // ביטול הוא לא שגיאה. המשתמש לחץ על ✕ או על כפתור ההתראה, והוא
       // יודע מצוין מה קרה — התראה שמודיעה לו על זה היא רק מעצבנת.
-      if (!e?.cancelled) {
+      if (e?.unplayableContainer) {
+        // [DL_CANT_PLAY_AVI] זו לא תקלה אלא מגבלה ידועה, וההודעה כבר
+        // מסבירה אותה. כותרת "שגיאה" הייתה שולחת את הצופה לנסות שוב.
+        Alert.alert('אי אפשר להוריד את הסרט הזה', e.message);
+      } else if (!e?.cancelled) {
         Alert.alert('שגיאת הורדה', e?.message || 'לא ניתן להוריד את התוכן הזה');
       }
     } finally {
