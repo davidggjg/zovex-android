@@ -181,74 +181,65 @@ function silentKeys(movie) {
   return k;
 }
 
-// ── מכולות שאין טעם לנסות במכשיר ─────────────────────────────────────────
+// ── [AVI_GOES_NATIVE] למה אין כאן ניתוב מראש לפי מכולה ──────────────────
 //
-// דווח: "קבצי AVI לא עובדים טוב — נגן נפתח, קורס, נפתח, מגיע לשתי שניות,
-// מוסיף עוד כמה שניות, רואים את כל ההדלקות". זה בדיוק מה שהקוד עשה.
+// היה כאן DEVICE_CANT_OPEN: רשימת מכולות (avi/asf/mpeg-ps) שנשלחו ישר
+// להמרה ב-‎/vt‎ לפי ה-container שמגיע מ-‎/vodinfo‎, בלי שום ניסיון מקומי.
+// זה הוסר, ובכוונה.
 //
-// ‎/vodinfo‎ כבר עונה את התשובה המלאה על קובץ AVI:
+// הנימוק שלו היה "AVI נכשל בנגן הנייטיב, אז בוא נדלג עליו". אבל הכשל
+// לא היה ב-AVI ולא בנגן: הנגן קיבל כתובת ‎/fs‎, ו-‎/fs‎ אינו מנותב ולכן
+// החזיר דף HTML. ראה [FS_IS_NOT_ROUTED]. ברגע שהנגן מקבל ‎/stream‎
+// אמיתי, אין סיבה להניח שהוא נכשל על AVI:
 //
-//     {"container": "avi", "browser_ok": false, "audio_ok": false,
-//      "kind": "hls", "url": ".../vt/<chat>/<msg>/index.m3u8?exp=&sig="}
+//   • ‎DefaultExtractorsFactory‎ של Media3 כולל ‎AviExtractor‎.
+//   • AVI בקטלוג הוא בדרך כלל MPEG-4 Part 2 (XviD/DivX), ומפענח
+//     MPEG-4 SP הוא **חובה** בכל מכשיר אנדרואיד לפי ה-CDD.
+//   • הקול בדרך כלל MP3 (חובה גם הוא), ו-AC-3/DTS מכוסים ממילא
+//     במפענחי ה-FFmpeg של Jellyfin שהאפליקציה מביאה איתה.
+//   • האורך מגיע מכותרת ה-AVI, ולכן הסרגל מלא מיד — בדיוק כמו ש-VLC
+//     הראה 1:34:20 על אותו פריט מאותו שרת.
 //
-// כלומר השרת אומר במפורש "זה AVI, הוא לא יתנגן ישירות, קח ‎/vt‎" — ואנחנו
-// **זרקנו את התשובה לפח**: התנאי היחיד שהפעיל מסלול תיקון היה
-// ‎native_ok === false‎, ו-‎native_ok‎ נקבע בשרת **רק** ל-matroska/webm.
-// על AVI הוא פשוט לא קיים, ולכן ‎undefined !== false‎ והאפקט יצא מיד.
+// וההפך הוא המסוכן: שליחה יזומה להמרה עולה מעבד ב-VPS, והתקרה שם היא
+// ‎VT_MAX_CONCURRENT=2‎. כבר נמדד פעם אחת מה קורה כששולחים להמרה קבוצה
+// שלמה בקטלוג — כל צופה שלישי קיבל 503 (ראה fix_vodinfo_audio.py).
 //
-// מה שקרה בפועל, לפי הסדר: ExoPlayer מנסה את ה-AVI → ‎srcVariant‎ מחליף
-// סוג זרם ומנסה שוב → שלושה ניסיונות ‎MAX_IO_RETRIES‎ → נפילה פנימית
-// ל-‎/vt‎ → ה-WebView → ושוב. כל שלב הוא טעינת נגן שנראית על המסך.
-//
-// לכן: כשהשרת אומר שהמכולה היא אחת מאלה, הולכים ל-‎/vt‎ ישר, בלי אף
-// ניסיון מקומי.
-//
-// הרשימה מכוונת וצרה. היא **לא** כוללת matroska ו-webm, אף שגם עליהם
-// ‎browser_ok=false‎: ExoPlayer מנגן MKV מצוין, וכבר נמדד ש"להמיר כל מה
-// שהדפדפן לא פותח" שלח את כל ה-MKV בקטלוג להמרה והחזיר 503 לכל צופה
-// שלישי (ראה fix_vodinfo_audio.py בשרת). flv, ogg ו-mpeg-ts גם הם
-// מתנגנים ב-ExoPlayer ולכן אינם כאן. 'unknown' אינו כאן בכוונה — ניחוש
-// עולה המרה בשרת על קובץ שאולי תקין לגמרי.
-const DEVICE_CANT_OPEN = ['avi', 'asf', 'mpeg-ps'];
+// ‎/vt‎ נשאר בדיוק איפה שהוא היה שווה: כנפילה-אחורה אחרי כשל אמיתי,
+// ומהאבחנה של "יש קול ואין רצועת וידאו שהמכשיר מפענח".
 
-// זיכרון של המכולות האלה, באותו דפוס מוכח של רשימת האילמים: פעם אחת
-// משלמים חמש שניות של בירור, ומהפעם הבאה הסרט נפתח ישר על ‎/vt‎.
-const VT_KEY = 'zovex_vt_items';
-
-async function loadVtSet() {
-  try {
-    return new Set(JSON.parse(await AsyncStorage.getItem(VT_KEY) || '[]'));
-  } catch (_) { return new Set(); }
-}
-
-async function rememberVt(movie) {
-  try {
-    const s = await loadVtSet();
-    for (const k of silentKeys(movie)) s.add(k);
-    await AsyncStorage.setItem(VT_KEY, JSON.stringify([...s].slice(-500)));
-  } catch (_) {}
-}
-
-// אותה יציאה שיש לרשימת האילמים, ומאותה סיבה: סימון שגוי על פרק אחד
-// מסמן סדרה שלמה ('s:' + series_name), ואם ‎/vt‎ נכשל על התוכן הזה —
-// הסדרה מתה לתמיד. כשל ב-‎/vt‎ מוחק את הסימון.
-async function forgetVt(movie) {
-  try {
-    const s = await loadVtSet();
-    let changed = false;
-    for (const k of silentKeys(movie)) {
-      if (s.delete(k)) changed = true;
-    }
-    if (changed) await AsyncStorage.setItem(VT_KEY, JSON.stringify([...s]));
-  } catch (_) {}
-}
-
-// אותו קובץ, אבל עם ה-moov בהתחלה.
+// ── [FS_IS_NOT_ROUTED] מנותק. אל תחזיר את זה לשימוש בלי לבדוק בשרת ──────
 //
-// למה זה חשוב לנגן הנייטיב: השרת מדווח על הפרקים האלה moov_at_end=true על
-// קובץ של 1.65GB. כלומר טבלת האינדקס יושבת בסוף, ונגן שמתחיל לנגן חייב
-// קודם למשוך את הזנב. ‎/fs מגיש את הכותרת הבנויה מראש (השרת כבר מחזיק
-// אותה — faststart_ready=true), וזה מוריד את כל הסיבוב הזה.
+// הרעיון נכון: אותו קובץ, עם ה-moov בהתחלה. השרת מדווח moov_at_end=true
+// על קבצים של 1.65GB, כלומר טבלת האינדקס בסוף ונגן שמתחיל לנגן חייב
+// קודם למשוך את הזנב. ‎/fs‎ מגיש כותרת בנויה מראש וחוסך את הסיבוב.
+//
+// הבעיה: **‎/fs‎ אינו מנותב ב-nginx בכלל.** נמדד מול השרת החי:
+//
+//     GET /fs/-1003936100530/7170   → 200  text/html   (3947 בייט)
+//     GET /stream/-1003936100530/7170 → 403 application/json
+//     GET /vh/-1001/1/index.m3u8      → 403 application/json
+//
+// ‎/stream‎ ו-‎/vh‎ מגיעים ל-API ונבלמים בבדיקת החתימה. ‎/fs‎ לא מגיע
+// לשום מקום: הוא נופל ל-SPA fallback ומקבל את **דף הבית של האתר**,
+// עם 200 ועם ‎Content-Type: text/html‎.
+//
+// ומה שזה עשה: ‎src={fsSrc(src) || src}‎ הפך **כל** כתובת ‎/stream‎ שהגיעה
+// לנגן הנייטיב בטלפון לכתובת ‎/fs‎. כלומר הנגן קיבל דף HTML במקום סרט,
+// על כל פריט בקטלוג, תמיד. ExoPlayer מריח 3947 בייט של HTML, נכשל
+// בזיהוי מכולה, זורק שגיאה — ומשם מתחילה כל שרשרת הנפילה-אחורה:
+// החלפת סוג זרם, שלושה ניסיונות חוזרים, ‎/vt‎, ה-WebView. זה מה שדוד
+// ראה כ"נגן נפתח, קורס, נפתח, קורס".
+//
+// זה גם מסביר למה הטלוויזיה הייתה תקינה: שם ‎fsSrc‎ הופעל רק במסלול
+// תיקון-הקול, ולכן הנגן קיבל ‎/stream‎ אמיתי.
+//
+// וזה מסביר את ההוכחה של דוד: VLC פתח את אותו פריט מ-‎/stream‎ והציג
+// מיד 1:34:20 וניגן. הקובץ תקין, השרת תקין — הכתובת שהעברנו לא הייתה.
+//
+// הפונקציה נשארת כאן ולא נמחקת: כשייפתח ניתוב ל-‎/fs‎ בשרת (ראה
+// server/PROMPT_VT_SEEK.md) היא שווה את ההחזרה, ואז עם בדיקה אמיתית
+// שהיא מחזירה וידאו ולא HTML.
+// eslint-disable-next-line no-unused-vars
 function fsSrc(src) {
   if (!src) return null;
   const m = String(src).match(/^(.*)\/stream\/(-?\d+)\/(\d+)(\?.*)?$/);
@@ -1305,25 +1296,6 @@ export default function PlayerScreen({route, navigation}) {
   // שסרגל ההתקדמות לא יהיה בדל שגדל. ראה server/PROMPT_APK_MIRROR.md.
   const VT_AT = 0;
 
-  // ── מכולה שכבר התבררה בצפייה קודמת ───────────────────────────────────
-  // בלי זה כל צפייה ב-AVI משלמת מחדש את חמש שניות הבירור, ובהן הנגן
-  // מנסה ונכשל מול העיניים. פרק אחד מלמד על הסדרה כולה, כמו ברשימת
-  // האילמים.
-  useEffect(() => {
-    if (isLive || resumeAt === null || audioFix || vtFix) return;
-    let alive = true;
-    loadVtSet().then(s => {
-      if (!alive || !silentKeys(movie).some(k => s.has(k))) return;
-      const alt = vtFallbackSrc(buildSrc(movie, 0));
-      if (!alt) return;
-      setNativeAudio(null);
-      setVtFix({src: alt, at: VT_AT});
-      setWvKey(k => k + 1);
-    }).catch(() => {});
-    return () => { alive = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeAt]);
-
   useEffect(() => {
     if (isLive || resumeAt === null || audioFix || vtFix) return;
     const info = vodInfoSrc(buildSrc(movie, 0));
@@ -1337,18 +1309,6 @@ export default function PlayerScreen({route, navigation}) {
         .then(d => {
           if (!alive || !d) return;
           if (d.duration) setKnownDuration(d.duration);
-          // ── מכולה שאף נגן במכשיר לא יפתח ───────────────────────────
-          // ראה DEVICE_CANT_OPEN. זו התשובה שהשרת כבר נתן ושנזרקה לפח,
-          // והיא הסיבה ש-AVI "נפתח, קורס, נפתח". כאן היא נקראת.
-          if (d.url && d.kind === 'hls' && d.container &&
-              DEVICE_CANT_OPEN.includes(d.container)) {
-            rememberVt(movie);
-            setNativeAudio(null);
-            // at: 0 ולא resumePoint. ראה VT_STARTS_AT_ZERO.
-            setVtFix({src: d.url, at: VT_AT});
-            setWvKey(k => k + 1);
-            return;
-          }
           // המרה **רק** כשהשרת אומר במפורש שהקול לא מפוענח כאן.
           // native_ok חסר (שרת ישן, או קובץ שלא ניתן לברר) → לא נוגעים:
           // עדיף ניגון מקומי שאולי אילם מקובץ שלא מתנגן בכלל.
@@ -1581,7 +1541,6 @@ export default function PlayerScreen({route, navigation}) {
             // גם ההמרה נכשלה. משאירים את השגיאה על המסך ולא חוזרים למקור,
             // שממילא ייכשל — טעינה נוספת רק מאריכה את ההמתנה לשום דבר.
             vtFixFailedRef.current = true;
-            forgetVt(movie);   // שלא ננותב לכאן ישירות בפעם הבאה
           } else if (audioFix) {
             audioFixFailedRef.current = true;
             setAudioFix(null);
@@ -1695,7 +1654,8 @@ export default function PlayerScreen({route, navigation}) {
           // כאילו לא קרה כלום — עוד שעתיים בלי קול.
           key={audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
                : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}
-          src={fsSrc(src) || src}
+          // [FS_IS_NOT_ROUTED] ‎src‎ ולא ‎fsSrc(src)‎. ראה ההערה על fsSrc.
+          src={src}
           title={movie.title}
           subtitle={episodeLabel}
           // כל מסלול והמיקום שלו. בלי audioFix.at המעבר ל-/vh היה חוזר
@@ -1769,9 +1729,6 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
-              // ואותו דבר לסימון המכולה, ומאותה סיבה בדיוק: ‎/vt‎ נכשל
-              // כאן, ואין טעם לנתב אליו ישירות בפעם הבאה.
-              if (vtFix) forgetVt(movie);
               setNativeFailed(true);
               setWvKey(k => k + 1);
             };
@@ -1795,7 +1752,6 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
-              if (vtFix) forgetVt(movie);
               setNativeFailed(true);
               setWvKey(k => k + 1);
             }
@@ -1811,10 +1767,9 @@ export default function PlayerScreen({route, navigation}) {
           // המסך הזה הוא מה שהטלוויזיה מריצה.
           key={audioFix ? 'native-vh' : vtFix ? 'native-vt'
                : nativeAudio ? 'native-audiofix' : 'native'}
-          // במסלול תיקון-הקול מגישים דרך /fs — הכותרת בהתחלה במקום בסוף
-          // הקובץ. ‎/stream נשאר כשאין המרה כזאת. כתובת HLS של המרה לא
-          // עוברת דרך fsSrc (התבנית לא מתאימה) ולכן עוברת כמו שהיא.
-          src={(nativeAudio && fsSrc(src)) || src}
+          // היה: במסלול תיקון-הקול מגישים דרך ‎/fs‎. אבל ‎/fs‎ אינו מנותב
+          // ב-nginx ומחזיר את דף הבית של האתר — ראה [FS_IS_NOT_ROUTED].
+          src={src}
           isLive={isLive}
           startTime={audioFix ? audioFix.at
                    : vtFix ? vtFix.at
