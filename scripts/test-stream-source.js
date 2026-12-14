@@ -39,10 +39,17 @@ const t = (name, got, want) => {
   else { fail++; console.log(`  ✗ ${name}\n      התקבל  ${a}\n      ציפינו ${b}`); }
 };
 
+// ── [NOT_XTREAM] כל הניחושים האלה שייכים לשידור חי ──────────────────────
+// הם נבנו לפאנלי Xtream. אבל כתובת הסרט שלנו נראית בדיוק אותו דבר —
+// /stream/<chat>/<message>, מקטע אחרון מספרי ובלי סיומת — ולכן כל סרט
+// בקטלוג קיבל שלוש כתובות נוספות שאינן קיימות. מכאן ‎{isLive: true}‎
+// בכל מה שבאמת שידור חי, וסעיף 7 שחדש ובודק את צד הווידאו לפי דרישה.
+const L = {isLive: true};
+
 console.log('\n1. הכתובת שדווחה (Xtream, בלי סיומת)');
 const U = 'http://host.example/aliallham28/029753987589/472690';
 t('מזוהה כ-Xtream', isXtreamStyle(U), true);
-t('ארבע דרכים, בסדר הנכון', streamVariants(U), [
+t('ארבע דרכים, בסדר הנכון', streamVariants(U, L), [
   {url: U},
   {url: U + '.m3u8', type: 'm3u8'},
   {url: U + '.ts'},
@@ -61,36 +68,55 @@ t('נגמרו הדרכים → null', buildStreamSource(U, 4, {isLive: true}), n
 
 console.log('\n2. הסיומת נדבקת לפני ה-query, לא אחריו');
 const Q = 'http://h/user/pass/123?token=abc&exp=9';
-t('‎.m3u8‎ לפני ה-?', streamVariants(Q)[1].url,
+t('‎.m3u8‎ לפני ה-?', streamVariants(Q, L)[1].url,
   'http://h/user/pass/123.m3u8?token=abc&exp=9');
-t('‎.ts‎ לפני ה-?', streamVariants(Q)[2].url,
+t('‎.ts‎ לפני ה-?', streamVariants(Q, L)[2].url,
   'http://h/user/pass/123.ts?token=abc&exp=9');
 
 console.log('\n3. כתובות שכבר עבדו — אסור לשבור');
 t('.m3u8 → HLS ראשון, על אותה כתובת',
-  streamVariants('http://h/live/x.m3u8')[0],
+  streamVariants('http://h/live/x.m3u8', L)[0],
   {url: 'http://h/live/x.m3u8', type: 'm3u8'});
-t('.mpd → DASH בלבד', streamVariants('http://h/x.mpd'),
+t('.mpd → DASH בלבד', streamVariants('http://h/x.mpd', L),
   [{url: 'http://h/x.mpd', type: 'mpd'}]);
-t('.mp4 → mp4 ראשון', streamVariants('http://h/v.mp4')[0],
+t('.mp4 → mp4 ראשון', streamVariants('http://h/v.mp4', L)[0],
   {url: 'http://h/v.mp4', type: 'mp4'});
-t('.ts → progressive ראשון', streamVariants('http://h/a/b/c.ts')[0],
+t('.ts → progressive ראשון', streamVariants('http://h/a/b/c.ts', L)[0],
   {url: 'http://h/a/b/c.ts'});
 t('בלי סיומת ולא Xtream → HLS ראשון, כמו קודם',
-  streamVariants('http://h/live/channel5')[0],
+  streamVariants('http://h/live/channel5', L)[0],
   {url: 'http://h/live/channel5', type: 'm3u8'});
 
 console.log('\n4. תמיד יש דרך שנייה (זה מה שמציל ניחוש שגוי)');
 for (const u of ['http://h/live/x.m3u8', 'http://h/a/b/c.ts',
                  'http://h/live/channel5', U, 'http://h/v.mp4']) {
-  t(`≥2 דרכים: ${u}`, streamVariants(u).length >= 2, true);
+  t(`≥2 דרכים: ${u}`, streamVariants(u, L).length >= 2, true);
 }
 
 console.log('\n5. אף דרך לא חוזרת פעמיים');
 for (const u of [U, Q, 'http://h/live/channel5']) {
-  const keys = streamVariants(u).map(v => `${v.url}|${v.type || ''}`);
+  const keys = streamVariants(u, L).map(v => `${v.url}|${v.type || ''}`);
   t(`בלי כפילויות: ${u}`, keys.length, new Set(keys).size);
 }
+
+console.log('\n7. וידאו לפי דרישה — ניסיון אחד, לא ארבעה');
+// דווח: הנגן נפתח, קרס, נפתח. חלק מזה היה כאן: ‎/stream/<chat>/<msg>‎
+// נראה כמו פאנל Xtream, ולכן אחרי הכישלון הראשון הנגן טען עוד שלוש
+// כתובות — ‎…/7170.m3u8‎ ו-‎…/7170.ts‎ שאינן קיימות (message_id אינו int),
+// ואז AVI גולמי שמוזן לפרסר של m3u8. שלוש טעינות נגן על כלום.
+const VOD = 'https://zovex.duckdns.org/stream/-1003936100530/7170?exp=1&sig=a';
+t('עדיין מזוהה כ-Xtream לפי הצורה', isXtreamStyle(VOD), true);
+t('אבל בווידאו לפי דרישה — דרך אחת בלבד', streamVariants(VOD), [{url: VOD}]);
+t('ובלי type, כלומר progressive', streamVariants(VOD)[0].type, undefined);
+t('buildStreamSource מחזיר את הכתובת כמו שהיא',
+  buildStreamSource(VOD, 0), {uri: VOD});
+t('אין ניסיון שני', buildStreamSource(VOD, 1), null);
+t('כתובת /vt עדיין HLS',
+  streamVariants('https://z/vt/-1/7/index.m3u8?exp=1&sig=a')[0],
+  {url: 'https://z/vt/-1/7/index.m3u8?exp=1&sig=a', type: 'm3u8'});
+t('ולה יש דרך שנייה', streamVariants('https://z/vt/-1/7/index.m3u8').length, 2);
+t('אותה כתובת בשידור חי — ארבע דרכים כמו קודם',
+  streamVariants(VOD, L).length, 4);
 
 console.log('\n6. גבולות זיהוי Xtream');
 t('שני מקטעים בלבד', isXtreamStyle('http://h/user/472690'), false);
@@ -105,10 +131,10 @@ t('תוכן רגיל — בלי headers',
   buildStreamSource('http://h/v.mp4', 0, {isLive: false}).headers, undefined);
 
 console.log('\n8. תוויות לשורות השגיאה');
-t('ניסיון 1', variantLabel(U, 0), 'ישיר');
-t('ניסיון 2', variantLabel(U, 1), 'HLS+.m3u8');
-t('ניסיון 3', variantLabel(U, 2), 'ישיר+.ts');
-t('ניסיון 4', variantLabel(U, 3), 'HLS');
+t('ניסיון 1', variantLabel(U, 0, true), 'ישיר');
+t('ניסיון 2', variantLabel(U, 1, true), 'HLS+.m3u8');
+t('ניסיון 3', variantLabel(U, 2, true), 'ישיר+.ts');
+t('ניסיון 4', variantLabel(U, 3, true), 'HLS');
 
 console.log('\n9. שלושת הנגנים באמת משתמשים בזה');
 const root = path.resolve(__dirname, '..');

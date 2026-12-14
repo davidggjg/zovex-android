@@ -75,7 +75,7 @@ export function isXtreamStyle(url) {
  * ומריץ את ה-extractors שלו, שכוללים את TsExtractor. זה המסלול שמנגן
  * MPEG-TS גולמי.
  */
-export function streamVariants(url) {
+export function streamVariants(url, {isLive = false} = {}) {
   const u = String(url || '');
   const {last} = lastSegment(u);
 
@@ -96,6 +96,29 @@ export function streamVariants(url) {
     const m = u.match(/^([^?#]*)(.*)$/);
     return (m ? m[1] : u).replace(/\/+$/, '') + ext + (m ? m[2] : '');
   };
+
+  // ── [NOT_XTREAM] הקבצים שלנו אינם פאנל IPTV ─────────────────────────────
+  //
+  // כל הניחושים שלמטה נבנו לשידור חי, ובמיוחד לפאנלי Xtream Codes. אבל
+  // כתובת הסרט שלנו נראית בדיוק אותו דבר:
+  //
+  //     https://zovex.duckdns.org/stream/-1003936100530/7170?exp=…&sig=…
+  //
+  // המקטע האחרון מספרי, אין סיומת, ויש שלושה מקטעים — כלומר
+  // ‎isXtreamStyle‎ החזיר **true על כל סרט בקטלוג**. התוצאה:
+  //
+  //     0  /stream/-100…/7170           ← נכון
+  //     1  /stream/-100…/7170.m3u8      ← לא קיים (message_id אינו int)
+  //     2  /stream/-100…/7170.ts        ← לא קיים
+  //     3  /stream/-100…/7170 כ-HLS     ← מזין AVI לפרסר של m3u8
+  //
+  // שלוש טעינות נגן על כתובות שאינן קיימות, אחרי כל כישלון של הראשונה.
+  // כל אחת מהן היא נגן שנפתח ונסגר מול הצופה — חלק מ"כל ההדלקות".
+  //
+  // הניחושים האלה שייכים לשידור חי בלבד. בווידאו לפי דרישה הכתובת היא
+  // של השרת שלנו ואנחנו יודעים מה היא מגישה: קובץ ישיר. ניסיון אחד,
+  // ואם הוא נכשל — ‎/vt‎ מטפל בזה, וזה מסלול שבאמת קיים.
+  if (!isLive) return [{url: u}];
 
   if (isXtreamStyle(u)) {
     return [
@@ -124,7 +147,7 @@ export function streamVariants(url) {
  * שהנגן יעבור לנגן הבא בשרשרת במקום להסתובב.
  */
 export function buildStreamSource(url, attempt = 0, {isLive = false, extra = {}} = {}) {
-  const variants = streamVariants(url);
+  const variants = streamVariants(url, {isLive});
   if (attempt >= variants.length) return null;
   const v = variants[attempt];
   return {
@@ -136,8 +159,8 @@ export function buildStreamSource(url, attempt = 0, {isLive = false, extra = {}}
 }
 
 /** תיאור קצר של הניסיון, להודעת השגיאה. */
-export function variantLabel(url, attempt) {
-  const variants = streamVariants(url);
+export function variantLabel(url, attempt, isLive = false) {
+  const variants = streamVariants(url, {isLive});
   const v = variants[attempt];
   if (!v) return '?';
   const kind = v.type === 'm3u8' ? 'HLS' : v.type ? v.type : 'ישיר';
@@ -145,6 +168,6 @@ export function variantLabel(url, attempt) {
   return same ? kind : `${kind}+${v.url.slice(v.url.lastIndexOf('.'))}`;
 }
 
-export function variantCount(url) {
-  return streamVariants(url).length;
+export function variantCount(url, isLive = false) {
+  return streamVariants(url, {isLive}).length;
 }

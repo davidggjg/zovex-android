@@ -130,7 +130,7 @@ export default function TvNativePlayer({
           // קודם כול: נשארה עוד דרך לנגן את אותה כתובת? (progressive מול
           // HLS). זה חייב לקדום להמרה בשרת — אין טעם להמיר זרם שפשוט
           // הוגש לנגן בסוג הלא נכון.
-          if (variant + 1 < variantCount(curUrl)) {
+          if (variant + 1 < variantCount(curUrl, isLive)) {
             setVariant(v => v + 1);
             return;
           }

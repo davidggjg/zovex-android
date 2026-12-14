@@ -14,6 +14,8 @@
          הסוג של העברת נתונים. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- נדרש ל-VideoPlaybackService: התראת הנגן ופקדי מסך הנעילה. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Android TV: לא דורש מסך מגע / leanback, כדי שגם טלוויזיות יוכלו להתקין -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -132,6 +134,27 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- ── הנגן מדווח למערכת מה מתנגן ─────────────────────────────────
+             דווח: "הנגן לא מאוחד, הוא לא משדר לטלפון את הנתונים, הטלפון
+             לא יודע אם מתנגן משהו, לא נותן עצור, לא נותן כלום".
+
+             נכון: בלי MediaSession הנגן הוא ציור על מסך ותו לא. אין התראה,
+             אין פקדים במסך הנעילה, אין שליטה מאוזניות ומהרכב, ואין כותרת
+             במגירת ההתראות. react-native-video יודע לעשות את זה דרך
+             showNotificationControls, אבל זה תלוי בשירות הזה: בלעדיו הדגל
+             פשוט לא עושה כלום.
+
+             mediaPlayback ולא dataSync — זה סוג השירות שאנדרואיד דורש
+             לנגינה, והוא גם מה שמאפשר להמשיך לשמוע כשהמסך כבוי. -->
+        <service
+            android:name="com.brentvatne.exoplayer.VideoPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 </application>
 
 </manifest>

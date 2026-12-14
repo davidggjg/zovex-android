@@ -89,6 +89,9 @@ export default function NativePlayer({
   src,
   title,
   subtitle,
+  // לתמונה בהתראה ובמסך הנעילה. ה-WebView כבר עשה את זה דרך
+  // navigator.mediaSession; הנגן הנייטיב לא קיבל את הכתובת בכלל.
+  poster = '',
   startTime = 0,
   hasNext = false,
   nextLabel = '',
@@ -286,29 +289,44 @@ export default function NativePlayer({
   // אבל הוא לא יכול לכסות כל מקרה — ולכן גם שעון עצר כאן: אם לא התחילה
   // נגינה, בונים את הנגן מחדש פעם אחת, ואם גם זה לא עזר מדווחים כשל כדי
   // שהמסך יעבור לנגן הבא. אף מסלול לא נגמר בהמתנה אינסופית.
+  // ── [VOD_WATCHDOG] ושומר-הזמן הזה שייך גם לסרטים ──────────────────────
+  //
+  // ההערה שלמעלה מתארת את הכשל במדויק — "משאירים אותו ב-BUFFERING בלי
+  // שום אירוע... והצופה רואה ספינר עד שהוא סוגר את האפליקציה" — אבל
+  // התנאי היה ‎if (!isLive || ready) return;‎, כלומר השומר כובה בדיוק
+  // בווידאו לפי דרישה.
+  //
+  // דווח, עם צילום מסך: ‎0:00 / 0:00‎, ספינר, ושום דבר לא קורה. "תקוע
+  // ככה". זה הכשל הזה, והשומר שנבנה בשבילו לא רץ שם.
+  //
+  // 25 שניות ולא 12: סרט מטלגרם דרך השרת שלנו מתחיל לאט יותר מערוץ חי,
+  // והפרק הראשון של משיכה גדולה יכול לקחת זמן. עדיף להמתין קצת יותר
+  // מאשר לקטוע סרט שהיה מתחיל.
   const LIVE_WAIT_MS = 12000;
+  const VOD_WAIT_MS = 25000;
   const [liveMsg, setLiveMsg] = useState('');
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const vodRetried = useRef(false);
 
   useEffect(() => {
-    if (!isLive || ready) {
-      setLiveMsg('');
-      return;
-    }
-    const second = liveRetried.current;
-    setLiveMsg(second ? 'מנסה שוב…' : 'מתחבר לערוץ…');
+    if (ready) { setLiveMsg(''); return; }
+    const second = isLive ? liveRetried.current : vodRetried.current;
+    setLiveMsg(second ? 'מנסה שוב…'
+                      : isLive ? 'מתחבר לערוץ…' : 'טוען את הסרט…');
     const t = setTimeout(() => {
       if (second) {
         // כבר ניסינו פעם אחת — מוותרים ומעבירים לנגן הבא בשרשרת.
+        // בסרט זה מה שמוביל ל-‎/vt‎, כלומר להמרה בשרת, במקום לספינר נצחי.
         setLiveMsg('מחליף נגן…');
         onErrorRef.current && onErrorRef.current({watchdog: true});
         return;
       }
-      liveRetried.current = true;
+      if (isLive) liveRetried.current = true;
+      else vodRetried.current = true;
       setReady(false);
       setRetryKey(k => k + 1);
-    }, LIVE_WAIT_MS);
+    }, isLive ? LIVE_WAIT_MS : VOD_WAIT_MS);
     return () => clearTimeout(t);
   }, [isLive, ready, retryKey]);
 
@@ -348,6 +366,28 @@ export default function NativePlayer({
         rate={effRate}
         resizeMode="contain"
         progressUpdateInterval={500}
+        // ── הנגן מדווח למערכת מה מתנגן ───────────────────────────────────
+        // דווח: "הנגן לא מאוחד, הוא לא משדר לטלפון את הנתונים, הטלפון לא
+        // יודע אם מתנגן משהו, לא נותן עצור, לא נותן כלום".
+        //
+        // זה מה שחסר: התראה עם שם הסרט, פקדי נגן במסך הנעילה, ושליטה
+        // מאוזניות ומהרכב. עובד רק יחד עם VideoPlaybackService שהוצהר
+        // ב-AndroidManifest — בלעדיו הדגל הזה לא עושה כלום.
+        //
+        // לא בשידור חי: שם אין אורך ואין קפיצה, והתראה עם סרגל התקדמות
+        // ריק מבלבלת יותר ממה שהיא עוזרת.
+        showNotificationControls={!isLive}
+        // מה מוצג בהתראה ובמסך הנעילה. בלי זה ההתראה מראה את שם החבילה.
+        metadata={{
+          title: title || 'ZOVEX',
+          subtitle: subtitle || '',
+          artist: 'ZOVEX',
+          imageUri: poster || undefined,
+        }}
+        // ממשיך להשמיע כשיוצאים מהאפליקציה או מכבים את המסך. בלי זה
+        // ההתראה מופיעה ונעצרת ברגע שהמסך נכבה, וזה גרוע משלא להציג
+        // אותה בכלל.
+        playInBackground={!isLive}
         onLoad={d => {
           setReady(true);
           const dd = d?.duration || 0;
@@ -435,7 +475,7 @@ export default function NativePlayer({
           // נשארה עוד דרך לנגן את אותה כתובת? (progressive מול HLS).
           // קודם לכל השאר: אין טעם בניסיון חוזר, בהחלפת מפענח או בהמרה
           // בשרת כשהזרם פשוט הוגש לנגן בסוג הלא נכון.
-          if (srcVariant + 1 < variantCount(curSrc)) {
+          if (srcVariant + 1 < variantCount(curSrc, isLive)) {
             if (debug) setDiag(d => `${d}\nמחליף סוג זרם (${srcVariant + 1})`);
             setReady(false);
             setSrcVariant(v => v + 1);
@@ -582,10 +622,25 @@ export default function NativePlayer({
                 <Image source={BACK10} style={styles.skipIcon} resizeMode="contain" />
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.cbtn}
-              onPress={() => { setPaused(p => !p); poke(); }}>
-              <Text style={styles.play}>{paused ? '▶' : '❚❚'}</Text>
-            </TouchableOpacity>
+            {/* ── הספינר במקום כפתור ההפעלה, לא מעליו ──────────────────
+                דווח: "הכפתור של הפליי לא משתתף פעולה עם הגלגלת שמסתובבת,
+                הוא גם יותר גדול מזה".
+
+                נכון, ושניהם היו מצוירים: שכבת ה-‎!ready‎ ממורכזת על המסך
+                וגם השורה הזאת ממורכזת, ולכן הטבעת המסתובבת והכפתור נחתו
+                בדיוק אחד על השני — כפתור ששובר את הטבעת, בשני גדלים.
+
+                כפתור הפעלה לפני שיש מה להפעיל גם לא עושה כלום. לכן בזמן
+                הטעינה יושב כאן מקום ריק בדיוק בגודל הכפתור, והספינר של
+                השכבה שמעל נוחת לתוכו. הכפתורים שלצדדים לא זזים. */}
+            {ready ? (
+              <TouchableOpacity style={styles.cbtn}
+                onPress={() => { setPaused(p => !p); poke(); }}>
+                <Text style={styles.play}>{paused ? '▶' : '❚❚'}</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.cbtn} />
+            )}
             {!isLive && (
               <TouchableOpacity style={styles.cbtn} onPress={() => skip(10)} hitSlop={8}>
                 <Image source={FWD10} style={styles.skipIcon} resizeMode="contain" />

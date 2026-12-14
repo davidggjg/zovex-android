@@ -157,6 +157,9 @@ jobs:
       - name: ניתוב קבצי AVI
         run: node scripts/test-avi-route.js
 
+      - name: ממשק הנגן וכפתור ההסרה
+        run: node scripts/test-player-ui.js
+
       # ראשונה מבין בדיקות הקוד: קובץ שאינו מתקמפל מפיל את כל השאר
       # בשקט — בדיקת הרינדור פשוט לא טוענת אותו.
       - name: כל קובץ מתקמפל

@@ -1489,8 +1489,28 @@ export default function PlayerScreen({route, navigation}) {
   // לכן הסדר התהפך: תוכן ישיר (mp4/HLS) הולך לנייטיב, וה-WebView נשאר
   // למה שהנייטיב לא יכול — iframe embeds (יוטיוב, Kaltura, דרייב) — וגם
   // כנפילה-אחורה אם הנייטיב נכשל, מה שלא היה קיים קודם.
+  // ── [DOWNLOAD_HAS_NO_WEBVIEW] הורדה לא נופלת ל-WebView ─────────────────
+  //
+  // דווח: סרט שהורד עד הסוף הציג "לא הצלחתי לנגן את הפריט הזה — direct 4".
+  //
+  // ‎direct 4‎ הוא ‎MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED‎ של ה-WebView,
+  // כלומר הסרט כבר הגיע לנפילה-אחורה האחרונה בשרשרת. ושם אין לו סיכוי:
+  // הורדה מוגשת מהשרת המקומי שלנו (‎127.0.0.1‎), ו-SecureDownloadModule
+  // מכריז עליה ‎Content-Type: video/mp4‎ תמיד — גם כשהקובץ MKV או AVI.
+  // כרום מסרב, וזה בדיוק קוד 4.
+  //
+  // וגם אין לאן להסלים משם: ‎vtFallbackSrc‎ דורש כתובת ‎/stream/‎ ולכן
+  // מחזיר null על כתובת מקומית. כלומר ה-WebView כאן הוא לא נפילה-אחורה
+  // אלא רק החלפה של הודעת שגיאה אחת באחרת, פחות מובנת.
+  //
+  // הסיבה שהנגן הנייטיב נכשל מלכתחילה תוקנה בנפרד — ראה [NOT_XTREAM]:
+  // כתובת מקומית היא ‎/<token>‎ בלי סיומת, ולכן הניסיון הראשון היה
+  // ‎type:'m3u8'‎ על קובץ וידאו רגיל. עכשיו יש ניסיון אחד, progressive.
+  const isDownload = !!movie.__isDownload;
   const [nativeFailed, setNativeFailed] = useState(false);
   const useNative = !isIframe && !!src && !nativeFailed;
+  // הורדה שנכשלה מקבלת מסך שגיאה משלה במקום ה-WebView.
+  const downloadFailed = isDownload && nativeFailed;
   // שידור חי בטלפון משתמש באותו Media3 / ExoPlayer כמו שאר התוכן הישיר.
   // אין יותר libVLC ואין שומר-קריסה ייעודי למנוע נפרד.
   // ── נגן אחד לשידור חי ולסרטים ──────────────────────────────────────────
@@ -1658,6 +1678,7 @@ export default function PlayerScreen({route, navigation}) {
           src={src}
           title={movie.title}
           subtitle={episodeLabel}
+          poster={movie.poster_url || ''}
           // כל מסלול והמיקום שלו. בלי audioFix.at המעבר ל-/vh היה חוזר
           // ל-nativeStart, כלומר מקפיץ את הצופה אחורה לתחילת הסרט.
           startTime={audioFix ? audioFix.at
@@ -1813,6 +1834,20 @@ export default function PlayerScreen({route, navigation}) {
             setWvKey(k => k + 1);
           }}
         />
+      ) : downloadFailed ? (
+      /* [DOWNLOAD_HAS_NO_WEBVIEW] ראה ההערה ליד nativeFailed. ה-WebView
+         לא יכול לנגן קובץ שהורד, ולכן הוא היה מחליף הודעת שגיאה אחת
+         ("direct 4") באחרת שאומרת עוד פחות. */
+      <View style={styles.dlErr}>
+        <Text style={styles.dlErrTtl}>לא הצלחתי לנגן את ההורדה הזאת</Text>
+        <Text style={styles.dlErrSub}>
+          הקובץ שמור במכשיר, אבל הנגן לא הצליח לפתוח אותו.{'\n'}
+          אפשר למחוק את ההורדה ולהוריד שוב, או לנגן את הסרט מהקטלוג.
+        </Text>
+        <TouchableOpacity style={styles.dlErrBtn} onPress={() => navigation.goBack()}>
+          <Text style={styles.dlErrBtnTxt}>חזרה</Text>
+        </TouchableOpacity>
+      </View>
       ) : (
       <WebView
         key={wvKey}
@@ -1887,6 +1922,16 @@ const styles = StyleSheet.create(tvStyles({
   resumeBtnTxt: {color: '#e8eaed', fontSize: 15, fontWeight: '600'},
   container: {flex: 1, backgroundColor: '#000'},
   player: {flex: 1, backgroundColor: '#000'},
+  // [DOWNLOAD_HAS_NO_WEBVIEW] מסך השגיאה של הורדה שלא נפתחה.
+  dlErr: {flex: 1, backgroundColor: '#000', alignItems: 'center',
+          justifyContent: 'center', paddingHorizontal: 28},
+  dlErrTtl: {color: '#fff', fontSize: 19, fontWeight: '800',
+             textAlign: 'center', marginBottom: 12},
+  dlErrSub: {color: 'rgba(255,255,255,0.7)', fontSize: 14, lineHeight: 22,
+             textAlign: 'center', marginBottom: 26},
+  dlErrBtn: {paddingHorizontal: 30, paddingVertical: 12, borderRadius: 12,
+             backgroundColor: 'rgba(255,255,255,0.12)'},
+  dlErrBtnTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
   castBtn: {position: 'absolute', top: 10, right: 12, width: 40, height: 40, tintColor: '#fff', zIndex: 20},
   error: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000', padding: 28},
   errOverlay: {

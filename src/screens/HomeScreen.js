@@ -581,12 +581,27 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                   בלבד — התוכן נשאר בקטלוג, ואפשר לצפות בו שוב. כאן בתוך
                   חלון הפרטים, שכפתוריו כבר נגישים בשלט, ולא כ-overlay על
                   הכרטיס — שם קינון focusable בטלוויזיה אינו מובטח. */}
+              {/* ── למה יש כאן מילים ולא רק אייקון ────────────────────────
+                  דווח: "יש סתם כפתור פח, אני יודע שהוא מוחק מההיסטוריה,
+                  אבל אנשים צריכים לדעת שהוא מוחק מההיסטוריה — את לא יכולה
+                  לשים אייקון של פח וזה ייקח".
+
+                  צודק פעמיים. ראשית, פח לבדו אומר "מחק" ולא "מחק **מה**":
+                  בחלון של סרט, לצד כפתור הורדה, הקריאה המתבקשת היא שזה
+                  מוחק את הסרט או את ההורדה. שנית, 🗑 הוא אימוג'י — כל
+                  מכשיר מצייר אותו בצבע ובגודל שלו, בדיוק הבעיה שכבר
+                  תועדה על ה-⏩ בנגן. כאן הוא מצויר בטקסט של האפליקציה.
+
+                  והפעולה עצמה הייתה מיידית, בלי שאלה — מחיקה בלחיצה אחת
+                  על כפתור שאי אפשר לדעת מה הוא עושה. */}
               {isInHistory && onRemoveFromHistory && !item.is_live && (
                 <TvFocusable
                   style={mdStyles.rmBtn}
                   activeOpacity={0.8}
-                  onPress={() => { onRemoveFromHistory(item); onClose(); }}>
-                  <Text style={mdStyles.rmTxt}>🗑</Text>
+                  onPress={() => onRemoveFromHistory(item, onClose)}>
+                  <Text style={mdStyles.rmTxt} numberOfLines={1}>
+                    הסר מהרשימה
+                  </Text>
                 </TvFocusable>
               )}
               <DownloadControl
@@ -865,12 +880,17 @@ const mdStyles = StyleSheet.create(tvStyles({
   favTxt: {fontSize: 20, color: colors.text},
   favTxtOn: {color: colors.primaryHi},
   rmBtn: IS_TV
-    ? {width: 52, borderRadius: 12, paddingVertical: 14, alignItems: 'center',
+    // היה width: 52 — רוחב של אימוג'י בודד. עכשיו יש כאן מילים.
+    ? {borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18,
+       alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.hairline}
     : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  rmTxt: {fontSize: 18, color: colors.text},
+  // היה fontSize 18 לאימוג'י בודד. עכשיו זה טקסט בשורה של כפתורים
+  // צרים, ולכן קטן יותר ו-numberOfLines={1} על הטקסט עצמו.
+  rmTxt: {fontSize: 13, fontWeight: '700', color: colors.text,
+          textAlign: 'center'},
   shareBtn: IS_TV
     ? {backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14,
        paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center'}
@@ -1500,19 +1520,33 @@ export default function HomeScreen({navigation, route}) {
   // מורידים מהמסך מיד, ואם השרת נכשל — מחזירים את הפריט ומודיעים, במקום
   // להעמיד פנים שנמחק. גם מנקים את ה-progress כדי שלא יישאר מיקום שמור
   // (best-effort; ההצלחה נקבעת לפי הסרה מההיסטוריה עצמה).
-  const handleRemoveFromHistory = useCallback(async item => {
+  const handleRemoveFromHistory = useCallback(async (item, after) => {
     const uid = user?.id;
     const id = item?.media_id != null ? String(item.media_id)
              : item?.id != null ? String(item.id) : '';
     if (!uid || !id) return;
-    let prev;
-    setHistory(cur => { prev = cur; return cur.filter(h => String(h.media_id) !== id); });
-    removeProgress(id, uid);       // best-effort, לא חוסם
-    const ok = await removeFromHistory(id, uid);
-    if (!ok && prev) {
-      setHistory(prev);            // החזרה למצב הקודם
-      Alert.alert('ההסרה נכשלה', 'לא הצלחנו להסיר את הפריט. נסה שוב.');
-    }
+    // ── שאלה לפני מחיקה ────────────────────────────────────────────────
+    // "ניקוי היסטוריה" (הכול) כבר שאל, ופריט בודד לא שאל — דווקא הפעולה
+    // שמגיעים אליה בטעות, מכפתור בחלון של סרט. עכשיו שתיהן שואלות, ושתיהן
+    // אומרות במפורש שהתוכן נשאר בקטלוג.
+    Alert.alert(
+      'הסרה מהרשימה',
+      `להסיר את "${item?.title || 'הפריט'}" מ"המשך צפייה" ומההיסטוריה?\n` +
+      'התוכן עצמו יישאר בקטלוג ואפשר לצפות בו שוב.',
+      [{text: 'ביטול', style: 'cancel'},
+       {text: 'הסר', style: 'destructive', onPress: async () => {
+          after && after();
+          let prev;
+          setHistory(cur => {
+            prev = cur; return cur.filter(h => String(h.media_id) !== id);
+          });
+          removeProgress(id, uid);       // best-effort, לא חוסם
+          const ok = await removeFromHistory(id, uid);
+          if (!ok && prev) {
+            setHistory(prev);            // החזרה למצב הקודם
+            Alert.alert('ההסרה נכשלה', 'לא הצלחנו להסיר את הפריט. נסה שוב.');
+          }
+       }}]);
   }, [user]);
 
   const handleClearHistory = useCallback(() => {
