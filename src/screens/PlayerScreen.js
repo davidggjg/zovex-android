@@ -181,6 +181,68 @@ function silentKeys(movie) {
   return k;
 }
 
+// ── מכולות שאין טעם לנסות במכשיר ─────────────────────────────────────────
+//
+// דווח: "קבצי AVI לא עובדים טוב — נגן נפתח, קורס, נפתח, מגיע לשתי שניות,
+// מוסיף עוד כמה שניות, רואים את כל ההדלקות". זה בדיוק מה שהקוד עשה.
+//
+// ‎/vodinfo‎ כבר עונה את התשובה המלאה על קובץ AVI:
+//
+//     {"container": "avi", "browser_ok": false, "audio_ok": false,
+//      "kind": "hls", "url": ".../vt/<chat>/<msg>/index.m3u8?exp=&sig="}
+//
+// כלומר השרת אומר במפורש "זה AVI, הוא לא יתנגן ישירות, קח ‎/vt‎" — ואנחנו
+// **זרקנו את התשובה לפח**: התנאי היחיד שהפעיל מסלול תיקון היה
+// ‎native_ok === false‎, ו-‎native_ok‎ נקבע בשרת **רק** ל-matroska/webm.
+// על AVI הוא פשוט לא קיים, ולכן ‎undefined !== false‎ והאפקט יצא מיד.
+//
+// מה שקרה בפועל, לפי הסדר: ExoPlayer מנסה את ה-AVI → ‎srcVariant‎ מחליף
+// סוג זרם ומנסה שוב → שלושה ניסיונות ‎MAX_IO_RETRIES‎ → נפילה פנימית
+// ל-‎/vt‎ → ה-WebView → ושוב. כל שלב הוא טעינת נגן שנראית על המסך.
+//
+// לכן: כשהשרת אומר שהמכולה היא אחת מאלה, הולכים ל-‎/vt‎ ישר, בלי אף
+// ניסיון מקומי.
+//
+// הרשימה מכוונת וצרה. היא **לא** כוללת matroska ו-webm, אף שגם עליהם
+// ‎browser_ok=false‎: ExoPlayer מנגן MKV מצוין, וכבר נמדד ש"להמיר כל מה
+// שהדפדפן לא פותח" שלח את כל ה-MKV בקטלוג להמרה והחזיר 503 לכל צופה
+// שלישי (ראה fix_vodinfo_audio.py בשרת). flv, ogg ו-mpeg-ts גם הם
+// מתנגנים ב-ExoPlayer ולכן אינם כאן. 'unknown' אינו כאן בכוונה — ניחוש
+// עולה המרה בשרת על קובץ שאולי תקין לגמרי.
+const DEVICE_CANT_OPEN = ['avi', 'asf', 'mpeg-ps'];
+
+// זיכרון של המכולות האלה, באותו דפוס מוכח של רשימת האילמים: פעם אחת
+// משלמים חמש שניות של בירור, ומהפעם הבאה הסרט נפתח ישר על ‎/vt‎.
+const VT_KEY = 'zovex_vt_items';
+
+async function loadVtSet() {
+  try {
+    return new Set(JSON.parse(await AsyncStorage.getItem(VT_KEY) || '[]'));
+  } catch (_) { return new Set(); }
+}
+
+async function rememberVt(movie) {
+  try {
+    const s = await loadVtSet();
+    for (const k of silentKeys(movie)) s.add(k);
+    await AsyncStorage.setItem(VT_KEY, JSON.stringify([...s].slice(-500)));
+  } catch (_) {}
+}
+
+// אותה יציאה שיש לרשימת האילמים, ומאותה סיבה: סימון שגוי על פרק אחד
+// מסמן סדרה שלמה ('s:' + series_name), ואם ‎/vt‎ נכשל על התוכן הזה —
+// הסדרה מתה לתמיד. כשל ב-‎/vt‎ מוחק את הסימון.
+async function forgetVt(movie) {
+  try {
+    const s = await loadVtSet();
+    let changed = false;
+    for (const k of silentKeys(movie)) {
+      if (s.delete(k)) changed = true;
+    }
+    if (changed) await AsyncStorage.setItem(VT_KEY, JSON.stringify([...s]));
+  } catch (_) {}
+}
+
 // אותו קובץ, אבל עם ה-moov בהתחלה.
 //
 // למה זה חשוב לנגן הנייטיב: השרת מדווח על הפרקים האלה moov_at_end=true על
@@ -1222,6 +1284,46 @@ export default function PlayerScreen({route, navigation}) {
   // חמש שניות ולא מיד: התשובה הראשונה על פריט עולה לשרת משיכה של 2MB
   // מטלגרם, וזה בדיוק המשאב שהצופה מחכה לו בשניות הראשונות. התשובה
   // נשמרת בשרת לשש שעות, ולכן הצופה הבא מקבל אותה מיד.
+  // ── [VT_STARTS_AT_ZERO] למה כל מעבר ל-/vt מתחיל מאפס ──────────────────
+  //
+  // ‎_vt_start‎ בשרת מריץ ‎ffmpeg -i <src>‎ **בלי ‎-ss‎**, ומגיש
+  // ‎-hls_playlist_type event‎. משמעות ‎event‎ ב-HLS: הרשימה גדלה תוך כדי
+  // ואין בה ‎#EXT-X-ENDLIST‎ עד שההמרה נגמרת. כלומר בכל רגע נתון קיימות
+  // בפלייליסט רק השניות ש-ffmpeg כבר הספיק לקודד.
+  //
+  // זה בדיוק "מגיע לשתי שניות, מוסיף עוד כמה שניות, מוסיף עוד כמה
+  // שניות" — זה לא באג בנגן, זאת הרשימה שגדלה מול העיניים.
+  //
+  // ומכאן הלולאה: צופה שחוזר לסרט מ-01:12:00 גרם ל-‎setVtFix‎ לבקש דילוג
+  // ל-72 דקות **בתוך רשימה שבה קיימות 20 שניות**. הנגן נתקע בקצה, מדווח
+  // כשל, המסלול מתחלף, ה-key מתחלף, הנגן נטען מחדש — ושוב.
+  //
+  // לכן ‎at: 0‎ בכל מעבר ל-‎/vt‎. צופה שחוזר ל-AVI באמצע מתחיל מההתחלה,
+  // וזה פחות טוב — אבל זה סרט שמתנגן במקום לולאה אינסופית.
+  //
+  // התיקון האמיתי הוא בשרת: ‎-ss <at>‎ לפני ‎-i‎, ואורך אמיתי מ-ffprobe כדי
+  // שסרגל ההתקדמות לא יהיה בדל שגדל. ראה server/PROMPT_APK_MIRROR.md.
+  const VT_AT = 0;
+
+  // ── מכולה שכבר התבררה בצפייה קודמת ───────────────────────────────────
+  // בלי זה כל צפייה ב-AVI משלמת מחדש את חמש שניות הבירור, ובהן הנגן
+  // מנסה ונכשל מול העיניים. פרק אחד מלמד על הסדרה כולה, כמו ברשימת
+  // האילמים.
+  useEffect(() => {
+    if (isLive || resumeAt === null || audioFix || vtFix) return;
+    let alive = true;
+    loadVtSet().then(s => {
+      if (!alive || !silentKeys(movie).some(k => s.has(k))) return;
+      const alt = vtFallbackSrc(buildSrc(movie, 0));
+      if (!alt) return;
+      setNativeAudio(null);
+      setVtFix({src: alt, at: VT_AT});
+      setWvKey(k => k + 1);
+    }).catch(() => {});
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeAt]);
+
   useEffect(() => {
     if (isLive || resumeAt === null || audioFix || vtFix) return;
     const info = vodInfoSrc(buildSrc(movie, 0));
@@ -1235,6 +1337,18 @@ export default function PlayerScreen({route, navigation}) {
         .then(d => {
           if (!alive || !d) return;
           if (d.duration) setKnownDuration(d.duration);
+          // ── מכולה שאף נגן במכשיר לא יפתח ───────────────────────────
+          // ראה DEVICE_CANT_OPEN. זו התשובה שהשרת כבר נתן ושנזרקה לפח,
+          // והיא הסיבה ש-AVI "נפתח, קורס, נפתח". כאן היא נקראת.
+          if (d.url && d.kind === 'hls' && d.container &&
+              DEVICE_CANT_OPEN.includes(d.container)) {
+            rememberVt(movie);
+            setNativeAudio(null);
+            // at: 0 ולא resumePoint. ראה VT_STARTS_AT_ZERO.
+            setVtFix({src: d.url, at: VT_AT});
+            setWvKey(k => k + 1);
+            return;
+          }
           // המרה **רק** כשהשרת אומר במפורש שהקול לא מפוענח כאן.
           // native_ok חסר (שרת ישן, או קובץ שלא ניתן לברר) → לא נוגעים:
           // עדיף ניגון מקומי שאולי אילם מקובץ שלא מתנגן בכלל.
@@ -1467,6 +1581,7 @@ export default function PlayerScreen({route, navigation}) {
             // גם ההמרה נכשלה. משאירים את השגיאה על המסך ולא חוזרים למקור,
             // שממילא ייכשל — טעינה נוספת רק מאריכה את ההמתנה לשום דבר.
             vtFixFailedRef.current = true;
+            forgetVt(movie);   // שלא ננותב לכאן ישירות בפעם הבאה
           } else if (audioFix) {
             audioFixFailedRef.current = true;
             setAudioFix(null);
@@ -1477,8 +1592,10 @@ export default function PlayerScreen({route, navigation}) {
             // עם אותה חתימה שכבר בקישור.
             const alt = vtFallbackSrc(buildSrc(movie, 0));
             if (alt) {
-              // [resumePoint] מהמיקום הנוכחי, לא מהכניסה למסך
-              setVtFix({src: alt, at: isLive ? 0 : resumePoint()});
+              // היה [resumePoint] — "מהמיקום הנוכחי, לא מהכניסה למסך".
+              // זה נכון לכל מסלול חוץ מ-‎/vt‎, שבו המיקום הזה פשוט לא
+              // קיים ברשימה והנגן נתקע עליו. ראה VT_STARTS_AT_ZERO.
+              setVtFix({src: alt, at: VT_AT});
               setWvKey(k => k + 1);
             }
           }
@@ -1499,7 +1616,8 @@ export default function PlayerScreen({route, navigation}) {
         if (!vtFix && !vtFixFailedRef.current) {
           const alt = vtFallbackSrc(buildSrc(movie, 0));
           if (alt) {
-            setVtFix({src: alt, at: Math.max(0, m.position || 0)});
+            // ולא m.position — ראה VT_STARTS_AT_ZERO
+            setVtFix({src: alt, at: VT_AT});
             setWvKey(k => k + 1);
           }
         }
@@ -1624,11 +1742,12 @@ export default function PlayerScreen({route, navigation}) {
           //
           // ‎/vt‎ ממיר בשרת ל-H.264, שכל מכשיר מפענח. אותו מסלול בדיוק
           // שפותר AVI, רק שכאן מגיעים אליו מאבחנה ולא משגיאה.
-          onNoVideo={at => {
+          onNoVideo={() => {
             if (vtFix || vtFixFailedRef.current) return;
             const alt = vtFallbackSrc(buildSrc(movie, 0));
             if (!alt) return;
-            setVtFix({src: alt, at: Math.max(0, at || 0)});
+            // המיקום נזנח בכוונה — ראה VT_STARTS_AT_ZERO
+            setVtFix({src: alt, at: VT_AT});
             setWvKey(k => k + 1);
           }}
           onNoAudio={at => {
@@ -1650,6 +1769,9 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
+              // ואותו דבר לסימון המכולה, ומאותה סיבה בדיוק: ‎/vt‎ נכשל
+              // כאן, ואין טעם לנתב אליו ישירות בפעם הבאה.
+              if (vtFix) forgetVt(movie);
               setNativeFailed(true);
               setWvKey(k => k + 1);
             };
@@ -1673,6 +1795,7 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
+              if (vtFix) forgetVt(movie);
               setNativeFailed(true);
               setWvKey(k => k + 1);
             }

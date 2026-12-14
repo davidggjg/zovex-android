@@ -154,6 +154,9 @@ jobs:
       - name: בדיקת "שומעים ולא רואים"
         run: node scripts/test-no-video.js
 
+      - name: ניתוב קבצי AVI
+        run: node scripts/test-avi-route.js
+
       # ראשונה מבין בדיקות הקוד: קובץ שאינו מתקמפל מפיל את כל השאר
       # בשקט — בדיקת הרינדור פשוט לא טוענת אותו.
       - name: כל קובץ מתקמפל
