@@ -321,9 +321,10 @@ t('בלי לחסום לחיצות', /liveSwitch: \{[\s\S]{0,120}zIndex: 95/.test
 t('שומר-הסף רץ כטיימר של המסך',
   /const id = setInterval\(\(\) => w\.tick\(\), LIVE_TICK_MS\);/.test(ps),
   'מקור מת לא קורא ל-onProgress אף פעם; בדיקה שנשענת רק על אירועים לא הייתה נדלקת');
-t('כל מקור מקבל שעון נקי', /\}, \[liveMulti, useNative, liveIdx\]\);/.test(ps));
-t('הוא כבוי לערוץ עם מקור אחד',
-  /if \(!liveMulti \|\| !useNative \|\| liveDoneRef\.current\) \{/.test(ps));
+t('כל מקור מקבל שעון נקי', /\}, \[isLive, useNative, liveIdx\]\);/.test(ps));
+t('נדרך לכל שידור חי, גם למקור יחיד',
+  /if \(!isLive \|\| !useNative \|\| liveDoneRef\.current\) \{/.test(ps),
+  'במקור יחיד אין לאן להחליף מקור — אבל יש לאן להחליף מנוע');
 t('onProgress מזין אותו',
   (ps.match(/liveWatchRef\.current && liveWatchRef\.current\.position\(pos\)/g) || []).length === 2,
   'שני הנגנים הנייטיביים — הטלפון והטלוויזיה');
@@ -490,6 +491,29 @@ t('האבחון נמדד לפי תזוזה ולא לפי ערך', /if\(_now>_t0\
 t('[LAST_STOP_MUST_SPEAK] הדף מדווח כשאין לאן להחליף',
   /var _atFail=t;[\s\S]{0,260}playFailed\('live: '\+reason\);\n\s*\},6000\);/.test(ps));
 t('אבל לא כשהניגון התחיל בינתיים', /if\(now2>_atFail\+0\.15\)return;/.test(ps));
+
+// ── 11. [ENGINE_BEFORE_SOURCE] קודם מנוע, ואז מקור ─────────────────────
+//
+// דווח: "באתר זה עובד על המקור הראשון; באפליקציה נכשל 2 מתוך 5 ואני
+// עדיין מחכה". הסדר כאן היה הפוך מהאתר: חמישה מקורות על אותו נגן
+// (25 שניות כל אחד = שתי דקות), ורק אז המנוע שבאתר הצליח מיד.
+console.log('\n11. קודם מנוע, ואז מקור');
+
+t('שער של 12 שניות, כמו באתר',
+  /export const LIVE_ENGINE_MS = 12000;/.test(read('src/utils/liveFailover.js')));
+t('הכישלון הראשון מחליף מנוע ולא מקור',
+  /if \(!isTv && useNative && !liveEngineSwitched\.current\) \{\n\s*liveToBrowser\(reason\);/.test(ps));
+t('ואחרי שהוחלף — חוזרים להחלפת מקורות',
+  /if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/.test(ps));
+t('פעם אחת בלבד', /liveEngineSwitched\.current = true;/.test(ps));
+t('הטלוויזיה נשארת על ExoPlayer', /!isTv && useNative/.test(ps),
+  'שם ה-WebView חלש וקורס על 1080p — ראה TvNativePlayer');
+t('השער לא נוגע במי שכבר מנגן',
+  /if \(w && w\.state && w\.state\.moved\) return;/.test(ps));
+t('השער נכבה כשעוברים מקור או מנוע',
+  /\}, \[isTv, isLive, useNative, liveIdx, liveToBrowser\]\);/.test(ps));
+t('הסיבה נכנסת למסך השגיאה',
+  /setNativeErr\(`exo: \$\{reason\} — מעבר למנוע הדפדפן`\)/.test(ps));
 
 // ── 7. מה שלא נגעו בו ────────────────────────────────────────────────────
 console.log('\n7. מה שלא השתנה');

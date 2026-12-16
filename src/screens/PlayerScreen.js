@@ -20,7 +20,8 @@ import {IS_TV} from '../theme/isTv';
 import {channelSources} from '../utils/liveSource';
 import {
   createLiveWatch, switchMessage, maxSwitches,
-  LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS, LIVE_TOAST_MS,
+  LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
+  LIVE_TOAST_MS,
 } from '../utils/liveFailover';
 
 // Live streams used to feel like they hung forever on some networks. Root
@@ -1795,12 +1796,39 @@ export default function PlayerScreen({route, navigation}) {
     setNativeFailed(true);
     setWvKey(k => k + 1);
   }, [movie, liveSources]);
+  // ── [ENGINE_BEFORE_SOURCE] קודם מנוע אחר, ורק אז מקור אחר ───────────
+  //
+  // דווח: "באתר זה עובד על המקור הראשון; באפליקציה נכשל 2 מתוך 5 ואני
+  // עדיין מחכה". וזה היה מדויק — הסדר כאן היה הפוך מהאתר. האתר מנסה
+  // **שלושה נגנים על אותו מקור** עם שער של 12 שניות; אנחנו ניסינו
+  // חמישה מקורות על אותו נגן, 25 שניות כל אחד, ורק אחרי שתי דקות
+  // הגענו למנוע שבאתר הצליח כבר בהתחלה.
+  //
+  // כלומר המקור כנראה בסדר גמור, ומה שנכשל הוא הנגן — ולכן המנוע
+  // מתחלף ראשון. טלוויזיה יוצאת מהכלל: שם ה-WebView חלש וקורס על
+  // 1080p, ו-ExoPlayer הוא הנגן הנכון; שם נשאר הסדר של מעבר מקורות.
+  const liveEngineSwitched = useRef(false);
+  const liveToBrowser = useCallback(reason => {
+    liveEngineSwitched.current = true;
+    forgetSilent(movie);
+    setNativeErr(`exo: ${reason} — מעבר למנוע הדפדפן`);
+    setNativeFailed(true);
+    setWvKey(k => k + 1);
+  }, [movie]);
   const liveFailRef = useRef(null);
   liveFailRef.current = reason => {
+    if (!isTv && useNative && !liveEngineSwitched.current) {
+      liveToBrowser(reason);
+      return;
+    }
     if (!advanceLiveSource()) liveGiveUp(reason);
   };
+  // ‎isLive‎ ולא ‎liveMulti‎: מאז [ENGINE_BEFORE_SOURCE] השומר הזה משרת
+  // גם ערוץ עם מקור יחיד — שם אי אפשר להחליף מקור, אבל אפשר ובהחלט
+  // כדאי להחליף מנוע. בלי זה השער של 12 השניות לא היה יודע אם הניגון
+  // בכלל התחיל, והיה מחליף מנוע גם לערוץ שמתנגן מצוין.
   useEffect(() => {
-    if (!liveMulti || !useNative || liveDoneRef.current) {
+    if (!isLive || !useNative || liveDoneRef.current) {
       liveWatchRef.current = null;
       return undefined;
     }
@@ -1808,7 +1836,27 @@ export default function PlayerScreen({route, navigation}) {
     liveWatchRef.current = w;
     const id = setInterval(() => w.tick(), LIVE_TICK_MS);
     return () => { clearInterval(id); liveWatchRef.current = null; };
-  }, [liveMulti, useNative, liveIdx]);
+  }, [isLive, useNative, liveIdx]);
+
+  // [ENGINE_BEFORE_SOURCE] השער של 12 השניות, כמו באתר.
+  //
+  // זה לא כפילות של שומר-הסף שמעליו: שם 25 שניות מחליפות **מקור**,
+  // וכאן 12 שניות מחליפות **מנוע** על אותו מקור בדיוק. מי שהצליח
+  // להתחיל לנגן בינתיים לא נוגעים בו.
+  //
+  // ‎liveMulti‎ אינו תנאי כאן בכוונה: גם לערוץ עם מקור יחיד מגיע הנגן
+  // השני, וזה בדיוק המקרה שבו אין לאן להחליף מקור.
+  useEffect(() => {
+    if (isTv || !isLive || !useNative || liveEngineSwitched.current) {
+      return undefined;
+    }
+    const id = setTimeout(() => {
+      const w = liveWatchRef.current;
+      if (w && w.state && w.state.moved) return;   // מתנגן — אין מה להחליף
+      liveToBrowser('לא התחיל תוך 12 שניות');
+    }, LIVE_ENGINE_MS);
+    return () => clearTimeout(id);
+  }, [isTv, isLive, useNative, liveIdx, liveToBrowser]);
 
   const onMessage = event => {
     try {
