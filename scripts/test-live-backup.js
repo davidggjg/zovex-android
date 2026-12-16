@@ -375,38 +375,90 @@ t('LIVE_MULTI מועבר לבונה ה-HTML',
   /buildPlayerHtml\(movie, s, at, isLive, hasNext, isTv, nextEpTitle,\s*\n\s*liveMulti, nativeErr\)/.test(ps));
 
 // ── 6. Shaka שנכשל בשקט ──────────────────────────────────────────────────
-console.log('\n6. Shaka כבר לא נכשל בשקט');
-// "יש שידור שעובד באתר, באפליקציה לא". באתר יש שרשרת של שלושה נגנים עם
-// שומר-זמן של 12 שניות ביניהם; באפליקציה טופלה רק דחייה של load(), ולכן
-// כשל אחרי טעינת המניפסט — בדיוק מה שקורה על מקטעי MPEG-TS — השאיר
-// ספינר, ו-HLS.js (שיודע לפענח TS בעצמו) לא נוסה אף פעם.
+console.log('\n6. שלושה מנועים בשרשרת, כמו באתר');
+// "יש שידור שעובד באתר, באפליקציה לא". באתר שלושה נגנים עם שומר-זמן של 12
+// שניות ביניהם: Shaka, הנגן המובנה של הדפדפן, ו-video.js. באפליקציה היו
+// שניים — Shaka ו-HLS.js — ושניהם מנגנים דרך MSE, כלומר ממירים את ה-TS
+// בתוך ה-JavaScript. השלב שחסר הוא הנגן המובנה, שמוסר את הזרם ישירות
+// ל-MediaCodec בלי MSE, והוא היחיד שסלחן כלפי H.264 בשידור שורות עם רמה
+// חורגת — בדיוק מה שנמדד במקטעים של הפאנלים.
 
-t('ההחלטה תועדה', /\[SHAKA_FAILS_QUIETLY\]/.test(ps));
-t('יש מאזין לאירוע error', /player\.addEventListener\('error',function\(ev\)\{/.test(ps));
-t('שגיאה חולפת לא נוגעת בכלום', /if\(err\.severity!==2\)return;/.test(ps),
-  'severity 1 היא RECOVERABLE — Shaka מתאושש ממנה לבד');
-t('שלוש הדרכים מגיעות לאותו מקום',
-  (ps.match(/dropShaka\(/g) || []).length >= 4,
-  'ההגדרה ושלוש הקריאות: load, error, שומר-הזמן');
-t('שומר-זמן של 12 שניות', /dropShaka\('לא התחיל תוך 12 שניות'\);\n\s*\},12000\);/.test(ps));
+t('ההחלטה תועדה', /\[THREE_ENGINES_LIKE_THE_SITE\]/.test(ps));
+t('שלושת המנועים קיימים',
+  /function startWithShaka\(\)\{/.test(ps) &&
+  /function startWithHlsJs\(\)\{/.test(ps) &&
+  /function startNative\(\)\{/.test(ps));
+t('שידור חי מתחיל ב-HLS.js ומסיים ב-Shaka',
+  /_chain=IS_LIVE\?\[startWithHlsJs,startNative,startWithShaka\]/.test(ps),
+  'Shaka לא הצליח להתחיל שידור חי אף פעם, והוא בלע 12 שניות לפני HLS.js');
+t('סרט/פרק ממשיך להתחיל ב-Shaka',
+  /:\[startWithShaka,startWithHlsJs,startNative\]/.test(ps),
+  'שם Shaka עובד ויודע לבחור איכות — אין סיבה לשנות');
+t('השרשרת מתחילה לרוץ', /\n  _next\(\);\n/.test(ps));
+t('סוף השרשרת מדווח ולא מסתובב',
+  /if\(_ci>=_chain\.length\)\{playFailed\(_engErr\.join\(' \| '\)/.test(ps));
+t('קריסה בשלב אחד לא עוצרת את השרשרת',
+  /catch\(e\)\{_note\('crash '\+\(\(e&&e\.message\)\|\|'\?'\)\);_next\(\);\}/.test(ps));
+
+t('שומר-זמן אחיד לכל שלב', /function _gate\(v,drop,label\)\{/.test(ps));
+t('שומר-הזמן הוא אותו מספר של הצד הנייטיבי',
+  /var ENGINE_MS = \$\{LIVE_ENGINE_MS\};/.test(ps) && /\},ENGINE_MS\);/.test(ps),
+  'אותו 12 שניות שהאתר מריץ ושהחלפת המנוע הנייטיבית משתמשת בו');
 t('"התחיל" = גם זמן וגם תמונה',
-  /if\(v\.currentTime>0\.1&&v\.readyState>=2\)\{/.test(ps),
+  /return !!\(v&&v\.currentTime>0\.1&&v\.readyState>=2\);/.test(ps),
   'readyState לבדו נדלק גם על מטא-דאטה בלי ניגון');
 t('השומר נכבה כשהניגון התחיל',
-  /clearTimeout\(_startWatch\);_startWatch=null;/.test(ps));
-t('HLS.js הוא היעד', /vid=null;\n      startWithHlsJs\(\);/.test(ps));
-t('לא מתחילים נגן מחדש באמצע צפייה',
-  /if\(v&&v\.currentTime>0\.1\)\{[\s\S]{0,260}playFailed\('shaka '\+code\);/.test(ps),
-  'שם זה קוטע צפייה; מדווחים, ושומר-הסף של השידור החי מעביר מקור');
-t('load שנדחה עובר דרך אותו מסלול', /dropShaka\('load '\+\(e&&e\.code!=null\?e\.code:'\?'\)/.test(ps));
-t('קוד השגיאה נשמר לאבחון', /_shakaErr='shaka '\+code;/.test(ps));
-t('8 ניסיונות למקטע, 20 שניות',
+  /if\(_started\(v\)\)\{clearTimeout\(t\);v\.removeEventListener\('timeupdate',_tu\);\}/.test(ps));
+t('לכל מנוע יש drop משלו',
+  (ps.match(/function drop\(code\)\{\n      if\(_gone\)return;_gone=true;/g) || []).length === 3);
+t('כל מנוע מפנה מקום אחריו',
+  (ps.match(/try\{if\(v\.parentNode\)v\.parentNode\.removeChild\(v\);\}catch\(e\)\{\}/g) || []).length === 3);
+t('שגיאות כל המנועים נאספות להודעה אחת',
+  /function _note\(s\)\{_engErr\.push\(s\);_shakaErr=_engErr\.join\(' \| '\);\}/.test(ps),
+  'בלי זה ההודעה מציגה רק את המנוע האחרון');
+
+t('Shaka: יש מאזין לאירוע error', /player\.addEventListener\('error',function\(ev\)\{/.test(ps));
+t('Shaka: שגיאה חולפת לא נוגעת בכלום', /if\(err\.severity!==2\)return;/.test(ps),
+  'severity 1 היא RECOVERABLE — Shaka מתאושש ממנה לבד');
+t('Shaka: load שנדחה עובר דרך אותו מסלול',
+  /drop\('load '\+\(e&&e\.code!=null\?e\.code:'\?'\)/.test(ps));
+t('Shaka: 8 ניסיונות למקטע, 20 שניות',
   /maxAttempts:8,baseDelay:400,backoffFactor:1\.8,timeout:20000/.test(ps),
   'כמו באתר: מקטע של 4MB דרך ממסר נופל מדי פעם');
-t('הערכת רוחב-פס התחלתית', /defaultBandwidthEstimate:8000000/.test(ps));
-t('הגדרות שכבר דולקות ב-Shaka 4.7.11 לא שוכפלו',
+t('Shaka: הערכת רוחב-פס התחלתית', /defaultBandwidthEstimate:8000000/.test(ps));
+t('Shaka: הגדרות שכבר דולקות לא שוכפלו',
   !/stallEnabled:true/.test(ps) && !/targetLatencyTolerance/.test(ps),
   'stall* דולקות כברירת מחדל, ו-liveSync באתר הוא אובייקט שהגרסה שלנו לא מכירה');
+
+t('HLS.js: שגיאה קטלנית לפני שהתחיל מעבירה מנוע',
+  /drop\(code\);\n    \}\);\n  \}\n\n  \/\/ ── הנגן המובנה/.test(ps));
+t('HLS.js: לא מחליפים מנוע באמצע צפייה',
+  /if\(d\.type===Hls\.ErrorTypes\.MEDIA_ERROR&&_recovered<2\)\{/.test(ps),
+  'hls.js יודע להתאושש משגיאת פענוח — israel-tv-plus עושה שני ניסיונות');
+
+t('המובנה: לא מבזבז את שומר-הזמן כשאין לו HLS',
+  /if\(!can\)\{drop\('אין HLS מובנה'\);return;\}/.test(ps));
+t('המובנה: בודק את שני סוגי ה-MIME',
+  /canPlayType\('application\/vnd\.apple\.mpegurl'\)\|\|\n\s*v\.canPlayType\('application\/x-mpegURL'\)/.test(ps),
+  'אנדרואיד מדווח על HLS מובנה תחת השם הישן בחלק מהגרסאות');
+t('המובנה: מנגן בלי MSE', /v\.src=SRC;\n    try\{v\.load\(\);\}catch\(e\)\{\}/.test(ps));
+
+// ── 6ב. גרסת HLS.js ────────────────────────────────────────────────────
+const hlsSrc = read('src/assets/hlsJsSource.js');
+console.log('\n6ב. גרסת HLS.js');
+t('מצורפת 1.5.8', /hls\.js 1\.5\.8 —/.test(hlsSrc));
+t('זו הגרסה ש-israel-tv-plus מריצה', /israel-tv-plus/.test(hlsSrc),
+  'נבדק עם cmp מול ה-tarball של npm — זהה בית-בית');
+t('הקוד עצמו מדווח 1.5.8', /\\"1\.5\.8\\"/.test(hlsSrc),
+  'המחרוזת שמורה מוברחת — המרכאות בקוד הממוזער הן 2\\" בקובץ');
+
+// ── 6ג. [SAME_ORIGIN_AS_THE_SITE] ──────────────────────────────────────
+console.log('\n6ג. הדף יוצא עם אותו מקור כמו האתר');
+t('ההחלטה תועדה', /\[SAME_ORIGIN_AS_THE_SITE\]/.test(ps));
+t('ל-WebView יש כתובת בסיס',
+  /source=\{\{html, baseUrl: `\$\{SITE_ORIGIN\}\/`\}\}/.test(ps),
+  'בלי זה המקור הוא null, בלי Referer — והאתר שולח את שניהם');
+t('SITE_ORIGIN מיובא מהמקום האחד', /import \{SITE_ORIGIN\} from '\.\.\/config\/links';/.test(ps));
 
 // ── 8. [WHO_FAILED] מי נכשל — הנייטיב או הדפדפן ─────────────────────────
 //

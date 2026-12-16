@@ -18,6 +18,7 @@ import {TG_PROXY, TG_CHANNELS, cleanVideoRef} from '../utils/videoSource';
 import {nextEpLead, NEXT_EP_MIN_LEAD, NEXT_EP_MAX_LEAD, NEXT_EP_LEAD_RATIO} from '../utils/nextEpLead';
 import {IS_TV} from '../theme/isTv';
 import {channelSources} from '../utils/liveSource';
+import {SITE_ORIGIN} from '../config/links';
 import {
   createLiveWatch, switchMessage, maxSwitches,
   LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
@@ -601,6 +602,9 @@ var NATIVE_ERR = ${JSON.stringify(nativeErr || '')};
 var IS_TV = ${isTv ? 'true' : 'false'};
 var SRC = ${JSON.stringify(src)};
 var IS_HLS = ${hls ? 'true' : 'false'};
+// שומר-הזמן שבין שלב לשלב בשרשרת הנגנים — אותו מספר שהצד הנייטיבי
+// משתמש בו כדי להחליף מנוע, ואותו מספר שהאתר מריץ. ראה liveFailover.js.
+var ENGINE_MS = ${LIVE_ENGINE_MS};
 var STREAM_BACKEND_URL = 'https://zovex.duckdns.org';
 
 function postMsg(m){try{window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m));}catch{}}
@@ -1058,13 +1062,69 @@ setTimeout(function(){
 },30000);
 
 if(IS_HLS){
-  // ── Shaka Player (primary) ────────────────────────────────
-  function startWithShaka(){
+  // ── [THREE_ENGINES_LIKE_THE_SITE] שרשרת של שלושה מנועים ────────────────
+  //
+  // עד כה היו כאן שניים בלבד: Shaka ואחריו HLS.js — ושניהם מנגנים דרך
+  // MSE, כלומר ממירים את ה-MPEG-TS בתוך ה-JavaScript ומזינים את התוצאה
+  // ל-MediaSource. באתר יש שלושה: Shaka, אחריו ‎<video src=m3u8>‎ מובנה,
+  // ואחריו video.js. השלב האמצעי — הנגן המובנה — מוסר את הכתובת ישירות
+  // למערכת המדיה של אנדרואיד (MediaCodec), בלי MSE ובלי המרה בדפדפן.
+  //
+  // זה בדיוק השלב שחסר לנו, וזה מסביר את הדיווח "באתר עובד, באפליקציה
+  // נתקע": המקטעים של הפאנלים הם H.264 High@4.0 בשידור שורות (1080i50)
+  // עם חמישה פריימי ייחוס — יותר ממה שרמה 4.0 מתירה. נמדד כאן על המקטעים
+  // האמיתיים: Shaka 4.16.59 *וגם* HLS.js מכניסים את הווידאו ל-buffer
+  // (0.6→20.5 שניות, 1920×1084) ואז הפענוח נופל. הנגן המובנה של אנדרואיד
+  // סלחן בהרבה כלפי רמה חורגת, כי הוא לא עובר דרך MSE.
+  //
+  // סדר השלבים:
+  //   • שידור חי — HLS.js, אחריו המובנה, ואחרון Shaka.
+  //     נקרא הקוד של israel-tv-plus (אפליקציית שידורים חיים ישראלית שרצה
+  //     על פאנלים מאותו סוג): הנגן שלה הוא HLS.js *בלבד*, בלי Shaka. גם
+  //     אצלנו Shaka לא הצליח להתחיל שידור חי אף פעם — הוא רק בלע 12
+  //     שניות לפני ש-HLS.js קיבל הזדמנות.
+  //   • סרט/פרק — Shaka ראשון כמו קודם (שם הוא עובד ויודע לבחור איכות),
+  //     אחריו HLS.js, ואחרון המובנה.
+  //
+  // לכל שלב שומר-זמן זהה של ENGINE_MS, בדיוק כמו באתר, כדי שאף שלב לא
+  // יוכל להשאיר ספינר נצחי. השלב ש-HLS.js היה בו חסר שומר-זמן לגמרי:
+  // עם manifestLoadingTimeOut של 35 שניות וארבעה ניסיונות הוא היה מסוגל
+  // להסתובב בשקט שתי דקות וחצי. זה מה שנראה בצילום המסך.
+  var _engErr=[],_chain=[],_ci=-1;
+  function _note(s){_engErr.push(s);_shakaErr=_engErr.join(' | ');}
+  function mkVideo(){
     var v=document.createElement('video');
     v.setAttribute('playsinline','');v.setAttribute('autoplay','');
     v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000';
     document.getElementById('wrap').insertBefore(v,loader);
     initVideo(v);
+    return v;
+  }
+  // "התחיל לנגן" = הזמן זז וגם יש תמונה. ‎readyState>=2‎ לבדו לא מספיק:
+  // הוא נדלק גם על מטא-דאטה בלי שהניגון יצא לדרך.
+  function _started(v){
+    try{return !!(v&&v.currentTime>0.1&&v.readyState>=2);}catch(e){return false;}
+  }
+  function _gate(v,drop,label){
+    var t=setTimeout(function(){
+      if(_started(v))return;
+      drop('לא התחיל תוך '+Math.round(ENGINE_MS/1000)+' שניות');
+    },ENGINE_MS);
+    v.addEventListener('timeupdate',function _tu(){
+      if(_started(v)){clearTimeout(t);v.removeEventListener('timeupdate',_tu);}
+    });
+    return function(){clearTimeout(t);};
+  }
+  function _next(){
+    _ci++;
+    if(_ci>=_chain.length){playFailed(_engErr.join(' | ')||'כל הנגנים נכשלו');return;}
+    try{_chain[_ci]();}catch(e){_note('crash '+((e&&e.message)||'?'));_next();}
+  }
+
+  // ── Shaka Player ──────────────────────────────────────────
+  function startWithShaka(){
+    if(!window.shaka){_note('shaka חסר');_next();return;}
+    var v=mkVideo();
     window.shaka.polyfill.installAll();
     var player=new window.shaka.Player();
     // buffer/זיכרון:
@@ -1082,11 +1142,7 @@ if(IS_HLS){
       // הנמוכה ביותר בפנייה הראשונה. על זרם של איכות אחת זה חסר משמעות.
       _cfg.abr={defaultBandwidthEstimate:8000000};
       // manifest.retryParameters הוא *נפרד* מ-streaming: הראשון חל על
-      // טעינת ה-m3u8 והשני על הסגמנטים. הוגדר כאן רק streaming, ולכן
-      // בקשת המניפסט רצה עם ברירות המחדל ונפלה על
-      //   shaka 1003 (TIMEOUT) | hls networkError/manifestLoadError
-      // הרלה צריך לפתוח את הזרם מול הספק בפנייה הראשונה, וזה לוקח יותר
-      // ממה שברירת המחדל מרשה. בדפדפן זה עבד כי שם התקציב נדיב יותר.
+      // טעינת ה-m3u8 והשני על הסגמנטים.
       _cfg.manifest={retryParameters:{maxAttempts:4,baseDelay:1000,backoffFactor:2,timeout:35000}};
     }
     if(IS_TV){
@@ -1095,121 +1151,133 @@ if(IS_HLS){
     }
     if(Object.keys(_cfg).length)player.configure(_cfg);
 
-    // ── [SHAKA_FAILS_QUIETLY] שלוש הדרכים שבהן Shaka נכשל ─────────────────
-    //
-    // עד כה טופלה דרך **אחת**: ‎player.load()‎ שנדחה. אבל זרם חי נכשל גם
-    // אחרי שהמניפסט נטען בהצלחה — המקטעים הם MPEG-TS, הם עוברים המרה
-    // בתוך הדפדפן, וכשל שם מגיע כאירוע ‎'error'‎ ולא כדחייה של ההבטחה.
-    // לאירוע הזה לא היה בכלל מאזין, ולכן התוצאה הייתה ספינר עד ששומר-הסף
-    // של 30 השניות הדפיס אבחון — ו-HLS.js, שיודע לפענח TS בעצמו, **לא
-    // נוסה אף פעם**.
-    //
-    // זה בדיוק ההבדל מהאתר: שם יש שרשרת של שלושה נגנים עם שומר-זמן של 12
-    // שניות ביניהם, ולכן זרם שנגן אחד לא מסתדר איתו עולה אצל הבא בתור.
-    // דווח: "יש שידור שעובד באתר, באפליקציה לא".
-    //
-    // שלוש הדרכים מגיעות עכשיו לאותו מקום — ‎dropShaka‎ — שמפנה ל-HLS.js:
+    // שלוש הדרכים שבהן Shaka נכשל, וכולן מגיעות ל-drop:
     //   1. ‎load()‎ נדחה.
     //   2. אירוע ‎error‎ חמור (severity 2) לפני שהניגון התחיל.
-    //   3. 12 שניות בלי שהניגון התחיל בכלל.
-    var _shakaGone=false,_startWatch=null;
-    function dropShaka(code){
-      if(_shakaGone)return;
-      _shakaGone=true;
-      if(_startWatch)clearTimeout(_startWatch);
-      _shakaErr='shaka '+code;
+    //   3. שומר-הזמן של ENGINE_MS.
+    var _gone=false,_ungate=null;
+    function drop(code){
+      if(_gone)return;_gone=true;
+      if(_ungate)_ungate();
+      _note('shaka '+code);
       try{player.destroy().catch(function(){});}catch(e){}
       try{if(v.parentNode)v.parentNode.removeChild(v);}catch(e){}
       vid=null;
-      startWithHlsJs();
+      _next();
     }
+    _ungate=_gate(v,drop,'shaka');
     player.addEventListener('error',function(ev){
       var err=(ev&&ev.detail)||ev||{};
       // severity 1 = RECOVERABLE: Shaka מתאושש לבד, ואסור לגעת.
       if(err.severity!==2)return;
       var code='err '+(err.code!=null?err.code:'?');
-      if(v&&v.currentTime>0.1){
+      if(_started(v)){
         // כבר ניגן. להתחיל נגן מחדש כאן זה לקטוע צפייה; מדווחים, ושומר-הסף
         // של השידור החי (אם יש מקורות גיבוי) יעביר למקור הבא.
         playFailed('shaka '+code);
         return;
       }
-      dropShaka(code);
+      drop(code);
     });
-    // "התחיל לנגן" = הזמן זז וגם יש תמונה. ‎readyState>=2‎ לבדו לא מספיק:
-    // הוא נדלק גם על מטא-דאטה בלי שהניגון יצא לדרך.
-    v.addEventListener('timeupdate',function _tu(){
-      if(v.currentTime>0.1&&v.readyState>=2){
-        if(_startWatch){clearTimeout(_startWatch);_startWatch=null;}
-        v.removeEventListener('timeupdate',_tu);
-      }
-    });
-    _startWatch=setTimeout(function(){
-      if(_shakaGone)return;
-      if(v.currentTime>0.1&&v.readyState>=2)return;
-      dropShaka('לא התחיל תוך 12 שניות');
-    },12000);
-
     player.attach(v).then(function(){
       return player.load(SRC);
     }).then(function(){
-      if(_shakaGone)return;
+      if(_gone)return;
       if(START>1){try{v.currentTime=START;}catch{}}
       v.play().catch(function(){});
       loader.style.display='none';
       _startRefresh(player);
     }).catch(function(e){
-      // שומרים את הקוד: אם גם HLS.js ייפול, זה מה שיוצג, ובלעדיו אין שום
-      // רמז למה שנכשל.
-      dropShaka('load '+(e&&e.code!=null?e.code:'?')+
+      drop('load '+(e&&e.code!=null?e.code:'?')+
         (e&&e.data?' '+JSON.stringify(e.data).slice(0,90):''));
     });
   }
 
-  // ── HLS.js (fallback) ────────────────────────────────────
+  // ── HLS.js ────────────────────────────────────────────────
   function startWithHlsJs(){
-    var v=document.createElement('video');
-    v.setAttribute('playsinline','');v.setAttribute('autoplay','');
-    v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000';
-    document.getElementById('wrap').insertBefore(v,loader);
-    initVideo(v);
-    if(window.Hls&&Hls.isSupported()){
-      // ברירת המחדל של hls.js למניפסט היא 10 שניות ונסיון אחד — קצר מדי
-      // לפנייה ראשונה שמעירה את הרלה. אותו נימוק כמו ב-manifest של Shaka.
-      var hls=new Hls({maxBufferLength:IS_TV?16:30,capLevelToPlayerSize:IS_TV,enableWorker:false,
-        manifestLoadingTimeOut:35000,manifestLoadingMaxRetry:4,manifestLoadingRetryDelay:1000,
-        levelLoadingTimeOut:35000,levelLoadingMaxRetry:4,
-        fragLoadingTimeOut:40000,fragLoadingMaxRetry:6});
-      hls.loadSource(SRC);hls.attachMedia(v);
-      hls.on(Hls.Events.MANIFEST_PARSED,function(){
-        if(START>1){try{v.currentTime=START;}catch{}}
-        v.play().catch(function(){});loader.style.display='none';
-        _startRefresh(null);
-      });
-      hls.on(Hls.Events.ERROR,function(ev,d){
-        if(!d.fatal)return;
-        loader.style.display='none';
-        playFailed(_shakaErr+' | hls '+d.type+'/'+d.details+
-                   (d.reason?' '+d.reason:''));
-      });
-    } else if(v.canPlayType('application/vnd.apple.mpegurl')){
-      v.src=SRC;
-      v.addEventListener('loadedmetadata',function(){
-        if(START>1){try{v.currentTime=START;}catch{}}
-        v.play().catch(function(){});loader.style.display='none';
-      });
-      v.addEventListener('error',function(){
-        playFailed(_shakaErr+' | native '+(v.error?v.error.code+' '+
-          (v.error.message||''):'?'));
-      });
-    } else {
-      playFailed(_shakaErr+' | אין תמיכה ב-HLS ב-WebView הזה');
+    if(!(window.Hls&&Hls.isSupported())){_note('hls.js לא נתמך');_next();return;}
+    var v=mkVideo();
+    // ברירת המחדל של hls.js למניפסט היא 10 שניות ונסיון אחד — קצר מדי
+    // לפנייה ראשונה שמעירה את הרלה.
+    var hls=new Hls({maxBufferLength:IS_TV?16:30,capLevelToPlayerSize:IS_TV,enableWorker:false,
+      manifestLoadingTimeOut:35000,manifestLoadingMaxRetry:4,manifestLoadingRetryDelay:1000,
+      levelLoadingTimeOut:35000,levelLoadingMaxRetry:4,
+      fragLoadingTimeOut:40000,fragLoadingMaxRetry:6});
+    var _gone=false,_ungate=null,_recovered=0;
+    function drop(code){
+      if(_gone)return;_gone=true;
+      if(_ungate)_ungate();
+      _note('hls '+code);
+      try{hls.destroy();}catch(e){}
+      try{if(v.parentNode)v.parentNode.removeChild(v);}catch(e){}
+      vid=null;
+      _next();
     }
+    _ungate=_gate(v,drop,'hls');
+    hls.loadSource(SRC);hls.attachMedia(v);
+    hls.on(Hls.Events.MANIFEST_PARSED,function(){
+      if(START>1){try{v.currentTime=START;}catch{}}
+      v.play().catch(function(){});loader.style.display='none';
+      _startRefresh(null);
+    });
+    hls.on(Hls.Events.ERROR,function(ev,d){
+      if(!d.fatal)return;
+      var code=d.type+'/'+d.details+(d.reason?' '+d.reason:'');
+      if(_started(v)){
+        // כבר ניגן — נפילה באמצע צפייה. להחליף מנוע כאן זה לקטוע את
+        // הצופה; hls.js יודע להתאושש משגיאת פענוח בכוחות עצמו, וזה מה
+        // ש-israel-tv-plus עושה (שני ניסיונות ואז ויתור).
+        if(d.type===Hls.ErrorTypes.MEDIA_ERROR&&_recovered<2){
+          _recovered++;
+          try{hls.recoverMediaError();return;}catch(e){}
+        }
+        loader.style.display='none';
+        playFailed('hls '+code);
+        return;
+      }
+      drop(code);
+    });
   }
 
-  // Both libraries are already inlined above (no CDN fetch needed) - go
-  // straight to Shaka, which falls back to HLS.js internally on failure.
-  if(window.shaka){startWithShaka();}else{startWithHlsJs();}
+  // ── הנגן המובנה של ה-WebView ──────────────────────────────
+  // ‎<video src="…m3u8">‎ בלי MSE: אנדרואיד מוסר את הזרם ל-MediaCodec
+  // בעצמו. זה השלב שהאתר מריץ אחרי Shaka, והוא היחיד כאן שלא תלוי
+  // בהמרה בתוך הדפדפן.
+  function startNative(){
+    var v=mkVideo();
+    var _gone=false,_ungate=null;
+    function drop(code){
+      if(_gone)return;_gone=true;
+      if(_ungate)_ungate();
+      _note('native '+code);
+      try{v.pause();v.removeAttribute('src');v.load();}catch(e){}
+      try{if(v.parentNode)v.parentNode.removeChild(v);}catch(e){}
+      vid=null;
+      _next();
+    }
+    var can='';
+    try{can=v.canPlayType('application/vnd.apple.mpegurl')||
+            v.canPlayType('application/x-mpegURL')||'';}catch(e){}
+    // ה-WebView אומר במפורש שאין לו HLS מובנה — אין טעם לבזבז עליו
+    // את שומר-הזמן.
+    if(!can){drop('אין HLS מובנה');return;}
+    _ungate=_gate(v,drop,'native');
+    v.addEventListener('error',function(){
+      var e=v.error;
+      drop(String(e?e.code+' '+(e.message||''):'?').slice(0,60));
+    });
+    v.addEventListener('loadedmetadata',function(){
+      if(START>1){try{v.currentTime=START;}catch{}}
+      v.play().catch(function(){});
+      loader.style.display='none';
+    });
+    v.src=SRC;
+    try{v.load();}catch(e){}
+  }
+
+  _chain=IS_LIVE?[startWithHlsJs,startNative,startWithShaka]
+                :[startWithShaka,startWithHlsJs,startNative];
+  _next();
 } else {
   // ── Direct video (MP4, stream, telegram proxy, etc.) ─────
   var v=document.createElement('video');
@@ -2229,7 +2297,13 @@ export default function PlayerScreen({route, navigation}) {
       <WebView
         key={wvKey}
         ref={webViewRef}
-        source={{html}}
+        // [SAME_ORIGIN_AS_THE_SITE] הדף נטען עד כה בלי כתובת בסיס, ולכן
+        // המקור שלו היה null: הבקשות של הנגן יצאו בלי Referer ועם
+        // ‎Origin: null‎. באתר אותו קוד בדיוק יוצא עם
+        // ‎Origin: https://zovex.duckdns.org‎ ועם Referer — וספקי IPTV
+        // רבים בודקים בדיוק את שתי הכותרות האלה. baseUrl משווה את
+        // הבקשות של האפליקציה לאלה של האתר, בלי לשנות שום דבר בדף עצמו.
+        source={{html, baseUrl: `${SITE_ORIGIN}/`}}
         style={styles.player}
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
