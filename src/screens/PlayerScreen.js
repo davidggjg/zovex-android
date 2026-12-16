@@ -339,6 +339,24 @@ function buildSrc(movie, startTime = 0) {
   return vid.startsWith('http') ? vid : null;
 }
 
+// ── [WHO_FAILED] מה ExoPlayer אמר, לפני שה-WebView לקח את המקום ──────────
+//
+// כשניגון נייטיבי נכשל אנחנו נופלים ל-WebView, וההודעה שהצופה רואה בסוף
+// היא של ה-WebView בלבד ("shaka … | hls …"). מה שהנגן הנייטיבי דיווח —
+// קוד השגיאה של ExoPlayer, או שומר-הזמן שלו — נעלם בדרך, וזה בדיוק
+// החלק שחסר כדי לדעת מי משניהם נכשל ולמה.
+//
+// הפונקציה הזאת מקצרת את האירוע לשורה אחת שנכנסת למסך השגיאה. צילום
+// מסך אחד מספר עכשיו את כל הסיפור: מה הכתובת שמתנגנת בפועל, מה
+// ExoPlayer החזיר, ומה הדפדפן החזיר אחריו.
+function errBrief(e) {
+  if (!e) return '';
+  if (e.watchdog) return 'watchdog (לא נפתח בזמן)';
+  const x = e.error || e;
+  return [x.errorCode, x.errorString || x.errorException || x.message]
+    .filter(Boolean).join(' ').slice(0, 120);
+}
+
 function isHlsUrl(src) {
   return src?.includes('.m3u8') || src?.includes('Manifest.ism');
 }
@@ -361,7 +379,7 @@ const escHtml = s => String(s == null ? '' : s)
 const escAttr = s => escHtml(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 function buildPlayerHtml(movie, src, startTime, isLive, hasNext, isTv,
-                         nextEpTitle, liveMulti) {
+                         nextEpTitle, liveMulti, nativeErr) {
   const movieJson = JSON.stringify(movie).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   const hls = isHlsUrl(src);
   const iframe = isIframeUrl(src, movie.type || 'direct');
@@ -576,6 +594,9 @@ var LF_START_MS = ${LIVE_START_MS};
 var LF_STALL_MS = ${LIVE_STALL_MS};
 var LF_ERR_MS = ${LIVE_ERR_MS};
 var LF_TICK_MS = ${LIVE_TICK_MS};
+// [WHO_FAILED] מה הנגן הנייטיבי דיווח לפני שהגענו לכאן, אם הגענו מכשל
+// שלו. נכנס למסך השגיאה כדי שצילום מסך אחד יספיק לאבחון.
+var NATIVE_ERR = ${JSON.stringify(nativeErr || '')};
 var IS_TV = ${isTv ? 'true' : 'false'};
 var SRC = ${JSON.stringify(src)};
 var IS_HLS = ${hls ? 'true' : 'false'};
@@ -990,9 +1011,11 @@ function playFailed(detail){
   // ממנה לא תחליף מקור, כי כל תזוזה של זמן הנגינה סוגרת את החלון.
   try{if(window._lfErr)window._lfErr();}catch(e){}
   if(_errShown)return;_errShown=true;
+  var full=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\n':'')+String(detail||'')+
+    '\n'+String(SRC||'').slice(-72);
   try{
     loader.style.display='none';
-    document.getElementById('playerrd').textContent=String(detail||'').slice(0,240);
+    document.getElementById('playerrd').textContent=full.slice(0,420);
     document.getElementById('playerr').style.display='flex';
   }catch{}
   postMsg({type:'play_error',detail:String(detail||'').slice(0,240)});
@@ -1008,10 +1031,12 @@ setTimeout(function(){
   var b='ריק';
   try{if(vid&&vid.buffered.length)b=vid.buffered.start(0).toFixed(1)+'→'+
     vid.buffered.end(vid.buffered.length-1).toFixed(1);}catch{}
-  var d='נתקע: t='+(vid?vid.currentTime.toFixed(2):'אין וידאו')+
+  var d=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\n':'')+
+    'נתקע: t='+(vid?vid.currentTime.toFixed(2):'אין וידאו')+
     ' ready='+(vid?vid.readyState:'-')+' net='+(vid?vid.networkState:'-')+
     ' buf='+b+' aud='+(vid?vid.webkitAudioDecodedByteCount:'-')+
-    (_shakaErr?' | '+_shakaErr:'');
+    (_shakaErr?' | '+_shakaErr:'')+
+    '\n'+String(SRC||'').slice(-72);
   _errShown=true;
   try{
     document.getElementById('playerrd').textContent=d;
@@ -1512,11 +1537,11 @@ export default function PlayerScreen({route, navigation}) {
     return {
       src: s,
       html: buildPlayerHtml(movie, s, at, isLive, hasNext, isTv, nextEpTitle,
-                            liveMulti),
+                            liveMulti, nativeErr),
       isIframe: iframe,
     };
   }, [movie, startTime, isLive, hasNext, isTv, nextEpTitle, audioFix, vtFix,
-      liveIdx, liveSources, liveMulti]);
+      liveIdx, liveSources, liveMulti, nativeErr]);
 
   // ── Chromecast: כפתור שידור לטלוויזיה ──
   // מוצג רק לתוכן ישיר (mp4/HLS) — לא ל-embeds (יוטיוב/דרייב/קלטורה).
@@ -1686,6 +1711,10 @@ export default function PlayerScreen({route, navigation}) {
   // ‎type:'m3u8'‎ על קובץ וידאו רגיל. עכשיו יש ניסיון אחד, progressive.
   const isDownload = !!movie.__isDownload;
   const [nativeFailed, setNativeFailed] = useState(false);
+  // [WHO_FAILED] מה הנגן הנייטיבי דיווח רגע לפני הנפילה ל-WebView. נכנס
+  // למסך השגיאה של ה-HTML, כי אחרת המידע הזה מת כאן ואי אפשר לדעת
+  // מצילום מסך אם ExoPlayer נכשל, ובאיזה קוד, או בכלל לא ניסה.
+  const [nativeErr, setNativeErr] = useState('');
   const useNative = !isIframe && !!src && !nativeFailed;
   // הורדה שנכשלה מקבלת מסך שגיאה משלה במקום ה-WebView.
   const downloadFailed = isDownload && nativeFailed;
@@ -1720,23 +1749,27 @@ export default function PlayerScreen({route, navigation}) {
   //
   // ה-effect נבנה מחדש בכל החלפת מקור (‎liveIdx‎ בתלויות) — כל מקור מקבל
   // שעון נקי.
-  const liveGiveUp = useCallback(() => {
+  const liveGiveUp = useCallback(reason => {
     // נגמרו שני הסיבובים. חוזרים בדיוק להתנהגות שהייתה: ה-WebView מקבל
     // הזדמנות, ואם גם הוא נכשל מוצגת הודעת השגיאה שלו מתוך ה-HTML.
     forgetSilent(movie);
+    // [WHO_FAILED] איך בדיוק הנגן הנייטיבי נכשל: לא התחיל / נתקע /
+    // שגיאה — ועל כמה מקורות עברנו. בלי זה מסך השגיאה מספר רק מה
+    // שקרה ב-WebView, והחלק המעניין יותר נעלם.
+    setNativeErr(`live-watch: ${reason || '?'} · ${liveSources.length} מקורות`);
     setNativeFailed(true);
     setWvKey(k => k + 1);
-  }, [movie]);
+  }, [movie, liveSources]);
   const liveFailRef = useRef(null);
-  liveFailRef.current = () => {
-    if (!advanceLiveSource()) liveGiveUp();
+  liveFailRef.current = reason => {
+    if (!advanceLiveSource()) liveGiveUp(reason);
   };
   useEffect(() => {
     if (!liveMulti || !useNative || liveDoneRef.current) {
       liveWatchRef.current = null;
       return undefined;
     }
-    const w = createLiveWatch({onFail: () => liveFailRef.current()});
+    const w = createLiveWatch({onFail: r => liveFailRef.current(r)});
     liveWatchRef.current = w;
     const id = setInterval(() => w.tick(), LIVE_TICK_MS);
     return () => { clearInterval(id); liveWatchRef.current = null; };
@@ -1982,7 +2015,7 @@ export default function PlayerScreen({route, navigation}) {
               setWvKey(k => k + 1);
             });
           }}
-          onError={() => {
+          onError={e => {
             // [LIVE_FAILOVER] ערוץ חי עם גיבויים: הנגן כבר מיצה את
             // שרשרת הניסיונות שלו על הכתובת הזאת, ולכן זו שגיאה אמיתית
             // של המקור. פותחים את חלון שלוש השניות; אם הניגון לא
@@ -1997,6 +2030,7 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
+              setNativeErr(errBrief(e)); // [WHO_FAILED]
               setNativeFailed(true);
               setWvKey(k => k + 1);
             };
@@ -2020,6 +2054,7 @@ export default function PlayerScreen({route, navigation}) {
               // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
               // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
               forgetSilent(movie);
+              setNativeErr(errBrief(e)); // [WHO_FAILED]
               setNativeFailed(true);
               setWvKey(k => k + 1);
             }
@@ -2088,6 +2123,7 @@ export default function PlayerScreen({route, navigation}) {
             // מוחקים את סימון האילמות: אם הגענו לכאן, המסלול שהסימון
             // מנתב אליו לא עבד. בלי זה הסדרה נשארת נעולה עליו לנצח.
             forgetSilent(movie);
+            setNativeErr(errBrief(e)); // [WHO_FAILED]
             setNativeFailed(true);
             setWvKey(k => k + 1);
           }}

@@ -303,7 +303,7 @@ t('נגן הטלוויזיה מדווח הפעלה/עצירה',
   'שם הפקדים הם של ExoPlayer, ואין דרך אחרת לדעת שהצופה עצר');
 t('גם הדף מכבד עצירה', /if\(moved&&vid&&vid\.paused\)lastMoveAt=now;/.test(ps));
 t('כשנגמרו הסיבובים השגיאה חוזרת למסלול הרגיל',
-  /const liveGiveUp = useCallback\(\(\) => \{[\s\S]{0,400}setNativeFailed\(true\);/.test(ps),
+  /const liveGiveUp = useCallback\(reason => \{[\s\S]{0,600}setNativeFailed\(true\);/.test(ps),
   'ה-WebView עדיין מקבל הזדמנות אחרונה, ואז ההודעה שלו');
 t('ה-key של נגן הטלפון כולל את המקור',
   /: nativeAudio \? 'native-ours-audiofix' : 'native-ours'\}:\$\{liveIdx\}`\}/.test(ps),
@@ -333,8 +333,8 @@ t('שגיאה בדף פותחת את החלון',
   /try\{if\(window\._lfErr\)window\._lfErr\(\);\}catch\(e\)\{\}/.test(ps));
 t('מדווח פעם אחת', /if\(sent\)return;/.test(ps));
 t('LIVE_MULTI מועבר לבונה ה-HTML',
-  /nextEpTitle, liveMulti\) \{/.test(ps) &&
-  /buildPlayerHtml\(movie, s, at, isLive, hasNext, isTv, nextEpTitle,\s*\n\s*liveMulti\)/.test(ps));
+  /nextEpTitle, liveMulti, nativeErr\) \{/.test(ps) &&
+  /buildPlayerHtml\(movie, s, at, isLive, hasNext, isTv, nextEpTitle,\s*\n\s*liveMulti, nativeErr\)/.test(ps));
 
 // ── 6. Shaka שנכשל בשקט ──────────────────────────────────────────────────
 console.log('\n6. Shaka כבר לא נכשל בשקט');
@@ -369,6 +369,49 @@ t('הערכת רוחב-פס התחלתית', /defaultBandwidthEstimate:8000000/.
 t('הגדרות שכבר דולקות ב-Shaka 4.7.11 לא שוכפלו',
   !/stallEnabled:true/.test(ps) && !/targetLatencyTolerance/.test(ps),
   'stall* דולקות כברירת מחדל, ו-liveSync באתר הוא אובייקט שהגרסה שלנו לא מכירה');
+
+// ── 8. [WHO_FAILED] מי נכשל — הנייטיב או הדפדפן ─────────────────────────
+//
+// ההודעה שהצופה רואה בסוף היא תמיד של ה-WebView, כי הוא האחרון בשרשרת.
+// מה ExoPlayer דיווח לפניו — ומה הכתובת שבאמת התנגנה — נעלם בדרך, וזה
+// בדיוק מה שחסר כדי להכריע אם הכשל הוא בנגן, ברשת או בקטלוג.
+console.log('\n8. מי נכשל: הנייטיב או הדפדפן');
+
+t('errBrief קיים', /function errBrief\(e\) \{/.test(ps));
+t('שומר-זמן מזוהה בשמו', /if \(e\.watchdog\) return 'watchdog/.test(ps));
+t('קוד + טקסט של ExoPlayer',
+  /\[x\.errorCode, x\.errorString \|\| x\.errorException \|\| x\.message\]/.test(ps));
+t('e.error נפתח', /const x = e\.error \|\| e;/.test(ps),
+  'react-native-video עוטף את השגיאה בתוך error');
+t('הודעה חתוכה', /\.join\(' '\)\.slice\(0, 120\)/.test(ps));
+
+t('ה-HTML מקבל את השגיאה הנייטיבית',
+  /nextEpTitle,\n\s*liveMulti, nativeErr\)/.test(ps));
+t('NATIVE_ERR מוזרק לדף', /var NATIVE_ERR = \$\{JSON\.stringify\(nativeErr \|\| ''\)\}/.test(ps));
+t('nativeErr בתלויות של ה-HTML',
+  /liveIdx, liveSources, liveMulti, nativeErr\]\);/.test(ps),
+  'בלי זה ה-HTML נבנה פעם אחת והשגיאה לא תגיע אליו לעולם');
+
+t('מסך השגיאה פותח ב-exo', /\(NATIVE_ERR\?'exo: '\+NATIVE_ERR\+'\\n':''\)/.test(ps));
+t('גם מסך ה"נתקע" מציג אותה',
+  (ps.match(/NATIVE_ERR\?'exo: '/g) || []).length === 2);
+t('הכתובת שמתנגנת בפועל מוצגת',
+  (ps.match(/String\(SRC\|\|''\)\.slice\(-72\)/g) || []).length === 2,
+  'צילום מסך אחד עונה אם האפליקציה בכלל מקבלת את הכתובת מהפאנל');
+t('מקום להודעה הארוכה', /textContent=full\.slice\(0,420\)/.test(ps));
+
+t('טלפון: האירוע נכנס ל-onError', /onError=\{e => \{\n\s*\/\/ \[LIVE_FAILOVER\]/.test(ps));
+t('שני מסלולי הנפילה בטלפון רושמים',
+  (ps.match(/setNativeErr\(errBrief\(e\)\); \/\/ \[WHO_FAILED\]/g) || []).length === 3,
+  'טלפון: toWebView ו-else, ועוד אחד בטלוויזיה');
+
+t('ויתור של שומר-הסף נרשם גם הוא',
+  /setNativeErr\(`live-watch: \$\{reason \|\| '\?'\} · \$\{liveSources\.length\} מקורות`\)/.test(ps));
+t('הסיבה עוברת מהשומר אל הוויתור',
+  /onFail: r => liveFailRef\.current\(r\)/.test(ps) &&
+  /liveFailRef\.current = reason => \{/.test(ps) &&
+  /if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/.test(ps));
+t('liveSources בתלויות של liveGiveUp', /\}, \[movie, liveSources\]\);/.test(ps));
 
 // ── 7. מה שלא נגעו בו ────────────────────────────────────────────────────
 console.log('\n7. מה שלא השתנה');
