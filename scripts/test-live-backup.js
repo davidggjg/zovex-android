@@ -452,6 +452,29 @@ t('זו הגרסה ש-israel-tv-plus מריצה', /israel-tv-plus/.test(hlsSrc),
 t('הקוד עצמו מדווח 1.5.8', /\\"1\.5\.8\\"/.test(hlsSrc),
   'המחרוזת שמורה מוברחת — המרכאות בקוד הממוזער הן 2\\" בקובץ');
 
+// ── 6ב2. הדף בכלל ניתן ──────────────────────────────────────────────────
+//
+// הבאג החמור ביותר שהיה כאן: ב-1.0.114 נכנס לקוד הדף ‎'\n'‎
+// בודד. ה-template literal של ה-JavaScript החיצוני מפענח רצף בריחה
+// אחד לפני שהמחרוזת נוצרת, ולכן בדף עצמו היתה ירידת שורה
+// **אמיתית** בתוך מחרוזת במרכאות בודדות — שגיאת תחביר. הדפדפן
+// עצר על השגיאה ואף שורה מהנגן לא רצה: לא השרשרת, לא שומר-הסף
+// של 30 השניות ולא ‎postMessage‎. הצופה ראה ספינר לנצח בלי שום
+// הודעה, בכל מכשיר, על כל תוכן.
+console.log('\n6ב2. הקוד שרץ ב-WebView מתקמפל');
+
+const _htmlStart = ps.indexOf('<!DOCTYPE html><html><head>');
+const _htmlBody = ps.slice(_htmlStart, ps.indexOf('</html>', _htmlStart));
+t('אין ‎\\n‎ בודד בקוד הדף',
+  _htmlStart > 0 && !/(^|[^\\])\\n(?![a-zA-Z])/.test(_htmlBody),
+  'template literal מפענח רצף אחד — צריך ‎\\\\n‎');
+t('הדף מצהיר קידוד', /<meta charset="utf-8">/.test(ps));
+t('יש בדיקה קבועה שמקמפלת את הדף',
+  fs.existsSync(path.join(root, 'scripts/check-player-html.js')),
+  'בלעדיה אותה טעות תחזור בלי שאף בדיקה תרגיש');
+t('הבדיקה רצה ב-CI',
+  /node scripts\/check-player-html\.js/.test(read('.github/workflows/build-apk.yml')));
+
 // ── 6ג. [SAME_ORIGIN_AS_THE_SITE] ──────────────────────────────────────
 console.log('\n6ג. הדף יוצא עם אותו מקור כמו האתר');
 t('ההחלטה תועדה', /\[SAME_ORIGIN_AS_THE_SITE\]/.test(ps));
@@ -482,7 +505,7 @@ t('nativeErr בתלויות של ה-HTML',
   /liveIdx, liveSources, liveMulti, nativeErr\]\);/.test(ps),
   'בלי זה ה-HTML נבנה פעם אחת והשגיאה לא תגיע אליו לעולם');
 
-t('מסך השגיאה פותח ב-exo', /\(NATIVE_ERR\?'exo: '\+NATIVE_ERR\+'\\n':''\)/.test(ps));
+t('מסך השגיאה פותח ב-exo', /\(NATIVE_ERR\?'exo: '\+NATIVE_ERR\+'\\\\n':''\)/.test(ps));
 t('גם מסך ה"נתקע" מציג אותה',
   (ps.match(/NATIVE_ERR\?'exo: '/g) || []).length === 2);
 t('הכתובת שמתנגנת בפועל מוצגת',

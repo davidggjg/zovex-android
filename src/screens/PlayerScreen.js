@@ -416,6 +416,7 @@ function postMsg(m){try{window.ReactNativeWebView&&window.ReactNativeWebView.pos
 
   // Native video — HLS via Shaka Player (→ HLS.js fallback → native), or direct MP4/stream
   return `<!DOCTYPE html><html><head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -1016,8 +1017,8 @@ function playFailed(detail){
   // ממנה לא תחליף מקור, כי כל תזוזה של זמן הנגינה סוגרת את החלון.
   try{if(window._lfErr)window._lfErr();}catch(e){}
   if(_errShown)return;_errShown=true;
-  var full=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\n':'')+String(detail||'')+
-    '\n'+String(SRC||'').slice(-72);
+  var full=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\\n':'')+String(detail||'')+
+    '\\n'+String(SRC||'').slice(-72);
   try{
     loader.style.display='none';
     document.getElementById('playerrd').textContent=full.slice(0,420);
@@ -1044,12 +1045,12 @@ setTimeout(function(){
   var b='ריק';
   try{if(vid&&vid.buffered.length)b=vid.buffered.start(0).toFixed(1)+'→'+
     vid.buffered.end(vid.buffered.length-1).toFixed(1);}catch{}
-  var d=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\n':'')+
+  var d=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\\n':'')+
     'נתקע: t='+(vid?vid.currentTime.toFixed(2):'אין וידאו')+
     ' ready='+(vid?vid.readyState:'-')+' net='+(vid?vid.networkState:'-')+
     ' buf='+b+' aud='+(vid?vid.webkitAudioDecodedByteCount:'-')+
     (_shakaErr?' | '+_shakaErr:'')+
-    '\n'+String(SRC||'').slice(-72);
+    '\\n'+String(SRC||'').slice(-72);
   _errShown=true;
   try{
     document.getElementById('playerrd').textContent=d;

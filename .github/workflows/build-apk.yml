@@ -90,6 +90,18 @@ jobs:
             || npm install --no-save @babel/parser
           node scripts/check-hooks.js src
 
+      # הקוד שרץ ב-WebView נכתב בתוך template literal, ולכן ‎check-syntax‎
+      # רואה אותו כמחרוזת חוקית ולא בודק אותו בכלל. ב-1.0.114 נכנס לשם
+      # ‎'\n'‎ בודד — ה-template פיענח אותו לירידת שורה אמיתית בתוך
+      # מחרוזת, הדף לא נותח, **שום שורה של הנגן לא רצה**, והצופה ראה
+      # ספינר לנצח בלי שום הודעה. הבדיקה הזאת מקמפלת כל ‎<script>‎ שהדף
+      # באמת מקבל.
+      - name: Check player HTML (inline scripts must parse)
+        run: |
+          node -e "require.resolve('@babel/generator')" 2>/dev/null \
+            || npm install --no-save @babel/generator
+          node scripts/check-player-html.js
+
       # חסימת גישה: שלושת הכללים (אורח עובר, כשל רשת עובר, אין כפתור
       # במסך החסימה) אפשר לשבור בלי לשים לב, ושני כיווני השבירה גרועים —
       # "נחסם ממשיך לצפות" מצד אחד, ו"משתמש תקין נעול" מצד שני. בדיקה
