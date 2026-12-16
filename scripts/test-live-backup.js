@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+/**
+ * test-live-backup — גיבוי אוטומטי לשידורים חיים.
+ *
+ * מה נבדק כאן, ומה אי אפשר לבדוק: אין כאן מכשיר, אין שרת ואין ערוץ
+ * שנופל באמצע. מה שכן ניתן לבדוק הוא בדיוק מה שקל לשבור בלי לשים לב —
+ * הרכבת רשימת המקורות ומכונת המצבים שמחליטה שמקור מת. שתיהן קוד טהור,
+ * ולכן הן נבדקות כאן **בהרצה אמיתית**, לא ב-regex.
+ *
+ * הכלל הקשה ביותר לגילוי, ולכן זה שנבדק הכי לעומק: הדגימה הראשונה של
+ * זמן הנגינה רושמת בלבד ואינה נחשבת תזוזה. בלי זה מקור מת מקבל קריאה
+ * אחת של currentTime=0, היא נספרת כ"התחיל לנגן", והכישלון לא מזוהה.
+ *
+ *     node scripts/test-live-backup.js
+ */
+const babel = require('@babel/core');
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+
+const root = path.resolve(__dirname, '..');
+const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+
+function load(rel) {
+  const file = path.join(root, rel);
+  const out = babel.transformSync(fs.readFileSync(file, 'utf8'), {
+    configFile: false, babelrc: false, filename: file,
+    presets: [[require.resolve('@babel/preset-env'),
+               {targets: {node: 'current'}, modules: 'commonjs'}]],
+  }).code;
+  const m = new Module(file, null);
+  m.filename = file;
+  m.paths = Module._nodeModulePaths(path.dirname(file));
+  m._compile(out, file);
+  return m.exports;
+}
+
+const {channelSources} = load('src/utils/liveSource.js');
+const {
+  createLiveWatch, switchMessage, maxSwitches,
+  LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_ROUNDS, LIVE_TOAST_MS,
+} = load('src/utils/liveFailover.js');
+
+let pass = 0, fail = 0;
+const t = (name, got, why) => {
+  if (got === true) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; console.log(`  ✗ ${name}${why ? '\n      ' + why : ''}`); }
+};
+const eq = (name, got, want) => {
+  const a = JSON.stringify(got), b = JSON.stringify(want);
+  if (a === b) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; console.log(`  ✗ ${name}\n      התקבל  ${a}\n      ציפינו ${b}`); }
+};
+
+// ── 1. רשימת המקורות ─────────────────────────────────────────────────────
+console.log('\n1. רשימת המקורות של ערוץ');
+
+eq('ערוץ עם מקור אחד — מקור אחד',
+   channelSources({video_url: 'https://a.example/live.m3u8'}),
+   ['https://a.example/live.m3u8']);
+
+eq('הראשית ראשונה, הגיבויים אחריה בסדר שהתקבל',
+   channelSources({
+     video_url: 'https://a.example/live.m3u8',
+     backup_urls: ['https://b.example/live.m3u8', 'http://c.example/live'],
+   }),
+   ['https://a.example/live.m3u8', 'https://b.example/live.m3u8',
+    'http://c.example/live']);
+
+eq('http לא מסונן',
+   channelSources({video_url: 'http://only.example/live',
+                   backup_urls: ['http://only2.example/live']}),
+   ['http://only.example/live', 'http://only2.example/live']);
+
+eq('בלי כפילויות',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: ['https://a.example/x', 'https://b.example/x']}),
+   ['https://a.example/x', 'https://b.example/x']);
+
+eq('בלי ריקים',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: ['', '   ', null, undefined, 'https://b.example/x']}),
+   ['https://a.example/x', 'https://b.example/x']);
+
+eq('כתובת שבורה מנוקה כמו הראשית (ttps, &amp;)',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: ['ttps://b.example/y?a=1&amp;b=2']}),
+   ['https://a.example/x', 'https://b.example/y?a=1&b=2']);
+
+eq('מערך של אובייקטים',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: [{url: 'https://b.example/y'}, {src: 'http://c.example/z'}]}),
+   ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
+
+eq('מחרוזת JSON',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: '["https://b.example/y","http://c.example/z"]'}),
+   ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
+
+eq('מחרוזת בשורות/פסיקים',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: 'https://b.example/y\nhttp://c.example/z'}),
+   ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
+
+eq('מה שאינו http נזרק',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: ['t.me/chan/5', 'javascript:alert(1)', 'https://b.example/y']}),
+   ['https://a.example/x', 'https://b.example/y']);
+
+eq('ערוץ ששומר את הכתובת ב-url', channelSources({url: 'http://d.example/live'}),
+   ['http://d.example/live']);
+
+eq('בלי פריט', channelSources(null), []);
+eq('בלי כתובת בכלל', channelSources({backup_urls: ['https://b.example/y']}),
+   ['https://b.example/y']);
+eq('פריט רגיל (לא ערוץ) — מקור אחד',
+   channelSources({video_url: 'https://zovex.duckdns.org/stream/-100/7170?sig=x'}),
+   ['https://zovex.duckdns.org/stream/-100/7170?sig=x']);
+
+// ── 2. מתי מקור נחשב מת ──────────────────────────────────────────────────
+console.log('\n2. מכונת המצבים: מתי עוברים למקור הבא');
+
+// שעון מזויף, כדי לבדוק 25 שניות בלי לחכות 25 שניות.
+function watch() {
+  const box = {clock: 0, reason: null, calls: 0};
+  box.w = createLiveWatch({
+    now: () => box.clock,
+    onFail: r => { box.reason = r; box.calls++; },
+  });
+  box.to = ms => { box.clock = ms; box.w.tick(); };
+  return box;
+}
+
+{
+  const b = watch();
+  b.to(LIVE_START_MS - 1000);
+  t('לא התחיל — עוד לא מחליפים לפני 25 שניות', b.reason === null);
+  b.to(LIVE_START_MS);
+  t('לא התחיל — מחליפים בדיוק ב-25 שניות', b.reason === 'start');
+}
+
+{
+  // הכלל שבגללו הקובץ הזה קיים: הדגימה הראשונה רושמת ולא נחשבת תזוזה.
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  b.to(LIVE_START_MS - 1);
+  t('דגימה ראשונה לא סופרת כהתחלה', b.reason === null);
+  b.to(LIVE_START_MS);
+  t('ולכן מקור מת כן מזוהה', b.reason === 'start',
+    'אם הדגימה הראשונה הייתה נספרת כתזוזה, שום דבר לא היה מזוהה לעולם');
+}
+
+{
+  // מקור שקפא על אותו מיקום — אותו דין.
+  const b = watch();
+  b.clock = 2000; b.w.position(12.0);
+  b.clock = 8000; b.w.position(12.0);
+  b.clock = 16000; b.w.position(12.0);
+  b.to(LIVE_START_MS);
+  t('מיקום שלא גדל אינו תזוזה', b.reason === 'start');
+}
+
+{
+  // ערוץ שמנגן יפה, ואז הזרם נופל באמצע.
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  const lastMove = LIVE_START_MS + 5000;
+  for (let c = 2000; c <= lastMove; c += 1000) {
+    b.clock = c; b.w.position(c / 1000); b.w.tick();
+  }
+  t('מקור שמנגן לא מוחלף על שעון ההתחלה', b.reason === null,
+    'שעון ה-25 שניות שייך רק למי שלא התחיל');
+  b.to(lastMove + LIVE_STALL_MS - 1000);
+  t('תקיעה — עוד לא מחליפים לפני 20 שניות', b.reason === null);
+  b.to(lastMove + LIVE_STALL_MS);
+  t('תקיעה — מחליפים אחרי 20 שניות בלי תזוזה', b.reason === 'stall');
+}
+
+{
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  b.clock = 2000; b.w.position(1.0);
+  b.clock = 5000; b.w.error();
+  b.to(5000 + LIVE_ERR_MS - 500);
+  t('שגיאה — עוד לא מחליפים לפני 3 שניות', b.reason === null,
+    'ExoPlayer זורק שגיאות רשת חולפות שהוא מתאושש מהן בעצמו');
+  b.to(5000 + LIVE_ERR_MS);
+  t('שגיאה שנמשכת — מחליפים', b.reason === 'error');
+}
+
+{
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  b.clock = 2000; b.w.position(1.0);
+  b.clock = 3000; b.w.error();
+  b.clock = 4000; b.w.position(2.0);        // התאושש
+  b.to(3000 + LIVE_ERR_MS + 1000);
+  t('שגיאה חולפת שהניגון התאושש ממנה — לא מחליפים', b.reason === null);
+}
+
+{
+  const b = watch();
+  b.to(LIVE_START_MS);
+  b.to(LIVE_START_MS + 10000);
+  b.to(LIVE_START_MS + 60000);
+  t('מדווח פעם אחת בלבד', b.calls === 1,
+    'אחרת מקור אחד היה שורף את כל הסיבובים');
+  b.w.position(5); b.w.error();
+  t('אחרי שדיווח — לא משנה מצב', b.calls === 1);
+}
+
+// ── 3. כמה סיבובים ─────────────────────────────────────────────────────
+console.log('\n3. שני סיבובים, ואז השגיאה הרגילה');
+
+t('שני סיבובים מוגדרים', LIVE_ROUNDS === 2);
+eq('מקור אחד — אין החלפות בכלל', maxSwitches(1), 0);
+eq('שני מקורות — שלוש החלפות (ארבע נגינות)', maxSwitches(2), 3);
+eq('שלושה מקורות — חמש החלפות (שש נגינות)', maxSwitches(3), 5);
+eq('ההודעה לצופה', switchMessage(1, 3), 'המקור לא עובד — עובר למקור 2 מתוך 3');
+t('ההודעה חמש שניות', LIVE_TOAST_MS === 5000);
+
+// המחזוריות: אחרי האחרון חוזרים לראשון.
+{
+  const n = 3;
+  const seq = [];
+  for (let i = 1; i <= maxSwitches(n); i++) seq.push(i % n);
+  eq('אחרי האחרון חוזרים לראשון', seq, [1, 2, 0, 1, 2]);
+}
+
+// ── 4. החיווט במסך הנגן ──────────────────────────────────────────────────
+console.log('\n4. החיווט במסך הנגן');
+const ps = read('src/screens/PlayerScreen.js');
+
+t('הרשימה נבנית מ-channelSources',
+  /const liveSources = useMemo\(\s*\n\s*\(\) => \(isLive \? channelSources\(movie\) : \[\]\)/.test(ps));
+t('רק ערוץ עם יותר ממקור אחד', /const liveMulti = liveSources\.length > 1;/.test(ps));
+t('המקור הראשון עובר במסלול הישן',
+  /\(isLive && liveIdx > 0\) \? liveSources\[liveIdx\]\s*\n\s*: buildSrc\(movie, isLive \? 0 : startTime\)/.test(ps),
+  'כך ערוץ קיים לא משנה התנהגות עד שהוא באמת נכשל');
+t('עוצרים אחרי maxSwitches', /if \(next > maxSwitches\(n\)\) \{ liveDoneRef\.current = true; return false; \}/.test(ps));
+t('המחזוריות: מודולו אורך הרשימה', /const idx = next % n;/.test(ps));
+t('ההודעה מוצגת ונעלמת לבד',
+  /setLiveToast\(switchMessage\(idx, n\)\)/.test(ps) &&
+  /setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps));
+t('והיא מצוירת מעל הנגן', /<View style=\{styles\.liveSwitch\} pointerEvents="none">/.test(ps));
+t('בלי לחסום לחיצות', /liveSwitch: \{[\s\S]{0,120}zIndex: 95/.test(ps));
+t('שומר-הסף רץ כטיימר של המסך',
+  /const id = setInterval\(\(\) => w\.tick\(\), LIVE_TICK_MS\);/.test(ps),
+  'מקור מת לא קורא ל-onProgress אף פעם; בדיקה שנשענת רק על אירועים לא הייתה נדלקת');
+t('כל מקור מקבל שעון נקי', /\}, \[liveMulti, useNative, liveIdx\]\);/.test(ps));
+t('הוא כבוי לערוץ עם מקור אחד',
+  /if \(!liveMulti \|\| !useNative \|\| liveDoneRef\.current\) \{/.test(ps));
+t('onProgress מזין אותו',
+  (ps.match(/liveWatchRef\.current && liveWatchRef\.current\.position\(pos\)/g) || []).length === 2,
+  'שני הנגנים הנייטיביים — הטלפון והטלוויזיה');
+t('onError פותח את חלון שלוש השניות',
+  (ps.match(/if \(liveWatchRef\.current\) \{ liveWatchRef\.current\.error\(\); return true; \}/g) || []).length === 2,
+  'בשני הנגנים הנייטיביים');
+t('נגן הטלוויזיה לא מציג "לא ניתן לנגן" באמצע השרשרת',
+  /if \(onError && onError\(e\) === true\) return;\n\s*setFailed\(true\);/.test(read('src/components/TvNativePlayer.js')),
+  'ההודעה שייכת לסוף שני הסיבובים, לא למעבר בין מקורות');
+t('כשנגמרו הסיבובים השגיאה חוזרת למסלול הרגיל',
+  /const liveGiveUp = useCallback\(\(\) => \{[\s\S]{0,400}setNativeFailed\(true\);/.test(ps),
+  'ה-WebView עדיין מקבל הזדמנות אחרונה, ואז ההודעה שלו');
+t('ה-key של נגן הטלפון כולל את המקור',
+  /: nativeAudio \? 'native-ours-audiofix' : 'native-ours'\}:\$\{liveIdx\}`\}/.test(ps),
+  'בלי זה ExoPlayer ממשיך עם המקור הישן');
+t('וגם של נגן הטלוויזיה',
+  /: nativeAudio \? 'native-audiofix' : 'native'\}:\$\{liveIdx\}`\}/.test(ps));
+
+// ── 5. נגן ה-WebView ─────────────────────────────────────────────────────
+console.log('\n5. נגן ה-WebView — הבדיקה בתוך ה-HTML');
+
+t('הבדיקה בתוך הדף', /if\(IS_LIVE&&LIVE_MULTI\)\{\(function\(\)\{/.test(ps));
+t('היא מדווחת live_fail', /postMsg\(\{type:'live_fail',reason:reason\}\);/.test(ps));
+t('והמסך מעביר למקור הבא',
+  /m\.type === 'live_fail'[\s\S]{0,600}advanceLiveSource\(\);/.test(ps));
+t('הדגימה הראשונה רושמת בלבד גם שם',
+  /if\(!seen\)\{seen=true;lastPos=t;\}\s*\n\s*else if\(t>lastPos\+0\.15\)/.test(ps));
+t('שלושת התנאים זהים',
+  /if\(errAt&&now-errAt>=LF_ERR_MS\)reason='error';/.test(ps) &&
+  /else if\(!moved&&now-startedAt>=LF_START_MS\)reason='start';/.test(ps) &&
+  /else if\(moved&&now-lastMoveAt>=LF_STALL_MS\)reason='stall';/.test(ps));
+t('הקבועים מגיעים מהמודול ולא משוכפלים',
+  /var LF_START_MS = \$\{LIVE_START_MS\};/.test(ps) &&
+  /var LF_STALL_MS = \$\{LIVE_STALL_MS\};/.test(ps) &&
+  /var LF_ERR_MS = \$\{LIVE_ERR_MS\};/.test(ps),
+  'שתי הגדרות ל"מת" היו נפרדות זו מזו בתוך חודש');
+t('שגיאה בדף פותחת את החלון',
+  /try\{if\(window\._lfErr\)window\._lfErr\(\);\}catch\(e\)\{\}/.test(ps));
+t('מדווח פעם אחת', /if\(sent\)return;/.test(ps));
+t('LIVE_MULTI מועבר לבונה ה-HTML',
+  /nextEpTitle, liveMulti\) \{/.test(ps) &&
+  /buildPlayerHtml\(movie, s, at, isLive, hasNext, isTv, nextEpTitle,\s*\n\s*liveMulti\)/.test(ps));
+
+// ── 6. מה שלא נגעו בו ────────────────────────────────────────────────────
+console.log('\n6. מה שלא השתנה');
+
+const mf = read('android/app/src/main/AndroidManifest.xml');
+t('usesCleartextTraffic כבר היה ולא נגעו בו',
+  /android:usesCleartextTraffic="true"/.test(mf));
+t('אין networkSecurityConfig חדש', !/networkSecurityConfig/.test(mf));
+t('streamVariants לא השתנה לווידאו לפי דרישה',
+  /if \(!isLive\) return \[\{url: u\}\];/.test(read('src/utils/liveSource.js')));
+t('סרטים וסדרות לא נכנסים למסלול',
+  /\(isLive \? channelSources\(movie\) : \[\]\)/.test(ps));
+t('המרה בשרת (/vt) נשארה כמו שהייתה', /setVtFix\(\{src: alt, at: VT_AT\}\)/.test(ps));
+t('נפילת הקול (/vh) נשארה', /setAudioFix\(\{src: fixed, at\}\)/.test(ps));
+t('שומר-הזמן של הסרט (MID_PLAY_SPINNER) לא נגעו בו',
+  /\[MID_PLAY_SPINNER\]/.test(read('src/components/NativePlayer.js')));
+
+console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
+process.exit(fail === 0 ? 0 : 1);

@@ -1,3 +1,5 @@
+import {cleanVideoRef} from './videoSource';
+
 // ── איך מגישים כתובת זרם ל-ExoPlayer ────────────────────────────────────────
 //
 // התקלה: ערוץ IPTV בכתובת מהצורה
@@ -170,4 +172,67 @@ export function variantLabel(url, attempt, isLive = false) {
 
 export function variantCount(url, isLive = false) {
   return streamVariants(url, {isLive}).length;
+}
+
+// ── [LIVE_BACKUP_URLS] רשימת המקורות של ערוץ שידור חי ───────────────────
+//
+// בפאנל הניהול יש לכל ערוץ שדה ‎backup_urls‎ — מערך של כתובות נוספות,
+// כבר מסודר לפי עדיפות (https ואז http). השדה מגיע בתוך פריט הערוץ ליד
+// ‎video_url‎, ולכן הוא שורד את ‎{...ch}‎ שבדרך למסך הנגן בלי שום שינוי
+// ב-API.
+//
+// **http לא מסונן כאן, בכוונה.** יש ערוצים שיש להם רק http, הם מוצגים
+// רק באפליקציה, ו-‎usesCleartextTraffic‎ כבר פעיל ב-AndroidManifest.
+// סינון היה מוחק בדיוק את הערוצים שהגיבוי נועד להם.
+//
+// הכתובות עוברות את אותו ‎cleanVideoRef‎ כמו הכתובת הראשית: בקטלוג יש
+// בפועל כתובות שנשמרו כ-‎ttps://‎ או עם ‎&amp;‎, וכתובת גיבוי שבורה היא
+// בדיוק הדבר שאיש לא יבדוק ידנית.
+
+const httpOnly = u => /^https?:\/\//i.test(u);
+
+// השדה אמור להיות מערך. בפועל שדה שנערך ידנית חוזר לפעמים כמחרוזת —
+// JSON, או כמה שורות/פסיקים. זה זול לקבל, והחלופה היא ערוץ בלי גיבוי
+// בלי שאף אחד ידע למה.
+function toList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return [];
+    if (s.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(s);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (_) {}
+    }
+    return s.split(/[\n,]+/);
+  }
+  return [];
+}
+
+const asUrl = v => {
+  if (typeof v === 'string') return v;
+  if (v && typeof v === 'object') return v.url || v.src || v.video_url || '';
+  return '';
+};
+
+/**
+ * כל הכתובות שאפשר לנסות לערוץ, לפי סדר: הכתובת הראשית ואחריה
+ * ‎backup_urls‎. בלי כפילויות, בלי ריקים.
+ *
+ * ערוץ עם מקור אחד מחזיר מערך באורך 1, וזה מה שמחזיק את ההבטחה
+ * ש"ערוץ עם מקור אחד מתנהג בדיוק כמו היום": מסך הנגן לא נוגע באף מסלול
+ * כשהאורך קטן מ-2.
+ */
+export function channelSources(item) {
+  if (!item) return [];
+  const out = [];
+  const add = raw => {
+    const u = cleanVideoRef(asUrl(raw));
+    if (!u || !httpOnly(u)) return;
+    if (!out.includes(u)) out.push(u);
+  };
+  add(item.video_url || item.video_id || item.url || '');
+  toList(item.backup_urls).forEach(add);
+  return out;
 }

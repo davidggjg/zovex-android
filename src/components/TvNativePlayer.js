@@ -140,13 +140,21 @@ export default function TvNativePlayer({
             const alt = vtFallbackSrc(src);
             if (alt) { setVtSrc(alt); return; }
           }
-          setFailed(true);
           if (debug) {
             const x = e?.error || {};
             setDiag(d => `${d}\nשגיאה: ${x.errorCode || ''} ` +
               `${x.errorString || x.errorException || JSON.stringify(x).slice(0, 160)}`);
           }
-          if (onError) onError(e);
+          // ── [LIVE_FAILOVER] מי מציג את ההודעה "לא ניתן לנגן" ───────────
+          //
+          // ערוץ שידור חי עם מקורות גיבוי: המסך עומד להחליף מקור, ולכן
+          // ההודעה הזאת שייכת לסוף השרשרת ולא לאמצעה. ‎onError‎ שמחזיר
+          // ‎true‎ פירושו "המסך מטפל בזה" — ואז הנגן נשאר על הספינר עד
+          // שהמקור הבא נטען, במקום להבהב שגיאה שכבר אינה נכונה.
+          //
+          // כל מי שלא מחזיר ‎true‎ (כלומר כל שאר התוכן) מתנהג כמו קודם.
+          if (onError && onError(e) === true) return;
+          setFailed(true);
         }}
       />
       {!ready && !failed && (

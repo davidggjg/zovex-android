@@ -17,6 +17,11 @@ import HLS_JS_SOURCE from '../assets/hlsJsSource';
 import {TG_PROXY, TG_CHANNELS, cleanVideoRef} from '../utils/videoSource';
 import {nextEpLead, NEXT_EP_MIN_LEAD, NEXT_EP_MAX_LEAD, NEXT_EP_LEAD_RATIO} from '../utils/nextEpLead';
 import {IS_TV} from '../theme/isTv';
+import {channelSources} from '../utils/liveSource';
+import {
+  createLiveWatch, switchMessage, maxSwitches,
+  LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS, LIVE_TOAST_MS,
+} from '../utils/liveFailover';
 
 // Live streams used to feel like they hung forever on some networks. Root
 // cause: the player waited on fetching shaka-player.compiled.js (~560KB) and,
@@ -355,7 +360,8 @@ const escHtml = s => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = s => escHtml(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-function buildPlayerHtml(movie, src, startTime, isLive, hasNext, isTv, nextEpTitle) {
+function buildPlayerHtml(movie, src, startTime, isLive, hasNext, isTv,
+                         nextEpTitle, liveMulti) {
   const movieJson = JSON.stringify(movie).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   const hls = isHlsUrl(src);
   const iframe = isIframeUrl(src, movie.type || 'direct');
@@ -563,6 +569,13 @@ ${hls ? `<script>${escapeForInlineScript(SHAKA_PLAYER_SOURCE)}</script>
 var MOVIE = ${movieJson};
 var START = ${Math.max(0, Math.floor(startTime || 0))};
 var IS_LIVE = ${isLive ? 'true' : 'false'};
+// [LIVE_FAILOVER] ערוץ חי עם מקורות גיבוי. הקבועים מגיעים מ-
+// src/utils/liveFailover.js, כדי שלא תהיה הגדרה שנייה ל"מת".
+var LIVE_MULTI = ${liveMulti ? 'true' : 'false'};
+var LF_START_MS = ${LIVE_START_MS};
+var LF_STALL_MS = ${LIVE_STALL_MS};
+var LF_ERR_MS = ${LIVE_ERR_MS};
+var LF_TICK_MS = ${LIVE_TICK_MS};
 var IS_TV = ${isTv ? 'true' : 'false'};
 var SRC = ${JSON.stringify(src)};
 var IS_HLS = ${hls ? 'true' : 'false'};
@@ -973,6 +986,9 @@ function initVideo(el){
 // הקוד ומדווחים ל-RN, שמחליט אם לחזור למסלול המקורי.
 var _errShown=false, _shakaErr='';
 function playFailed(detail){
+  // [LIVE_FAILOVER] פותח את חלון שלוש השניות. שגיאה חולפת שהנגן מתאושש
+  // ממנה לא תחליף מקור, כי כל תזוזה של זמן הנגינה סוגרת את החלון.
+  try{if(window._lfErr)window._lfErr();}catch(e){}
   if(_errShown)return;_errShown=true;
   try{
     loader.style.display='none';
@@ -1118,6 +1134,34 @@ if(IS_HLS){
     playFailed('direct '+(v.error?v.error.code+' '+(v.error.message||''):'?'));
   });
 }
+// ── [LIVE_FAILOVER] שומר-סף של ערוץ חי עם מקורות גיבוי ──────────────────
+//
+// שלושת התנאים, בדיוק כמו בנגנים הנייטיביים (src/utils/liveFailover.js):
+// לא התחיל תוך LF_START_MS, נתקע LF_STALL_MS אחרי שהתחיל, או שגיאה
+// שנמשכת LF_ERR_MS. מדווח פעם אחת, ו-RN מעביר למקור הבא.
+//
+// הדגימה הראשונה **רושמת בלבד** ואינה נחשבת תזוזה. אחרת מקור מת היה
+// מקבל קריאה אחת של currentTime=0, זה היה נספר כהתחלה, ושום דבר לא היה
+// מזוהה לעולם.
+if(IS_LIVE&&LIVE_MULTI){(function(){
+  var sent=false,startedAt=Date.now(),seen=false,moved=false;
+  var lastPos=0,lastMoveAt=Date.now(),errAt=0;
+  window._lfErr=function(){if(!errAt)errAt=Date.now();};
+  setInterval(function(){
+    if(sent)return;
+    var now=Date.now();
+    var t=0;try{t=vid?(vid.currentTime||0):0;}catch(e){}
+    if(!seen){seen=true;lastPos=t;}
+    else if(t>lastPos+0.15){lastPos=t;lastMoveAt=now;moved=true;errAt=0;}
+    var reason=null;
+    if(errAt&&now-errAt>=LF_ERR_MS)reason='error';
+    else if(!moved&&now-startedAt>=LF_START_MS)reason='start';
+    else if(moved&&now-lastMoveAt>=LF_STALL_MS)reason='stall';
+    if(!reason)return;
+    sent=true;
+    postMsg({type:'live_fail',reason:reason});
+  },LF_TICK_MS);
+})();}
 window.addEventListener('beforeunload',function(){clearMediaSession();if(_refreshTimer)clearInterval(_refreshTimer);});
 })();
 </script>
@@ -1353,19 +1397,65 @@ export default function PlayerScreen({route, navigation}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeAt]);
 
+  // ── [LIVE_FAILOVER] מקורות גיבוי לערוץ שידור חי ─────────────────────────
+  //
+  // לכל ערוץ בפאנל יש ‎backup_urls‎ — כתובות נוספות לפי סדר עדיפות. כאן
+  // מורכבת הרשימה (כתובת ראשית ואחריה הגיבויים) ומנוהל המעבר ביניהן.
+  //
+  // **ערוץ עם מקור אחד לא נוגע באף מסלול כאן**: ‎liveMulti‎ כבוי, שום
+  // טיימר לא נדלק, ו-‎liveIdx‎ נשאר 0 — כלומר ‎src‎ נבנה בדיוק כמו קודם,
+  // דרך ‎buildSrc‎. אותו דבר לסרטים ולסדרות.
+  const liveSources = useMemo(
+    () => (isLive ? channelSources(movie) : []), [isLive, movie]);
+  const liveMulti = liveSources.length > 1;
+  const [liveIdx, setLiveIdx] = useState(0);
+  // כמה החלפות כבר בוצעו. מותרות ‎maxSwitches‎ — שני סיבובים מלאים על
+  // הרשימה — ואחריהן חוזרים להתנהגות הרגילה (ה-WebView, ואז השגיאה שלו).
+  const liveSwitches = useRef(0);
+  const liveDoneRef = useRef(false);
+  const [liveToast, setLiveToast] = useState('');
+  const liveToastTimer = useRef(null);
+  const liveWatchRef = useRef(null);
+
+  const advanceLiveSource = useCallback(() => {
+    if (!liveMulti || liveDoneRef.current) return false;
+    const n = liveSources.length;
+    const next = liveSwitches.current + 1;
+    if (next > maxSwitches(n)) { liveDoneRef.current = true; return false; }
+    liveSwitches.current = next;
+    const idx = next % n;
+    setLiveIdx(idx);
+    // ה-WebView נטען מחדש; לנגנים הנייטיביים ה-key כולל את liveIdx.
+    setWvKey(k => k + 1);
+    setLiveToast(switchMessage(idx, n));
+    if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
+    liveToastTimer.current = setTimeout(() => setLiveToast(''), LIVE_TOAST_MS);
+    return true;
+  }, [liveMulti, liveSources]);
+
+  useEffect(() => () => {
+    if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
+  }, []);
+
   const {src, html, isIframe} = useMemo(() => {
     const at = vtFix ? vtFix.at : audioFix ? audioFix.at : (isLive ? 0 : startTime);
     const s = vtFix ? vtFix.src
             : audioFix ? audioFix.src
+            // [LIVE_FAILOVER] ‎liveIdx > 0‎ בלבד: המקור הראשון עובר
+            // בדיוק באותו מסלול כמו קודם, ולכן שום ערוץ קיים לא משנה
+            // התנהגות עד שהוא באמת נכשל.
+            : (isLive && liveIdx > 0) ? liveSources[liveIdx]
             : buildSrc(movie, isLive ? 0 : startTime);
     if (!s) return {src: null, html: null, isIframe: false};
     const iframe = isIframeUrl(s, movie.type || 'direct');
     return {
       src: s,
-      html: buildPlayerHtml(movie, s, at, isLive, hasNext, isTv, nextEpTitle),
+      html: buildPlayerHtml(movie, s, at, isLive, hasNext, isTv, nextEpTitle,
+                            liveMulti),
       isIframe: iframe,
     };
-  }, [movie, startTime, isLive, hasNext, isTv, nextEpTitle, audioFix, vtFix]);
+  }, [movie, startTime, isLive, hasNext, isTv, nextEpTitle, audioFix, vtFix,
+      liveIdx, liveSources, liveMulti]);
 
   // ── Chromecast: כפתור שידור לטלוויזיה ──
   // מוצג רק לתוכן ישיר (mp4/HLS) — לא ל-embeds (יוטיוב/דרייב/קלטורה).
@@ -1558,6 +1648,38 @@ export default function PlayerScreen({route, navigation}) {
     progressRef.current.position = resumeAt;
     setNativeStart(resumeAt);
   }, [useNative, resumeAt]);
+  // ── [LIVE_FAILOVER] שומר-הסף של הנגנים הנייטיביים ───────────────────────
+  //
+  // בנגן ה-WebView הבדיקה חיה בתוך ה-HTML (חפש ‎LIVE_MULTI‎ שם) ומדווחת
+  // בהודעת ‎live_fail‎. כאן זו אותה בדיקה בדיוק, מאותו קובץ, לנגן הטלפון
+  // ולנגן הטלוויזיה — הם אלה שמנגנים שידור חי בפועל ברוב המקרים.
+  //
+  // הטיימר הוא של המסך ולא של הנגן בכוונה: מקור מת לא קורא ל-onProgress
+  // אף פעם, ולכן בדיקה שנשענת רק על אירועים מהנגן לא הייתה נדלקת כלל.
+  //
+  // ה-effect נבנה מחדש בכל החלפת מקור (‎liveIdx‎ בתלויות) — כל מקור מקבל
+  // שעון נקי.
+  const liveGiveUp = useCallback(() => {
+    // נגמרו שני הסיבובים. חוזרים בדיוק להתנהגות שהייתה: ה-WebView מקבל
+    // הזדמנות, ואם גם הוא נכשל מוצגת הודעת השגיאה שלו מתוך ה-HTML.
+    forgetSilent(movie);
+    setNativeFailed(true);
+    setWvKey(k => k + 1);
+  }, [movie]);
+  const liveFailRef = useRef(null);
+  liveFailRef.current = () => {
+    if (!advanceLiveSource()) liveGiveUp();
+  };
+  useEffect(() => {
+    if (!liveMulti || !useNative || liveDoneRef.current) {
+      liveWatchRef.current = null;
+      return undefined;
+    }
+    const w = createLiveWatch({onFail: () => liveFailRef.current()});
+    liveWatchRef.current = w;
+    const id = setInterval(() => w.tick(), LIVE_TICK_MS);
+    return () => { clearInterval(id); liveWatchRef.current = null; };
+  }, [liveMulti, useNative, liveIdx]);
 
   const onMessage = event => {
     try {
@@ -1606,6 +1728,17 @@ export default function PlayerScreen({route, navigation}) {
             }
           }
         }
+      } else if (m.type === 'live_fail') {
+        // [LIVE_FAILOVER] שומר-הסף שבתוך ה-HTML דיווח שהמקור הזה מת
+        // (‎reason‎: start / stall / error). אותה החלטה בדיוק כמו
+        // בנגנים הנייטיביים, רק שכאן הטיימר רץ בדף.
+        //
+        // אין כאן ‎liveGiveUp‎: אנחנו כבר בנגן האחרון בשרשרת, ואין לאן
+        // ליפול. כשנגמרו הסיבובים ה-HTML כבר מציג את הודעת השגיאה שלו.
+        //
+        // ‎m.reason‎ (start / stall / error) נשלח כדי שיהיה מה לקרוא כשזה
+        // נבדק מול מכשיר; ההחלטה עצמה זהה בשלושת המקרים.
+        advanceLiveSource();
       } else if (m.type === 'no_audio') {
         // ה-WebView זרק את רצועת הקול. מדרגה ראשונה: אותו קובץ בדיוק, בנגן
         // הנייטיב — שם יש מפענח FFmpeg ל-ec-3, ולכן אין צורך להמיר כלום
@@ -1662,6 +1795,15 @@ export default function PlayerScreen({route, navigation}) {
 
   return (
     <View style={styles.container}>
+      {/* [LIVE_FAILOVER] ההודעה על החלפת מקור. היא מצוירת כאן, מעל כל
+          שלושת הנגנים, כי המעבר עצמו הוא החלטה של המסך — והצופה צריך
+          לדעת שמשהו קורה במקום לראות עוד סיבוב של גלגל טעינה.
+          pointerEvents=none: לא חוסמת אף לחיצה על הפקדים שמתחת. */}
+      {!!liveToast && (
+        <View style={styles.liveSwitch} pointerEvents="none">
+          <Text style={styles.liveSwitchTxt} numberOfLines={2}>{liveToast}</Text>
+        </View>
+      )}
       {resumeAsk != null ? (
         <View style={styles.resumeWrap}>
           <View style={styles.resumeCard}>
@@ -1699,8 +1841,11 @@ export default function PlayerScreen({route, navigation}) {
           // ה-key חייב להשתנות בכל מעבר מסלול. ExoPlayer ממשיך עם המקור
           // הישן כשהוא מקבל רק source חדש, ולכן מעבר ל-/vh היה נראה
           // כאילו לא קרה כלום — עוד שעתיים בלי קול.
-          key={audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
-               : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}
+          // ‎:liveIdx‎ — [LIVE_FAILOVER] החלפת מקור חייבת לבנות נגן חדש,
+          // מאותה סיבה בדיוק: ExoPlayer ממשיך עם המקור הישן כשמשתנה רק
+          // ה-source. לערוץ עם מקור אחד הערך קבוע 0 ולכן ה-key לא זז.
+          key={`${audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
+               : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}:${liveIdx}`}
           // [FS_IS_NOT_ROUTED] ‎src‎ ולא ‎fsSrc(src)‎. ראה ההערה על fsSrc.
           src={src}
           title={movie.title}
@@ -1731,6 +1876,9 @@ export default function PlayerScreen({route, navigation}) {
             PipModule?.setLandscape(enter);
           }}
           onProgress={(pos, dur) => {
+            // [LIVE_FAILOVER] זה מה שמזין את שומר-הסף. ‎position‎ מתעלם
+            // מהדגימה הראשונה בכוונה — ראה ההערה בראש liveFailover.js.
+            liveWatchRef.current && liveWatchRef.current.position(pos);
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
@@ -1769,6 +1917,12 @@ export default function PlayerScreen({route, navigation}) {
             });
           }}
           onError={() => {
+            // [LIVE_FAILOVER] ערוץ חי עם גיבויים: הנגן כבר מיצה את
+            // שרשרת הניסיונות שלו על הכתובת הזאת, ולכן זו שגיאה אמיתית
+            // של המקור. פותחים את חלון שלוש השניות; אם הניגון לא
+            // מתאושש, המקור הבא עולה. כשהשומר כבר לא קיים (נגמרו שני
+            // הסיבובים) נופלים להתנהגות הרגילה שמתחת.
+            if (liveWatchRef.current) { liveWatchRef.current.error(); return true; }
             // nativeAudio נבדק במפורש: הענף הזה משמש עכשיו גם לתוכן רגיל,
             // שבו הוא null. בלי הבדיקה הקריאה ל-nativeAudio.at מקריסה את
             // המסך במקום להציג שגיאה — וזה היה תחת onError, כלומר דווקא
@@ -1813,8 +1967,8 @@ export default function PlayerScreen({route, navigation}) {
           // המקור הישן כשהוא מקבל רק source חדש — והמעבר להמרה בשרת נראה
           // כאילו לא קרה כלום. בטלפון זה כבר תוקן; כאן זה נשאר, ובדיוק
           // המסך הזה הוא מה שהטלוויזיה מריצה.
-          key={audioFix ? 'native-vh' : vtFix ? 'native-vt'
-               : nativeAudio ? 'native-audiofix' : 'native'}
+          key={`${audioFix ? 'native-vh' : vtFix ? 'native-vt'
+               : nativeAudio ? 'native-audiofix' : 'native'}:${liveIdx}`}
           // היה: במסלול תיקון-הקול מגישים דרך ‎/fs‎. אבל ‎/fs‎ אינו מנותב
           // ב-nginx ומחזיר את דף הבית של האתר — ראה [FS_IS_NOT_ROUTED].
           src={src}
@@ -1824,6 +1978,9 @@ export default function PlayerScreen({route, navigation}) {
                    : nativeAudio ? nativeAudio.at : nativeStart}
           debug={!!nativeAudio}
           onProgress={(pos, dur) => {
+            // [LIVE_FAILOVER] זה מה שמזין את שומר-הסף. ‎position‎ מתעלם
+            // מהדגימה הראשונה בכוונה — ראה ההערה בראש liveFailover.js.
+            liveWatchRef.current && liveWatchRef.current.position(pos);
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
@@ -1831,6 +1988,9 @@ export default function PlayerScreen({route, navigation}) {
           // קודם כשל ניגון החזיר את המשתמש אחורה בשקט, וזה נראה בדיוק כמו
           // "לוחץ הפעל וזה מחזיר אותי". עכשיו נשארים במסך ומראים מה נכשל.
           onError={e => {
+            // [LIVE_FAILOVER] אותו כלל בדיוק כמו בטלפון. ראה שם.
+            // ‎true‎ אומר לנגן לא להציג "לא ניתן לנגן": המסך מחליף מקור.
+            if (liveWatchRef.current) { liveWatchRef.current.error(); return true; }
             // הגענו לנגן הנייטיב רק בגלל תיקון קול? אז יש עוד מדרגה אחת
             // מתחת: ההמרה בשרת. יורדים אליה במקום להיתקע, והשרת מחליט
             // אם זה /vh (קובץ MP4) או /vt (כל השאר).
@@ -1927,6 +2087,17 @@ export default function PlayerScreen({route, navigation}) {
 }
 
 const styles = StyleSheet.create(tvStyles({
+  // [LIVE_FAILOVER] ההודעה על מעבר בין מקורות. למעלה ובמרכז, מתחת
+  // לסרגל העליון של הנגן, עם zIndex מעל שכבות הפקדים.
+  liveSwitch: {
+    position: 'absolute', top: 74, left: 16, right: 16, zIndex: 95,
+    alignItems: 'center',
+  },
+  liveSwitchTxt: {
+    color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center',
+    backgroundColor: 'rgba(0,0,0,0.78)', borderRadius: 10,
+    paddingHorizontal: 14, paddingVertical: 8, overflow: 'hidden',
+  },
   // חלון "להמשיך מאיפה שעצרת". יושב מעל הנגן (zIndex גבוה) כי הווידאו
   // ממשיך להתקיים מתחתיו — הוא רק מושהה עד שהצופה עונה.
   resumeWrap: {
