@@ -35,7 +35,7 @@ function load(rel) {
   return m.exports;
 }
 
-const {channelSources} = load('src/utils/liveSource.js');
+const {channelSources, relayVariant} = load('src/utils/liveSource.js');
 const {
   createLiveWatch, switchMessage, maxSwitches,
   LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_ROUNDS, LIVE_TOAST_MS,
@@ -55,12 +55,19 @@ const eq = (name, got, want) => {
 // ── 1. רשימת המקורות ─────────────────────────────────────────────────────
 console.log('\n1. רשימת המקורות של ערוץ');
 
+// [RELAY_AS_LAST_RESORT] לכל כתובת חיצונית נוספת בסוף גרסת-ממסר. כל
+// ההבטחות המקוריות הן על **החלק הישיר** של הרשימה — הסדר שלו, הניקוי
+// שלו, מה נזרק ממנו — ולכן הן נבדקות עליו. הזנב נבדק בנפרד מיד אחרי.
+const RELAY = 'https://zovex.duckdns.org/hls-relay/';
+const direct = item => channelSources(item).filter(u => !u.startsWith(RELAY));
+const relayed = item => channelSources(item).filter(u => u.startsWith(RELAY));
+
 eq('ערוץ עם מקור אחד — מקור אחד',
-   channelSources({video_url: 'https://a.example/live.m3u8'}),
+   direct({video_url: 'https://a.example/live.m3u8'}),
    ['https://a.example/live.m3u8']);
 
 eq('הראשית ראשונה, הגיבויים אחריה בסדר שהתקבל',
-   channelSources({
+   direct({
      video_url: 'https://a.example/live.m3u8',
      backup_urls: ['https://b.example/live.m3u8', 'http://c.example/live'],
    }),
@@ -68,54 +75,84 @@ eq('הראשית ראשונה, הגיבויים אחריה בסדר שהתקבל
     'http://c.example/live']);
 
 eq('http לא מסונן',
-   channelSources({video_url: 'http://only.example/live',
+   direct({video_url: 'http://only.example/live',
                    backup_urls: ['http://only2.example/live']}),
    ['http://only.example/live', 'http://only2.example/live']);
 
 eq('בלי כפילויות',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: ['https://a.example/x', 'https://b.example/x']}),
    ['https://a.example/x', 'https://b.example/x']);
 
 eq('בלי ריקים',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: ['', '   ', null, undefined, 'https://b.example/x']}),
    ['https://a.example/x', 'https://b.example/x']);
 
 eq('כתובת שבורה מנוקה כמו הראשית (ttps, &amp;)',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: ['ttps://b.example/y?a=1&amp;b=2']}),
    ['https://a.example/x', 'https://b.example/y?a=1&b=2']);
 
 eq('מערך של אובייקטים',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: [{url: 'https://b.example/y'}, {src: 'http://c.example/z'}]}),
    ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
 
 eq('מחרוזת JSON',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: '["https://b.example/y","http://c.example/z"]'}),
    ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
 
 eq('מחרוזת בשורות/פסיקים',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: 'https://b.example/y\nhttp://c.example/z'}),
    ['https://a.example/x', 'https://b.example/y', 'http://c.example/z']);
 
 eq('מה שאינו http נזרק',
-   channelSources({video_url: 'https://a.example/x',
+   direct({video_url: 'https://a.example/x',
                    backup_urls: ['t.me/chan/5', 'javascript:alert(1)', 'https://b.example/y']}),
    ['https://a.example/x', 'https://b.example/y']);
 
-eq('ערוץ ששומר את הכתובת ב-url', channelSources({url: 'http://d.example/live'}),
+eq('ערוץ ששומר את הכתובת ב-url', direct({url: 'http://d.example/live'}),
    ['http://d.example/live']);
 
-eq('בלי פריט', channelSources(null), []);
-eq('בלי כתובת בכלל', channelSources({backup_urls: ['https://b.example/y']}),
+eq('בלי פריט', direct(null), []);
+eq('בלי כתובת בכלל', direct({backup_urls: ['https://b.example/y']}),
    ['https://b.example/y']);
 eq('פריט רגיל (לא ערוץ) — מקור אחד',
-   channelSources({video_url: 'https://zovex.duckdns.org/stream/-100/7170?sig=x'}),
+   direct({video_url: 'https://zovex.duckdns.org/stream/-100/7170?sig=x'}),
    ['https://zovex.duckdns.org/stream/-100/7170?sig=x']);
+
+
+// ── 1ב. הממסר כמקור אחרון ───────────────────────────────────────────────
+console.log('\n1ב. הממסר כגיבוי אוטומטי');
+
+eq('נוסף אחרי הישירות, בסדר שלהן',
+   channelSources({video_url: 'https://a.example/x',
+                   backup_urls: ['https://b.example/y']}),
+   ['https://a.example/x', 'https://b.example/y',
+    RELAY + 'a.example/x', RELAY + 'b.example/y']);
+
+eq('כתובת שכבר ממוסרת לא מוכפלת',
+   channelSources({video_url: RELAY + 'h.example/p/index.m3u8'}),
+   [RELAY + 'h.example/p/index.m3u8']);
+
+eq('שאילתת החתימה נשמרת',
+   relayed({video_url: 'https://h.example/p/x.m3u8?sig=abc'}),
+   [RELAY + 'h.example/p/x.m3u8?sig=abc']);
+
+eq('http עולה דרך הממסר כ-https',
+   relayed({video_url: 'http://only.example/live'}),
+   [RELAY + 'only.example/live']);
+
+t('ערוץ בשרת שלנו לא עובר דרך הממסר',
+  relayed({video_url: 'https://zovex.duckdns.org/stream/-100/7170'}).length === 0,
+  'זה כבר אותו מארח; עטיפה שם היא סיבוב מיותר דרך עצמנו');
+
+t('הפונקציה מחזירה ריק על קלט שאינו כתובת',
+  relayVariant('t.me/chan/5') === '' && relayVariant('') === '' &&
+  relayVariant(null) === '');
 
 // ── 2. מתי מקור נחשב מת ──────────────────────────────────────────────────
 console.log('\n2. מכונת המצבים: מתי עוברים למקור הבא');

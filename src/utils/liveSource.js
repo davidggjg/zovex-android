@@ -1,3 +1,4 @@
+import {SITE_ORIGIN} from '../config/links';
 import {cleanVideoRef} from './videoSource';
 
 // ── איך מגישים כתובת זרם ל-ExoPlayer ────────────────────────────────────────
@@ -216,9 +217,41 @@ const asUrl = v => {
   return '';
 };
 
+// ── [RELAY_AS_LAST_RESORT] הממסר של השרת כמקור גיבוי אוטומטי ───────────
+//
+// נמדד על הקישורים שבפאנל. כתובת ישירה של הספק מחזירה רשימת מקטעים
+// שבה **כל מקטע יושב על תת-דומיין אקראי אחר**:
+//
+//   https://529befc7a815469a.ilook.ink/iptv/.../1797451703000.ts
+//   https://921c2765c5664b08.ilook.ink/iptv/.../1797451714000.ts
+//
+// כלומר כל עשר שניות הנגן נדרש לפתרון DNS חדש, חיבור TCP חדש ולחיצת-יד
+// TLS חדשה למארח שלא ראה מעולם. מאגר החיבורים — מה שמחזיק ניגון HLS
+// חלק — לא נותן כאן שום דבר, וכל תקלת DNS בודדת היא מקטע חסר.
+//
+// אותה כתובת דרך הממסר של השרת חוזרת עם מקטעים כנתיבים יחסיים על
+// מארח אחד, ועם כותרות CORS מלאות (origin *, Range, Content-Range) —
+// כלומר חיבור אחד עם keep-alive, ו-MSE בתוך ה-WebView יכול לקרוא אותם.
+//
+// לכן הממסר נוסף כאן כמקור **אחרון**, אחרי הכתובת הישירה ואחרי כל
+// הגיבויים שהוגדרו בפאנל: ערוץ שעובד היום ימשיך לעבוד בדיוק באותו
+// מסלול ולא יעבור דרך השרת, וערוץ שנופל מקבל עוד הזדמנות אחת לפני
+// הודעת השגיאה. ערוץ שכבר ממוסר בפאנל לא מקבל כפילות.
+const RELAY_PREFIX = `${SITE_ORIGIN}/hls-relay/`;
+const RELAY_HOST = SITE_ORIGIN.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+
+export function relayVariant(u) {
+  const m = /^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i.exec(String(u || ''));
+  if (!m) return '';
+  const host = m[1];
+  // כבר אצלנו (ממסר או כל נתיב אחר בשרת) — אין מה לעטוף.
+  if (host.toLowerCase() === RELAY_HOST) return '';
+  return RELAY_PREFIX + host + (m[2] || '/') + (m[3] || '');
+}
+
 /**
  * כל הכתובות שאפשר לנסות לערוץ, לפי סדר: הכתובת הראשית ואחריה
- * ‎backup_urls‎. בלי כפילויות, בלי ריקים.
+ * ‎backup_urls‎, ובסוף גרסת-ממסר לכל אחת מהן. בלי כפילויות, בלי ריקים.
  *
  * ערוץ עם מקור אחד מחזיר מערך באורך 1, וזה מה שמחזיק את ההבטחה
  * ש"ערוץ עם מקור אחד מתנהג בדיוק כמו היום": מסך הנגן לא נוגע באף מסלול
@@ -234,5 +267,11 @@ export function channelSources(item) {
   };
   add(item.video_url || item.video_id || item.url || '');
   toList(item.backup_urls).forEach(add);
+  // [RELAY_AS_LAST_RESORT] אחרי כל מה שהוגדר, ורק אחריו.
+  const direct = out.slice();
+  direct.forEach(u => {
+    const r = relayVariant(u);
+    if (r && !out.includes(r)) out.push(r);
+  });
   return out;
 }
