@@ -82,5 +82,49 @@ console.log('\nמכשיר חריג');
 t('מתחת ל-960 לא מקטין', load(true,540,360).TV_SCALE, 1);
 t('4K שמדווח 3840 נחסם ב-2.5', load(true,3840,2160).TV_SCALE, 2.5);
 
+// ── מה שנשאר מחוץ למקדם, ודווח מהטלוויזיה ───────────────────────────
+//
+// "בבחירה הכיתוב מטה נעלם" ו-"התפריט מימין לא ויזבילי": שני מקרים של
+// אותה טעות בדיוק — גובה/רוחב קבוע שלא עבר ‎ts‎, עם טקסט שכן הוכפל
+// בתוכו. על קופסה שמדווחת 1920dp זה טקסט של 22dp בתוך שורה של 16.
+console.log('\nמה שנשאר מחוץ למקדם');
+const read=f=>fs.readFileSync(path.resolve(__dirname,'..',f),'utf8');
+const home=read('src/screens/HomeScreen.js');
+const side=read('src/components/TvSidebar.js');
+
+t('[TV_TEXT_WAS_CLIPPED] שורת המטא מוכפלת',
+  /const CARD_META_H = ts\(16\);/.test(home), true);
+t('ובלי הכפלה כפולה בגוש',
+  /const CARD_TEXT_H = CARD_TITLE_H \+ CARD_META_H;/.test(home), true);
+t('לשם יש מרווח להתעגלות',
+  /const CARD_TITLE_H = ts\(5 \+ CARD_TITLE_LH \* 2 \+ 3\);/.test(home), true);
+
+t('[SIDEBAR_WAS_NOT_SCALED] תפריט הצד עובר ב-tvStyles',
+  /StyleSheet\.create\(tvStyles\(\{/.test(side), true);
+t('הרצועה והפאנל מוכפלים',
+  /export const RAIL = ts\(72\);/.test(side) && /export const PANEL = ts\(280\);/.test(side), true);
+t('גובה הפריט מוכפל', /height: ts\(52\),/.test(side), true);
+t('הקו הדק לא נעלם', /width: Math\.max\(1, ts\(1\)\)/.test(side), true);
+
+// ── [TV_PICTURE_SIZE] ───────────────────────────────────────────────
+console.log('\nגודל התמונה בנגן');
+const pic=read('src/utils/tvPicture.js');
+const tvp=read('src/components/TvNativePlayer.js');
+const st=read('src/screens/SettingsScreen.js');
+t('שלוש אפשרויות', /export const PICTURE_SIZES = \[1, 0\.95, 0\.9\];/.test(pic), true);
+t('ברירת המחדל היא בדיוק מה שהיה', /export const PICTURE_DEFAULT = 1;/.test(pic), true);
+t('ערך לא תקין נופל לברירת המחדל',
+  /PICTURE_SIZES\.includes\(n\) \? n : PICTURE_DEFAULT/.test(pic), true);
+t('קריאה שנכשלה לא מפילה את הנגן',
+  /catch \(_\) \{\n    return PICTURE_DEFAULT;/.test(pic), true);
+t('הנגן מקטין תצוגה בלבד',
+  /\[StyleSheet\.absoluteFill, \{transform: \[\{scale: pic\}\]\}\]/.test(tvp), true);
+t('ב-100% לא נוגעים בסגנון בכלל',
+  /pic === 1\n\s*\? StyleSheet\.absoluteFill/.test(tvp), true);
+t('resizeMode נשאר contain', /resizeMode="contain"/.test(tvp), true);
+t('ההגדרה קיימת במסך ההגדרות', /PICTURE_SIZES\.map\(v =>/.test(st), true);
+t('פרטי התצוגה נראים בטלוויזיה אמיתית',
+  /\{IS_TV && \(\n\s*<>\n\s*<Text style=\{s\.section\}>תצוגה<\/Text>/.test(st), true);
+
 console.log(`\n${fail?'✗':'✓'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail?1:0);

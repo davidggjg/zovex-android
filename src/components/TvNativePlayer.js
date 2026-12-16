@@ -3,6 +3,7 @@ import {View, StyleSheet, ActivityIndicator, Text} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import Video from 'react-native-video';
 import {buildStreamSource, variantCount} from '../utils/liveSource';
+import {getPictureSize, PICTURE_DEFAULT} from '../utils/tvPicture';
 import {vtFallbackSrc} from './NativePlayer';
 
 // נגן נייטיב (ExoPlayer) לטלוויזיה. בטלוויזיות ה-WebView חלש וקורס בפענוח
@@ -38,6 +39,17 @@ export default function TvNativePlayer({
   const isHls = isLive || /\.m3u8|Manifest\.ism/i.test(src || '');
   // הדרך הנוכחית מתוך streamVariants; מתקדמת בכשל.
   const [variant, setVariant] = useState(0);
+  // ── [TV_PICTURE_SIZE] ────────────────────────────────────────────────
+  // מסך שחותך את השוליים (overscan) בולע כתוביות צרובות בתחתית הפריים.
+  // ההקטנה היא של *תצוגת* הנגן בלבד — ‎resizeMode‎ נשאר contain, ולכן
+  // התמונה לא נחתכת ולא נמתחת, רק יושבת מעט פנימה. ברירת המחדל היא 1,
+  // כלומר בדיוק מה שהיה. ראה src/utils/tvPicture.js.
+  const [pic, setPic] = useState(PICTURE_DEFAULT);
+  useEffect(() => {
+    let alive = true;
+    getPictureSize().then(v => { if (alive) setPic(v); });
+    return () => { alive = false; };
+  }, []);
   const curUrl = vtSrc || src;
   useEffect(() => { setVariant(0); }, [curUrl]);
 
@@ -80,7 +92,9 @@ export default function TvNativePlayer({
           bufferForPlaybackMs: 2500,
           bufferForPlaybackAfterRebufferMs: 5000,
         } : undefined}
-        style={StyleSheet.absoluteFill}
+        style={pic === 1
+          ? StyleSheet.absoluteFill
+          : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
         controls
         paused={false}
         resizeMode="contain"

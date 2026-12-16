@@ -5,6 +5,8 @@ import {LANGS, getLanguage, setLanguage, t} from '../i18n';
 import TvFocusable from '../components/TvFocusable';
 import {colors} from '../theme/tokens';
 import {APP_VERSION} from '../api/movies';
+import {getPictureSize, setPictureSize, PICTURE_SIZES, PICTURE_LABEL,
+        PICTURE_DEFAULT} from '../utils/tvPicture';
 import {TV_SCALE, TV_W, TV_H, IS_TV} from '../theme/tvScale';
 import {IS_TV_EMULATED} from '../theme/isTv';
 
@@ -25,6 +27,9 @@ export default function SettingsScreen({navigation}) {
   // רשת, סשן שפג, ו-Play Integrity שלא מוגדר — וזה בדיוק מה שאי אפשר
   // לאבחן מרחוק.
   const [zv, setZv] = useState(null);
+  // [TV_PICTURE_SIZE] גודל התמונה בנגן. טלוויזיה בלבד; ראה utils/tvPicture.
+  const [pic, setPic] = useState(PICTURE_DEFAULT);
+  useEffect(() => { getPictureSize().then(setPic); }, []);
   const refreshZv = React.useCallback(() => {
     ZvAuth?.status?.().then(setZv).catch(() => {});
   }, []);
@@ -145,10 +150,39 @@ export default function SettingsScreen({navigation}) {
           </>
         )}
 
+        {/* ── [TV_PICTURE_SIZE] גודל התמונה בנגן ──────────────────────
+            טלוויזיות רבות חותכות 3%–5% משולי התמונה, וכתוביות צרובות
+            בתחתית הפריים הן הדבר הראשון שנעלם. זו הגדרה ולא ניחוש:
+            כמה כל מסך חותך אי אפשר לדעת מהקוד. 100% = כמו שהיה. */}
+        {IS_TV && (
+          <>
+            <Text style={s.section}>גודל התמונה בנגן</Text>
+            <View style={s.card}>
+              {PICTURE_SIZES.map(v => (
+                <TvFocusable key={String(v)} style={s.row}
+                  onPress={() => { setPic(v); setPictureSize(v); }}>
+                  <Text style={[s.rowTxt, v === pic && s.rowTxtSel]}>
+                    {PICTURE_LABEL[v]}
+                  </Text>
+                  <Text style={s.check}>{v === pic ? '✓' : ''}</Text>
+                </TvFocusable>
+              ))}
+            </View>
+            <Text style={s.hint}>
+              אם הטלוויזיה חותכת את שולי התמונה והכתוביות נעלמות בתחתית —
+              בחר 95%. התמונה תישב מעט פנימה, בלי מתיחה ובלי חיתוך.
+            </Text>
+          </>
+        )}
+
         {/* פרטי התצוגה. זה מה שמאפשר לדעת אם המכשיר מדווח 960dp כמו
             שגוגל מצפה או 1920dp, ולכן באיזה מקדם הפריסה רצה — בדיוק
-            השאלה שאי אפשר לענות עליה מרחוק. */}
-        {IS_TV_EMULATED && (
+            השאלה שאי אפשר לענות עליה מרחוק.
+
+            ‎IS_TV‎ ולא ‎IS_TV_EMULATED‎: זה היה מוצג רק על טלפון שמחקה
+            טלוויזיה, כלומר בדיוק לא במכשיר שעליו צריך לקרוא את זה.
+            בטלוויזיה אמיתית אין adb ואין דרך אחרת לדעת מה המכשיר מדווח. */}
+        {IS_TV && (
           <>
             <Text style={s.section}>תצוגה</Text>
             <View style={s.card}>

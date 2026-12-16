@@ -152,7 +152,9 @@ t('גוש הטקסט של הכרטיס בגובה קבוע',
   && /height: CARD_META_H/.test(home),
   'גובה שורה = גובה הכרטיס הגבוה שמחובר, ולכן כרטיס גבוה שנגלל פנימה דוחף את העמוד');
 t('הגבהים מוכפלים בטלוויזיה',
-  /const CARD_TITLE_H = ts\(/.test(home) && /const CARD_TEXT_H = CARD_TITLE_H \+ ts\(/.test(home),
+  /const CARD_TITLE_H = ts\(/.test(home) &&
+  /const CARD_META_H = ts\(16\);/.test(home) &&
+  /const CARD_TEXT_H = CARD_TITLE_H \+ CARD_META_H;/.test(home),
   'height אינו מוכפל ב-tvStyles — בלי ts הגוש היה נשאר קטן והגופן גדל');
 
 // ── 7. השורה הקצרה לא קופצת, והארוכה לא נעלמת ──────────────────────────

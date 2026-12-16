@@ -28,10 +28,20 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Animated, Easing, ScrollView, StyleSheet, Text, View} from 'react-native';
 import TvFocusable from './TvFocusable';
+import {ts, tvStyles} from '../theme/tvScale';
 import {colors, font, radius, spacing} from '../theme/tokens';
 
-export const RAIL = 72;    // מה שנראה כשסגור
-export const PANEL = 280;  // הרוחב המלא
+// ── [SIDEBAR_WAS_NOT_SCALED] ────────────────────────────────────────────
+// דווח מהטלוויזיה: "התפריט מימין לא ויזבילי".
+//
+// זה הרכיב היחיד שקיים *רק* בטלוויזיה — והיחיד שלא עבר דרך ‎tvStyles‎.
+// על קופסה שמדווחת 1920dp כל שאר הממשק הוכפל והוא נשאר בגודלו: רצועה
+// של 72dp היא 3.75% מרוחב המסך, עם אייקון זעיר בתוכה. לא "מוסתר" —
+// פשוט קטן מכדי להיראות כמו תפריט.
+//
+// ‎ts‎ על הרוחבים (שאינם מוכפלים ב-tvStyles) ו-tvStyles על השאר.
+export const RAIL = ts(72);    // מה שנראה כשסגור
+export const PANEL = ts(280);  // הרוחב המלא
 
 // אייקון לכל קטגוריה מיוחדת. לשאר — נקודה. כשסגור רואים רק את העמודה
 // הזאת, ולכן היא חייבת להספיק כדי לדעת איפה אתה.
@@ -138,7 +148,7 @@ export default function TvSidebar({categories, current, catName, onPick}) {
   );
 }
 
-const s = StyleSheet.create({
+const s = StyleSheet.create(tvStyles({
   wrap: {
     position: 'absolute',
     top: 0, bottom: 0, right: 0,
@@ -154,14 +164,14 @@ const s = StyleSheet.create({
   },
   bgNear: {
     position: 'absolute',
-    top: 0, bottom: 0, right: 0, width: RAIL + 24,
+    top: 0, bottom: 0, right: 0, width: RAIL + ts(24),
     backgroundColor: colors.surface,
     opacity: 0.96,
   },
   // קו דק בקצה השמאלי של הרצועה — ההפרדה בין התפריט לתוכן.
   edge: {
     position: 'absolute',
-    top: 0, bottom: 0, left: 0, width: 1,
+    top: 0, bottom: 0, left: 0, width: Math.max(1, ts(1)),
     backgroundColor: colors.glassBorder,
   },
   title: {
@@ -180,7 +190,9 @@ const s = StyleSheet.create({
     // ולכן זה מה שמביא את האייקון ואת פס הסימון לקצה הימני.
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    height: 52,
+    // ‎ts‎: ‎height‎ אינו ברשימת המאפיינים ש-tvStyles מכפיל (ראה שם),
+    // ולכן שורה בגובה קבוע הייתה נשארת 52dp בזמן שהטקסט שבתוכה הוכפל.
+    height: ts(52),
     paddingRight: spacing.sm,
     paddingLeft: spacing.lg,
     marginBottom: 2,
@@ -190,14 +202,14 @@ const s = StyleSheet.create({
   itemActive: {backgroundColor: colors.focusTint},
   itemFocus: {backgroundColor: colors.glassActive},
   mark: {
-    width: 3, height: 22,
+    width: ts(3), height: ts(22),
     borderRadius: 2,
     backgroundColor: 'transparent',
     marginLeft: spacing.sm,
   },
   markActive: {backgroundColor: colors.primaryHi},
   glyph: {
-    width: 34,
+    width: ts(34),
     textAlign: 'center',
     color: colors.textMuted,
     fontSize: font.section,
@@ -218,4 +230,4 @@ const s = StyleSheet.create({
     textAlign: 'right',
     paddingRight: spacing.lg,
   },
-});
+}));
