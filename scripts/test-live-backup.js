@@ -413,6 +413,47 @@ t('הסיבה עוברת מהשומר אל הוויתור',
   /if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/.test(ps));
 t('liveSources בתלויות של liveGiveUp', /\}, \[movie, liveSources\]\);/.test(ps));
 
+// ── 9. הספרייה שבאמת נכשלה ──────────────────────────────────────────────
+//
+// נמדד בקופסה הזאת, על המקטעים האמיתיים של הערוץ (MPEG-TS, 1080i50,
+// H.264 High@4.0), עם אותה אתחול ואותו config שהאפליקציה מריצה:
+//
+//   Shaka 4.7.11  (מה שהיה כאן) → buffered ריק, readyState 0, אפס
+//                                  אירועי שגיאה. תקוע לנצח, בשקט.
+//   Shaka 4.16.59 (מה שהאתר מריץ) → buffered 0.6→20.5, 1920x1080,
+//                                  ושגיאה אמיתית כשהפענוח נכשל.
+//
+// זה בדיוק ההפרש שהצופה דיווח עליו: "עובד באתר, באפליקציה נתקע".
+console.log('\n9. גרסת Shaka');
+
+const shakaSrc = read('src/assets/shakaPlayerSource.js');
+t('Shaka 4.16.59 הוא מה שארוז', /Shaka Player 4\.16\.59/.test(shakaSrc) &&
+  shakaSrc.includes('4.16.59'));
+t('4.7.11 כבר לא כאן', !shakaSrc.includes('4.7.11') ||
+  /שודרג מ-4\.7\.11/.test(shakaSrc));
+t('העטיפה המקורית נשמרה',
+  shakaSrc.includes('innerGlobal.shaka=exportTo.shaka'),
+  'זו העטיפה של ה-dist הרשמי; בלעדיה window.shaka לא קיים');
+t('HLS.js נשאר 1.4.12', read('src/assets/hlsJsSource.js').includes('1.4.12'),
+  'שינוי אחד בכל פעם: hls.js עבר את אותה בדיקה ולכן לא נגעו בו');
+
+// ── 10. ספינר נצחי: שלוש הדליפות שנסגרו ────────────────────────────────
+console.log('\n10. ספינר נצחי');
+
+t('[ROUND_TWO_CHANGES_ENGINE] סיבוב שני עובר ל-WebView',
+  /if \(idx === 0\) \{\n\s*forgetSilent\(movie\);[\s\S]{0,160}setNativeFailed\(true\);/.test(ps),
+  'אותם מקורות על אותו נגן ייכשלו שוב; מנוע אחר הוא ההבדל');
+t('nativeFailed לא נכנס לתלויות', /\}, \[liveMulti, liveSources, movie\]\);/.test(ps),
+  'הוא מוגדר מתחת ל-useCallback הזה — במערך התלויות זה ReferenceError');
+t('[LIVE_POS_IS_NOT_PROGRESS] דגימת פתיחה נרשמת',
+  /setTimeout\(function\(\)\{try\{_t0=vid\?\(vid\.currentTime\|\|0\):0;\}catch\(e\)\{_t0=0;\}\},2000\);/.test(ps));
+t('האבחון נמדד לפי תזוזה ולא לפי ערך', /if\(_now>_t0\+0\.5\)return;/.test(ps) &&
+  !/if\(vid&&vid\.currentTime>0\.5\)return;/.test(ps),
+  'בשידור חי הנגן קופץ מיד לקצה החי, ולכן הערך המוחלט תמיד גדול');
+t('[LAST_STOP_MUST_SPEAK] הדף מדווח כשאין לאן להחליף',
+  /var _atFail=t;[\s\S]{0,260}playFailed\('live: '\+reason\);\n\s*\},6000\);/.test(ps));
+t('אבל לא כשהניגון התחיל בינתיים', /if\(now2>_atFail\+0\.15\)return;/.test(ps));
+
 // ── 7. מה שלא נגעו בו ────────────────────────────────────────────────────
 console.log('\n7. מה שלא השתנה');
 

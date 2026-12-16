@@ -1025,9 +1025,17 @@ function playFailed(detail){
 // והספינר פשוט נשאר. אחרי 30 שניות בלי שהניגון התקדם, מציגים את מצב הנגן
 // כדי שיהיה מה לקרוא. מסומן soft: זה לא מחזיר את הנגן למסלול המקורי, כי
 // טעינה איטית באמת קורית כאן (משיכה מטלגרם) וחבל להרוס אותה בטעות.
+// [LIVE_POS_IS_NOT_PROGRESS] דגימת פתיחה. בשידור חי הנגן קופץ מיד אל
+// הקצה החי, ולכן currentTime הוא כבר 20 ומשהו לפני שפוענח ולו פריים
+// אחד. התנאי הישן ("יותר מחצי שנייה = מתנגן") היה נכון רק לקובץ, ובשידור
+// חי הוא השתיק את האבחון לגמרי: הצופה ראה ספינר לנצח ואני לא ראיתי כלום.
+var _t0=null;
+setTimeout(function(){try{_t0=vid?(vid.currentTime||0):0;}catch(e){_t0=0;}},2000);
 setTimeout(function(){
   if(_errShown)return;
-  if(vid&&vid.currentTime>0.5)return;
+  var _now=0;try{_now=vid?(vid.currentTime||0):0;}catch(e){}
+  if(_t0===null)_t0=0;
+  if(_now>_t0+0.5)return;
   var b='ריק';
   try{if(vid&&vid.buffered.length)b=vid.buffered.start(0).toFixed(1)+'→'+
     vid.buffered.end(vid.buffered.length-1).toFixed(1);}catch{}
@@ -1246,6 +1254,17 @@ if(IS_LIVE&&LIVE_MULTI){(function(){
     if(!reason)return;
     sent=true;
     postMsg({type:'live_fail',reason:reason});
+    // [LAST_STOP_MUST_SPEAK] הדיווח נשלח, אבל ייתכן שאין למסך לאן
+    // להחליף: נגמרו שני הסיבובים. במקרה הזה הדף הוא התחנה האחרונה,
+    // ושתיקה שלו משאירה ספינר נצחי — בדיוק מה שדווח. שש שניות אחרי
+    // הדיווח, אם הניגון לא זז בינתיים (והמסך לא טען אותנו מחדש עם
+    // מקור אחר), מציגים את מסך השגיאה עם כל האבחון שיש.
+    var _atFail=t;
+    setTimeout(function(){
+      var now2=0;try{now2=vid?(vid.currentTime||0):0;}catch(e){}
+      if(now2>_atFail+0.15)return;
+      playFailed('live: '+reason);
+    },6000);
   },LF_TICK_MS);
 })();}
 window.addEventListener('beforeunload',function(){clearMediaSession();if(_refreshTimer)clearInterval(_refreshTimer);});
@@ -1510,6 +1529,22 @@ export default function PlayerScreen({route, navigation}) {
     if (next > maxSwitches(n)) { liveDoneRef.current = true; return false; }
     liveSwitches.current = next;
     const idx = next % n;
+    // ── [ROUND_TWO_CHANGES_ENGINE] סיבוב שני = מנוע אחר ─────────────────
+    //
+    // חזרה למקור הראשון פירושה שכל המקורות נכשלו **על אותו נגן**. לנסות
+    // את אותם מקורות שוב על אותו נגן זה לחכות עוד דקה לאותה תוצאה —
+    // וזה בדיוק מה שדווח: "העביר כמה נגנים, ניסה שש פעמים, ובסוף נתקע".
+    //
+    // ExoPlayer וה-WebView הם שני מנועים שונים לגמרי: קורא TS אחר, מפענח
+    // אחר, שכבת רשת אחרת. זרם שאחד מהם לא מסתדר איתו עולה אצל השני.
+    // לכן הסיבוב הראשון רץ על הנייטיב, והשני על ה-WebView.
+    //
+    // זה לא נוגע בערוץ עם מקור אחד (אין לו סיבובים בכלל) ולא בסרטים.
+    if (idx === 0) {
+      forgetSilent(movie);
+      setNativeErr('live-watch: כל המקורות נכשלו בנגן הנייטיבי');
+      setNativeFailed(true);
+    }
     setLiveIdx(idx);
     // ה-WebView נטען מחדש; לנגנים הנייטיביים ה-key כולל את liveIdx.
     setWvKey(k => k + 1);
@@ -1517,7 +1552,7 @@ export default function PlayerScreen({route, navigation}) {
     if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
     liveToastTimer.current = setTimeout(() => setLiveToast(''), LIVE_TOAST_MS);
     return true;
-  }, [liveMulti, liveSources]);
+  }, [liveMulti, liveSources, movie]);
 
   useEffect(() => () => {
     if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
