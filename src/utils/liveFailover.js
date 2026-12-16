@@ -50,6 +50,7 @@ export function createLiveWatch({now = () => Date.now(), onFail}) {
     lastPos: 0,
     lastMoveAt: now(),
     errAt: 0,
+    paused: false,
     done: false,
   };
 
@@ -72,6 +73,19 @@ export function createLiveWatch({now = () => Date.now(), onFail}) {
         state.errAt = 0;      // הניגון רץ — השגיאה הקודמת הייתה חולפת
       }
     },
+    /**
+     * הצופה עצר או המשיך. **השהיה אינה תקיעה**: בשידור חי אפשר לעצור,
+     * וזמן הנגינה מפסיק להתקדם — בלי השורה הזאת שומר-הסף היה מחליף מקור
+     * אחרי 20 שניות של עצירה מכוונת, כלומר על ערוץ שעובד מצוין.
+     *
+     * רק אחרי שהניגון התחיל: ‎paused‎ לפני שיש תמונה אינו תירוץ למקור מת.
+     */
+    paused(on) {
+      // חזרה מהשהיה מקבלת חלון נקי: הנגן צריך למלא באפר מחדש, ולמדוד את
+      // זה מול הרגע שלפני ההשהיה זה למדוד את הדבר הלא נכון.
+      if (state.paused && !on) state.lastMoveAt = now();
+      state.paused = !!on;
+    },
     /** נקרא כשהנגן דיווח על שגיאה. פותח את חלון שלוש השניות. */
     error() {
       if (state.done) return;
@@ -83,6 +97,9 @@ export function createLiveWatch({now = () => Date.now(), onFail}) {
       const t = now();
       let reason = null;
       if (state.errAt && t - state.errAt >= LIVE_ERR_MS) reason = 'error';
+      // עצירה מכוונת מקפיאה את שעון התקיעה. שגיאה שנמשכת — לא; היא
+      // נבדקת מעליה בכוונה.
+      else if (state.moved && state.paused) { state.lastMoveAt = t; return null; }
       else if (!state.moved && t - state.startedAt >= LIVE_START_MS) reason = 'start';
       else if (state.moved && t - state.lastMoveAt >= LIVE_STALL_MS) reason = 'stall';
       if (!reason) return null;

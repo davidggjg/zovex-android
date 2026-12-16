@@ -1040,7 +1040,13 @@ if(IS_HLS){
     //   כדי לצמצם זיכרון פענוח וידאו ולמנוע קריסת ה-renderer שמוציאה מהאפליקציה.
     var _cfg={};
     if(IS_LIVE){
-      _cfg.streaming={bufferingGoal:30,rebufferingGoal:4,retryParameters:{maxAttempts:5,baseDelay:500,backoffFactor:2,timeout:15000}};
+      // 8 ניסיונות ו-20 שניות לכל מקטע, כמו באתר. ספק IPTV שמגיש מקטע
+      // של 4MB דרך ממסר נופל מדי פעם על מקטע בודד, ושמונה ניסיונות הם
+      // ההבדל בין גמגום לבין נפילה.
+      _cfg.streaming={bufferingGoal:30,rebufferingGoal:4,retryParameters:{maxAttempts:8,baseDelay:400,backoffFactor:1.8,timeout:20000}};
+      // הערכת רוחב-פס התחלתית, כדי שבזרם רב-איכויות לא תיבחר האיכות
+      // הנמוכה ביותר בפנייה הראשונה. על זרם של איכות אחת זה חסר משמעות.
+      _cfg.abr={defaultBandwidthEstimate:8000000};
       // manifest.retryParameters הוא *נפרד* מ-streaming: הראשון חל על
       // טעינת ה-m3u8 והשני על הסגמנטים. הוגדר כאן רק streaming, ולכן
       // בקשת המניפסט רצה עם ברירות המחדל ונפלה על
@@ -1054,22 +1060,75 @@ if(IS_HLS){
       _cfg.streaming=Object.assign({bufferingGoal:16,rebufferingGoal:2},_cfg.streaming||{});
     }
     if(Object.keys(_cfg).length)player.configure(_cfg);
+
+    // ── [SHAKA_FAILS_QUIETLY] שלוש הדרכים שבהן Shaka נכשל ─────────────────
+    //
+    // עד כה טופלה דרך **אחת**: ‎player.load()‎ שנדחה. אבל זרם חי נכשל גם
+    // אחרי שהמניפסט נטען בהצלחה — המקטעים הם MPEG-TS, הם עוברים המרה
+    // בתוך הדפדפן, וכשל שם מגיע כאירוע ‎'error'‎ ולא כדחייה של ההבטחה.
+    // לאירוע הזה לא היה בכלל מאזין, ולכן התוצאה הייתה ספינר עד ששומר-הסף
+    // של 30 השניות הדפיס אבחון — ו-HLS.js, שיודע לפענח TS בעצמו, **לא
+    // נוסה אף פעם**.
+    //
+    // זה בדיוק ההבדל מהאתר: שם יש שרשרת של שלושה נגנים עם שומר-זמן של 12
+    // שניות ביניהם, ולכן זרם שנגן אחד לא מסתדר איתו עולה אצל הבא בתור.
+    // דווח: "יש שידור שעובד באתר, באפליקציה לא".
+    //
+    // שלוש הדרכים מגיעות עכשיו לאותו מקום — ‎dropShaka‎ — שמפנה ל-HLS.js:
+    //   1. ‎load()‎ נדחה.
+    //   2. אירוע ‎error‎ חמור (severity 2) לפני שהניגון התחיל.
+    //   3. 12 שניות בלי שהניגון התחיל בכלל.
+    var _shakaGone=false,_startWatch=null;
+    function dropShaka(code){
+      if(_shakaGone)return;
+      _shakaGone=true;
+      if(_startWatch)clearTimeout(_startWatch);
+      _shakaErr='shaka '+code;
+      try{player.destroy().catch(function(){});}catch(e){}
+      try{if(v.parentNode)v.parentNode.removeChild(v);}catch(e){}
+      vid=null;
+      startWithHlsJs();
+    }
+    player.addEventListener('error',function(ev){
+      var err=(ev&&ev.detail)||ev||{};
+      // severity 1 = RECOVERABLE: Shaka מתאושש לבד, ואסור לגעת.
+      if(err.severity!==2)return;
+      var code='err '+(err.code!=null?err.code:'?');
+      if(v&&v.currentTime>0.1){
+        // כבר ניגן. להתחיל נגן מחדש כאן זה לקטוע צפייה; מדווחים, ושומר-הסף
+        // של השידור החי (אם יש מקורות גיבוי) יעביר למקור הבא.
+        playFailed('shaka '+code);
+        return;
+      }
+      dropShaka(code);
+    });
+    // "התחיל לנגן" = הזמן זז וגם יש תמונה. ‎readyState>=2‎ לבדו לא מספיק:
+    // הוא נדלק גם על מטא-דאטה בלי שהניגון יצא לדרך.
+    v.addEventListener('timeupdate',function _tu(){
+      if(v.currentTime>0.1&&v.readyState>=2){
+        if(_startWatch){clearTimeout(_startWatch);_startWatch=null;}
+        v.removeEventListener('timeupdate',_tu);
+      }
+    });
+    _startWatch=setTimeout(function(){
+      if(_shakaGone)return;
+      if(v.currentTime>0.1&&v.readyState>=2)return;
+      dropShaka('לא התחיל תוך 12 שניות');
+    },12000);
+
     player.attach(v).then(function(){
       return player.load(SRC);
     }).then(function(){
+      if(_shakaGone)return;
       if(START>1){try{v.currentTime=START;}catch{}}
       v.play().catch(function(){});
       loader.style.display='none';
       _startRefresh(player);
     }).catch(function(e){
-      // Shaka failed — fall through to HLS.js. שומרים את הקוד: אם גם HLS.js
-      // ייפול, זה מה שיוצג, ובלעדיו אין שום רמז למה שנכשל.
-      _shakaErr='shaka '+(e&&e.code!=null?e.code:'?')+
-        (e&&e.data?' '+JSON.stringify(e.data).slice(0,90):'');
-      player.destroy().catch(function(){});
-      v.parentNode&&v.parentNode.removeChild(v);
-      vid=null;
-      startWithHlsJs();
+      // שומרים את הקוד: אם גם HLS.js ייפול, זה מה שיוצג, ובלעדיו אין שום
+      // רמז למה שנכשל.
+      dropShaka('load '+(e&&e.code!=null?e.code:'?')+
+        (e&&e.data?' '+JSON.stringify(e.data).slice(0,90):''));
     });
   }
 
@@ -1153,6 +1212,8 @@ if(IS_LIVE&&LIVE_MULTI){(function(){
     var t=0;try{t=vid?(vid.currentTime||0):0;}catch(e){}
     if(!seen){seen=true;lastPos=t;}
     else if(t>lastPos+0.15){lastPos=t;lastMoveAt=now;moved=true;errAt=0;}
+    // עצירה מכוונת אינה תקיעה.
+    if(moved&&vid&&vid.paused)lastMoveAt=now;
     var reason=null;
     if(errAt&&now-errAt>=LF_ERR_MS)reason='error';
     else if(!moved&&now-startedAt>=LF_START_MS)reason='start';
@@ -1865,7 +1926,12 @@ export default function PlayerScreen({route, navigation}) {
           debug={false}
           onClose={() => navigation.goBack()}
           onNext={goNextEpisode}
-          onPlayingChange={v => PipModule?.setVideoPlaying(!!v)}
+          onPlayingChange={v => {
+            // [LIVE_FAILOVER] עצירה מכוונת אינה תקיעה. בלי זה, עצירה של
+            // 20 שניות בשידור חי הייתה מחליפה מקור על ערוץ שעובד.
+            liveWatchRef.current && liveWatchRef.current.paused(!v);
+            PipModule?.setVideoPlaying(!!v);
+          }}
           // אותו מסלול בדיוק של כפתור המסך המלא ב-WebView (הודעת
           // 'fullscreen' ב-onMessage). בטלוויזיה לא מעבירים את הקריאה
           // בכלל — המסך שם מלא ולרוחב, וכפיית כיוון משנה את גודל החלון
@@ -1977,6 +2043,11 @@ export default function PlayerScreen({route, navigation}) {
                    : vtFix ? vtFix.at
                    : nativeAudio ? nativeAudio.at : nativeStart}
           debug={!!nativeAudio}
+          // [LIVE_FAILOVER] בטלוויזיה הפקדים הם של ExoPlayer, ולכן העצירה
+          // מגיעה משם ולא מאיתנו. אותו כלל: עצירה אינה תקיעה.
+          onPlayingChange={v => {
+            liveWatchRef.current && liveWatchRef.current.paused(!v);
+          }}
           onProgress={(pos, dur) => {
             // [LIVE_FAILOVER] זה מה שמזין את שומר-הסף. ‎position‎ מתעלם
             // מהדגימה הראשונה בכוונה — ראה ההערה בראש liveFailover.js.

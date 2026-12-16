@@ -15,6 +15,9 @@ export default function TvNativePlayer({
   onProgress,
   onEnd,
   onError,
+  // מדווח הפעלה/עצירה. בטלוויזיה הפקדים הם המובנים של ExoPlayer, ולכן זו
+  // הדרך היחידה לדעת שהצופה עצר — ראה [LIVE_FAILOVER] במסך הנגן.
+  onPlayingChange,
   // מציג על המסך מה ExoPlayer באמת ראה: אילו רצועות, מה נבחר, ומה נכשל.
   // נדלק רק במסלול תיקון-הקול — שם אנחנו עדיין לא יודעים למה זה לא עובד,
   // ובלי המידע הזה כל תיקון הוא ניחוש.
@@ -126,6 +129,9 @@ export default function TvNativePlayer({
           }
         }}
         onEnd={() => { if (onEnd) onEnd(); }}
+        onPlaybackStateChanged={({isPlaying}) => {
+          onPlayingChange && onPlayingChange(!!isPlaying);
+        }}
         onError={e => {
           // קודם כול: נשארה עוד דרך לנגן את אותה כתובת? (progressive מול
           // HLS). זה חייב לקדום להמרה בשרת — אין טעם להמיר זרם שפשוט

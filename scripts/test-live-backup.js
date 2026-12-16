@@ -209,6 +209,43 @@ function watch() {
   t('אחרי שדיווח — לא משנה מצב', b.calls === 1);
 }
 
+{
+  // עצירה מכוונת של הצופה אינה תקיעה.
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  b.clock = 2000; b.w.position(1.0);
+  b.clock = 3000; b.w.paused(true);
+  b.to(3000 + LIVE_STALL_MS * 3);
+  t('עצירה של הצופה אינה תקיעה', b.reason === null,
+    'בלי זה עצירה של 20 שניות בשידור חי הייתה מחליפה מקור על ערוץ תקין');
+  const back = b.clock + 1000;
+  b.clock = back; b.w.paused(false);
+  b.to(back + LIVE_STALL_MS - 1000);
+  t('אחרי חזרה השעון מתחיל מחדש', b.reason === null,
+    'הנגן צריך למלא באפר מחדש — החלון נמדד מרגע החזרה');
+  b.to(back + LIVE_STALL_MS);
+  t('וממשיך לעבוד אחרי החזרה', b.reason === 'stall');
+}
+
+{
+  // עצירה לפני שהניגון התחיל אינה תירוץ למקור מת.
+  const b = watch();
+  b.clock = 500; b.w.paused(true);
+  b.to(LIVE_START_MS);
+  t('עצירה לפני שהתחיל לא מחפה על מקור מת', b.reason === 'start');
+}
+
+{
+  // שגיאה גוברת על עצירה: נבדקת לפניה בכוונה.
+  const b = watch();
+  b.clock = 1000; b.w.position(0);
+  b.clock = 2000; b.w.position(1.0);
+  b.clock = 3000; b.w.paused(true);
+  b.clock = 4000; b.w.error();
+  b.to(4000 + LIVE_ERR_MS);
+  t('שגיאה שנמשכת מחליפה גם כשמושהה', b.reason === 'error');
+}
+
 // ── 3. כמה סיבובים ─────────────────────────────────────────────────────
 console.log('\n3. שני סיבובים, ואז השגיאה הרגילה');
 
@@ -259,6 +296,12 @@ t('onError פותח את חלון שלוש השניות',
 t('נגן הטלוויזיה לא מציג "לא ניתן לנגן" באמצע השרשרת',
   /if \(onError && onError\(e\) === true\) return;\n\s*setFailed\(true\);/.test(read('src/components/TvNativePlayer.js')),
   'ההודעה שייכת לסוף שני הסיבובים, לא למעבר בין מקורות');
+t('העצירה מדווחת משני הנגנים',
+  (ps.match(/liveWatchRef\.current && liveWatchRef\.current\.paused\(!v\)/g) || []).length === 2);
+t('נגן הטלוויזיה מדווח הפעלה/עצירה',
+  /onPlaybackStateChanged=\{\(\{isPlaying\}\) => \{/.test(read('src/components/TvNativePlayer.js')),
+  'שם הפקדים הם של ExoPlayer, ואין דרך אחרת לדעת שהצופה עצר');
+t('גם הדף מכבד עצירה', /if\(moved&&vid&&vid\.paused\)lastMoveAt=now;/.test(ps));
 t('כשנגמרו הסיבובים השגיאה חוזרת למסלול הרגיל',
   /const liveGiveUp = useCallback\(\(\) => \{[\s\S]{0,400}setNativeFailed\(true\);/.test(ps),
   'ה-WebView עדיין מקבל הזדמנות אחרונה, ואז ההודעה שלו');
@@ -293,8 +336,42 @@ t('LIVE_MULTI מועבר לבונה ה-HTML',
   /nextEpTitle, liveMulti\) \{/.test(ps) &&
   /buildPlayerHtml\(movie, s, at, isLive, hasNext, isTv, nextEpTitle,\s*\n\s*liveMulti\)/.test(ps));
 
-// ── 6. מה שלא נגעו בו ────────────────────────────────────────────────────
-console.log('\n6. מה שלא השתנה');
+// ── 6. Shaka שנכשל בשקט ──────────────────────────────────────────────────
+console.log('\n6. Shaka כבר לא נכשל בשקט');
+// "יש שידור שעובד באתר, באפליקציה לא". באתר יש שרשרת של שלושה נגנים עם
+// שומר-זמן של 12 שניות ביניהם; באפליקציה טופלה רק דחייה של load(), ולכן
+// כשל אחרי טעינת המניפסט — בדיוק מה שקורה על מקטעי MPEG-TS — השאיר
+// ספינר, ו-HLS.js (שיודע לפענח TS בעצמו) לא נוסה אף פעם.
+
+t('ההחלטה תועדה', /\[SHAKA_FAILS_QUIETLY\]/.test(ps));
+t('יש מאזין לאירוע error', /player\.addEventListener\('error',function\(ev\)\{/.test(ps));
+t('שגיאה חולפת לא נוגעת בכלום', /if\(err\.severity!==2\)return;/.test(ps),
+  'severity 1 היא RECOVERABLE — Shaka מתאושש ממנה לבד');
+t('שלוש הדרכים מגיעות לאותו מקום',
+  (ps.match(/dropShaka\(/g) || []).length >= 4,
+  'ההגדרה ושלוש הקריאות: load, error, שומר-הזמן');
+t('שומר-זמן של 12 שניות', /dropShaka\('לא התחיל תוך 12 שניות'\);\n\s*\},12000\);/.test(ps));
+t('"התחיל" = גם זמן וגם תמונה',
+  /if\(v\.currentTime>0\.1&&v\.readyState>=2\)\{/.test(ps),
+  'readyState לבדו נדלק גם על מטא-דאטה בלי ניגון');
+t('השומר נכבה כשהניגון התחיל',
+  /clearTimeout\(_startWatch\);_startWatch=null;/.test(ps));
+t('HLS.js הוא היעד', /vid=null;\n      startWithHlsJs\(\);/.test(ps));
+t('לא מתחילים נגן מחדש באמצע צפייה',
+  /if\(v&&v\.currentTime>0\.1\)\{[\s\S]{0,260}playFailed\('shaka '\+code\);/.test(ps),
+  'שם זה קוטע צפייה; מדווחים, ושומר-הסף של השידור החי מעביר מקור');
+t('load שנדחה עובר דרך אותו מסלול', /dropShaka\('load '\+\(e&&e\.code!=null\?e\.code:'\?'\)/.test(ps));
+t('קוד השגיאה נשמר לאבחון', /_shakaErr='shaka '\+code;/.test(ps));
+t('8 ניסיונות למקטע, 20 שניות',
+  /maxAttempts:8,baseDelay:400,backoffFactor:1\.8,timeout:20000/.test(ps),
+  'כמו באתר: מקטע של 4MB דרך ממסר נופל מדי פעם');
+t('הערכת רוחב-פס התחלתית', /defaultBandwidthEstimate:8000000/.test(ps));
+t('הגדרות שכבר דולקות ב-Shaka 4.7.11 לא שוכפלו',
+  !/stallEnabled:true/.test(ps) && !/targetLatencyTolerance/.test(ps),
+  'stall* דולקות כברירת מחדל, ו-liveSync באתר הוא אובייקט שהגרסה שלנו לא מכירה');
+
+// ── 7. מה שלא נגעו בו ────────────────────────────────────────────────────
+console.log('\n7. מה שלא השתנה');
 
 const mf = read('android/app/src/main/AndroidManifest.xml');
 t('usesCleartextTraffic כבר היה ולא נגעו בו',
