@@ -127,7 +127,7 @@ t('הקולט נרשם כלא-מיוצא', /Context\.RECEIVER_NOT_EXPORTED/.test
 t('הקולט משוחרר ביציאה',
   /override fun invalidate\(\) \{\n\s*receiver\?\.let/.test(pip));
 t('הלחיצה מגיעה ל-JS כאירוע',
-  /\.emit\(EVENT, map\)/.test(pip) && /const EVENT = "zovexPip"/.test(pip));
+  /\.emit\(EVENT, map\)/.test(pip) && /const val EVENT = "zovexPip"/.test(pip));
 
 t('הכפתורים מתעדכנים מ-API 26 ולא רק מ-31',
   /if \(Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.O && supportsPip\(activity\)\) \{\n\s*ensureReceiver\(\)\n/.test(pip),
