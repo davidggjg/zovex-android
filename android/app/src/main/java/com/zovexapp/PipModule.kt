@@ -50,12 +50,12 @@ class PipModule(private val reactContext: ReactApplicationContext) :
         //
         // שלושה: אחורה 10, הפעל/השהה, קדימה 10 — בדיוק מה שיש בנגן המלא.
         // כל אחד שולח broadcast פנימי, שמגיע ל-JS כאירוע ‎zovexPip‎.
-        const EVENT = "zovexPip"
-        const ACTION_CONTROL = "com.zovexapp.PIP_CONTROL"
-        const EXTRA_CONTROL = "control"
-        const CONTROL_BACK = "back10"
-        const CONTROL_TOGGLE = "toggle"
-        const CONTROL_FWD = "fwd10"
+        const val EVENT = "zovexPip"
+        const val ACTION_CONTROL = "com.zovexapp.PIP_CONTROL"
+        const val EXTRA_CONTROL = "control"
+        const val CONTROL_BACK = "back10"
+        const val CONTROL_TOGGLE = "toggle"
+        const val CONTROL_FWD = "fwd10"
 
         private fun pendingFor(activity: Activity, control: String, code: Int): PendingIntent {
             val intent = Intent(ACTION_CONTROL)
