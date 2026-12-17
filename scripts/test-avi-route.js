@@ -90,7 +90,13 @@ t('unknown אינו ברשימה',
 t('יש ניתוב לפי d.container',
   /d\.url && d\.kind === 'hls' && d\.container &&[\s\S]{0,40}DEVICE_CANT_OPEN\.includes\(d\.container\)/.test(ps));
 t('הניתוב מתחיל מ-VT_AT',
-  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,160}setVtFix\(\{src: d\.url, at: VT_AT\}\)/.test(ps));
+  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,420}setVtFix\(\{src: d\.url, at: VT_AT\}\)/.test(ps));
+// [AVI_WAIT_FOR_THE_CUT] הניתוב עצמו נכון — הנגן באמת לא מנגן
+// OpenDML עד הסוף — אבל הוא לא אמור לקטוע סרט שכבר מתנגן.
+// כשהניגון רץ, הכתובת מחכה ל-onEnd מוקדם. ראה test-player-sync.js.
+t('אבל לא קוטע סרט שכבר רץ',
+  /pendingVtRef\.current = d\.url;/.test(ps) && /const rescueEarlyEnd = useCallback\(/.test(ps),
+  'המעבר המיידי החזיר סרטים תקינים להתחלה באמצע צפייה');
 t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps),
   'ההחלטה נלקחת מ-/vodinfo בכל פתיחה, בלי מטמון שמתיישן');
 t('ההחלטה החדשה תועדה', /\[AVI_IS_OPENDML\]/.test(ps));

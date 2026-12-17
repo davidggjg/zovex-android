@@ -1,12 +1,10 @@
 package com.zovexapp
 
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -123,10 +121,12 @@ class MainActivity : ReactActivity() {
             PipModule.supportsPip(this)) {
             // Android 8–11: manually enter PiP when user presses home, only if video is playing
             try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
+                // [PIP_NEEDS_REAL_BUTTONS] אותם params של setVideoPlaying,
+                // מאותה פונקציה. כאן נבנה קודם חלון בלי ‎setActions‎ בכלל,
+                // ולכן באנדרואיד 8–11 החלון הצף נפתח ריק מכפתורים — וזה
+                // המסלול שבו **רוב** המכשירים נכנסים ל-PiP, כי
+                // setAutoEnterEnabled קיים רק מ-12.
+                enterPictureInPictureMode(PipModule.pipParams(this, PipModule.videoPlaying, false))
             } catch (_: Exception) {
                 // מכשיר לא תומך / מצב לא-פולסקרין — מדלגים במקום להקריס.
             }

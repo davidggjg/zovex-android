@@ -17,6 +17,7 @@ import {nextEpLead} from '../utils/nextEpLead';
 import Video from 'react-native-video';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount} from '../utils/liveSource';
+import {onPipControl, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 
 // נגן נייטיב עם הפקדים **שלנו**.
 //
@@ -58,6 +59,12 @@ const HIDE_AFTER = 3500;
 // כמה זמן המתנה באמצע הסרט נחשבת "טעינה" ולא גמגום חולף. ראה
 // [MID_PLAY_SPINNER] למטה.
 const BUF_DELAY_MS = 350;
+// [SYSTEM_OWNS_PLAYBACK_TOO] כמה זמן ‎isPlaying=false‎ צריך להחזיק כדי
+// שייחשב עצירה אמיתית ולא המתנה לנתונים.
+const PLAY_SYNC_MS = 600;
+// כמה זמן אחרי בקשת גרירה מתעלמים מדיווחי מצב. ‎onSeek‎ אמור לסגור את
+// החלון מוקדם מזה; זו רק התקרה.
+const SEEK_GRACE_MS = 4000;
 
 // ── שידור חי ─────────────────────────────────────────────────────────────────
 // דווח: אותו קישור מתנגן ב-VLC תוך ~10 שניות, באפליקציה לוקח "נצח", ויש ערוצים
@@ -183,6 +190,47 @@ export default function NativePlayer({
   useEffect(() => () => {
     if (bufTimer.current) clearTimeout(bufTimer.current);
   }, []);
+
+  // ── [SYSTEM_OWNS_PLAYBACK_TOO] המערכת עוצרת, והנגן צריך לדעת ───────────
+  //
+  // דווח: "לטלפון יש כפתורים משלו (חלון צף, התראה, אוזניות), והאפליקציה
+  // צריכה לשתף איתו את מצב הניגון — מתי מופעל ומתי לא. כרגע היא לא עושה
+  // את זה."
+  //
+  // נכון, והכיוון שהיה חסר הוא דווקא הכיוון הנכנס. ‎showNotificationControls‎
+  // כבר נותן למערכת לעצור את ExoPlayer מההתראה, מהאוזניות ומהחלון הצף —
+  // אבל ‎paused‎ כאן הוא מצב של React, ואף אחד לא עדכן אותו. התוצאה:
+  // ExoPlayer עצור, הממשק שלנו בטוח שהוא מנגן, ולחיצה על ▶ מנסה לשים
+  // ‎paused=false‎ על ערך שכבר ‎false‎ — ה-prop לא משתנה, שום דבר לא קורה,
+  // והסרט פשוט לא ממשיך.
+  //
+  // ‎onPlaybackStateChanged‎ הוא האירוע שסוגר את הפער. מקורו ב-ExoPlayer
+  // עצמו:
+  //   node_modules/.../ReactExoplayerView.java:1708  onIsPlayingChanged
+  //     → eventEmitter.onVideoPlaybackStateChanged.invoke(isPlaying, isSeeking)
+  // ולכן הוא נורה על **כל** שינוי אמיתי, מאיפה שלא יגיע.
+  //
+  // שתי מלכודות, ושתיהן מטופלות:
+  //   1. ‎isPlaying=false‎ מגיע גם בהמתנה לנתונים ובגרירה. לכן עצירה
+  //      נספרת רק אחרי ‎PLAY_SYNC_MS‎ שבהם הנגן לא ממתין ולא גורר.
+  //   2. ההמתנה נמדדת מול ‎bufferingRef‎ ולא מול ‎buffering‎: האחרון מושהה
+  //      ב-BUF_DELAY_MS בכוונה (ראה [MID_PLAY_SPINNER]) והיה מאחר לכאן.
+  const bufferingRef = useRef(false);
+  const seekingRef = useRef(false);
+  const seekClear = useRef(null);
+  const pauseCheck = useRef(null);
+  const markSeeking = useCallback(() => {
+    seekingRef.current = true;
+    if (seekClear.current) clearTimeout(seekClear.current);
+    // רשת נפילה: ‎onSeek‎ לא מגיע כשהגרירה יצאה אל מחוץ למה שירד, ובלי
+    // התקרה הזאת הסנכרון היה נשאר כבוי עד סוף הסרט.
+    seekClear.current = setTimeout(() => { seekingRef.current = false; }, SEEK_GRACE_MS);
+  }, []);
+  useEffect(() => () => {
+    if (seekClear.current) clearTimeout(seekClear.current);
+    if (pauseCheck.current) clearTimeout(pauseCheck.current);
+  }, []);
+
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
   const [shown, setShown] = useState(true);
@@ -236,6 +284,7 @@ export default function NativePlayer({
     const v = Math.max(0, Math.min(t, durRef.current || t));
     posRef.current = v;
     setPos(v);
+    markSeeking();   // [SYSTEM_OWNS_PLAYBACK_TOO]
     try { ref.current && ref.current.seek(v); } catch (_) {}
   };
 
@@ -264,6 +313,28 @@ export default function NativePlayer({
   useEffect(() => () => { if (skipTimer.current) clearTimeout(skipTimer.current); }, []);
 
   const skip = d => { seekTo(posRef.current + d); flashSkip(d > 0 ? 1 : -1); poke(); };
+
+  // ── [PIP_NEEDS_REAL_BUTTONS] הכפתורים של החלון הצף מגיעים לכאן ─────────
+  //
+  // אין כאן ‎poke()‎ וגם לא ‎flashSkip‎: בחלון צף אין מה להבהב, והפקדים
+  // שלנו ממילא לא מוצגים שם. רק הפעולה עצמה.
+  //
+  // הפניות דרך ref-ים ולא דרך ה-state: המאזין נרשם פעם אחת, וסגירה על
+  // ‎paused‎ הייתה קופאת על הערך של הציור הראשון — כלומר כפתור ההשהיה היה
+  // עובד פעם אחת ואז נתקע.
+  const skipRef = useRef(skip);
+  skipRef.current = skip;
+  useEffect(() => onPipControl(control => {
+    if (control === PIP_BACK) { skipRef.current(-10); return; }
+    if (control === PIP_FWD) { skipRef.current(10); return; }
+    if (control !== PIP_TOGGLE) return;
+    const next = !pausedRef.current;
+    setPaused(next);
+    try {
+      if (next) ref.current && ref.current.pause();
+      else ref.current && ref.current.resume();
+    } catch (_) {}
+  }), []);
 
   useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, vtSrc, markBuffering]);
 
@@ -424,7 +495,28 @@ export default function NativePlayer({
         playInBackground={!isLive}
         // [MID_PLAY_SPINNER] ‎isBuffering‎ הוא האירוע היחיד שמבדיל בין
         // "ממתין לנתונים" לבין "מנגן". ראה ההערה על ‎markBuffering‎.
-        onBuffer={({isBuffering}) => markBuffering(!!isBuffering)}
+        onBuffer={({isBuffering}) => {
+          // [SYSTEM_OWNS_PLAYBACK_TOO] הדגל הגולמי, בלי ההשהיה של הגלגל.
+          bufferingRef.current = !!isBuffering;
+          markBuffering(!!isBuffering);
+        }}
+        onSeek={() => { seekingRef.current = false; }}
+        // [SYSTEM_OWNS_PLAYBACK_TOO] ExoPlayer מדווח מה באמת קורה, גם
+        // כשההוראה הגיעה מההתראה, מהאוזניות או מהחלון הצף.
+        onPlaybackStateChanged={({isPlaying, isSeeking}) => {
+          if (isSeeking || seekingRef.current) return;
+          if (pauseCheck.current) { clearTimeout(pauseCheck.current); pauseCheck.current = null; }
+          if (isPlaying) {
+            if (pausedRef.current) setPaused(false);
+            return;
+          }
+          if (pausedRef.current) return;
+          pauseCheck.current = setTimeout(() => {
+            pauseCheck.current = null;
+            if (bufferingRef.current || seekingRef.current) return;
+            if (!pausedRef.current) setPaused(true);
+          }, PLAY_SYNC_MS);
+        }}
         onLoad={d => {
           setReady(true);
           markBuffering(false);
@@ -673,7 +765,19 @@ export default function NativePlayer({
                 השכבה שמעל נוחת לתוכו. הכפתורים שלצדדים לא זזים. */}
             {ready && !buffering ? (
               <TouchableOpacity style={styles.cbtn}
-                onPress={() => { setPaused(p => !p); poke(); }}>
+                onPress={() => {
+                  // [SYSTEM_OWNS_PLAYBACK_TOO] גם פקודה ישירה לנגן, לא רק
+                  // שינוי ‎state‎: אם המערכת עצרה מבחוץ וההודעה על כך
+                  // התפספסה, היפוך ה-state לבדו לא היה משנה את ה-prop
+                  // ולחיצה על ▶ לא הייתה עושה כלום.
+                  const next = !pausedRef.current;
+                  setPaused(next);
+                  try {
+                    if (next) ref.current && ref.current.pause();
+                    else ref.current && ref.current.resume();
+                  } catch (_) {}
+                  poke();
+                }}>
                 <Text style={styles.play}>{paused ? '▶' : '❚❚'}</Text>
               </TouchableOpacity>
             ) : (

@@ -230,6 +230,19 @@ function silentKeys(movie) {
 // מצוין. ראה server/PROMPT_VT_SEEK.md §3.5.
 const DEVICE_CANT_OPEN = ['avi', 'asf', 'mpeg-ps'];
 
+// ── [AVI_WAIT_FOR_THE_CUT] שני הספים של ההמתנה ──────────────────────────
+//
+// EARLY_END_MOVED_S: מעבר לשנייה אחת של ניגון בפועל נחשב "הסרט רץ",
+// ומכאן והלאה אסור לקטוע אותו. פחות מזה זה עדיין פתיחה, ואז המעבר
+// להמרה מיידי כמו קודם — בלי להמתין לכלום.
+const EARLY_END_MOVED_S = 1;
+// EARLY_END_GAP_S: כמה חסר בסוף כדי שזה ייחשב "נקטע" ולא "נגמר".
+// AviExtractor של Media3 עוצר בסוף המקטע הראשון של קובץ OpenDML, וזה
+// תמיד הפרש של דקות ארוכות — לא של שניות. שתי דקות הן מרווח בטוח:
+// סרט שנגמר באמת מגיע לשניות הבודדות האחרונות, וקרדיטים חתוכים לא
+// יגררו המרה מיותרת.
+const EARLY_END_GAP_S = 120;
+
 // ── [FS_IS_NOT_ROUTED] מנותק. אל תחזיר את זה לשימוש בלי לבדוק בשרת ──────
 //
 // הרעיון נכון: אותו קובץ, עם ה-moov בהתחלה. השרת מדווח moov_at_end=true
@@ -1315,6 +1328,10 @@ if(IS_LIVE&&LIVE_MULTI){(function(){
     var t=0;try{t=vid?(vid.currentTime||0):0;}catch(e){}
     if(!seen){seen=true;lastPos=t;}
     else if(t>lastPos+0.15){lastPos=t;lastMoveAt=now;moved=true;errAt=0;}
+    // [LIVE_POS_CAN_GO_BACK] ירידה במיקום היא חלון שידור שזז, לא תקיעה.
+    // מאפסת את נקודת הייחוס בלבד, בלי להיחשב תזוזה. אותו תיקון בדיוק
+    // כמו ב-src/utils/liveFailover.js — ראה ההערה המלאה שם.
+    else if(t<lastPos-0.15){lastPos=t;}
     // עצירה מכוונת אינה תקיעה.
     if(moved&&vid&&vid.paused)lastMoveAt=now;
     var reason=null;
@@ -1432,6 +1449,25 @@ export default function PlayerScreen({route, navigation}) {
   const [knownDuration, setKnownDuration] = useState(0);
   // נדלק כשגם ההמרה נכשלה, כדי שלא ננסה אותה שוב ושוב.
   const vtFixFailedRef = useRef(false);
+  // ── [AVI_WAIT_FOR_THE_CUT] כתובת ההמרה שמחכה בצד ─────────────────────
+  //
+  // דווח: "סרט מתנגן חלק, ופתאום האפליקציה טוענת אותו מחדש — חוזר
+  // להתחלה, והטעינה לוקחת המון זמן. באתר זה לא קורה."
+  //
+  // זה היה כאן, ואין בזה שום ניחוש: ‎/vodinfo‎ עונה חמש שניות (ולעיתים
+  // יותר) אחרי שהניגון כבר רץ, וכל מכולה מ-DEVICE_CANT_OPEN גררה
+  // ‎setVtFix‎ מיידי. ‎VT_AT‎ הוא 0 תמיד (ראה [VT_STARTS_AT_ZERO]), ולכן
+  // סרט שהתנגן תקין נקטע, חזר להתחלה, וקיבל במקומו המרה בזמן אמת
+  // שמגישה רק את השניות ש-ffmpeg כבר הספיק — כלומר "טעינה אין-סופית".
+  //
+  // הסיבה שבגללה הניתוב קיים נשארה נכונה ([AVI_IS_OPENDML]): הנגן
+  // **באמת** לא מנגן AVI גדול עד הסוף. אבל הכשל ההוא אינו שגיאה — הקובץ
+  // פשוט "נגמר" מוקדם. זה סימן מדויק ואפשר לחכות לו.
+  //
+  // לכן: כשהניגון כבר זז, הכתובת נשמרת כאן ולא מחליפה כלום. אם הקובץ
+  // ייגמר הרבה לפני האורך האמיתי — עוברים להמרה. אם הוא יתנגן עד הסוף,
+  // הכתובת לא תשמש אף פעם, וזה בדיוק הסרט שנקטע לשווא עד היום.
+  const pendingVtRef = useRef(null);
 
   // ── "להמשיך מאיפה שעצרת?" ────────────────────────────────────────────────
   // שלושת מסלולי הנגינה (WebView, נגן נייטיב, נפילת-קול) קראו כל אחד
@@ -1535,6 +1571,7 @@ export default function PlayerScreen({route, navigation}) {
     if (isLive || resumeAt === null || audioFix || vtFix) return;
     const info = vodInfoSrc(buildSrc(movie, 0));
     if (!info) return;
+    pendingVtRef.current = null;
     let alive = true;
     const timer = setTimeout(() => {
       // fetchVodInfo ולא fetch: הקריאה הזאת נופלת מדי פעם בניתוק אחרי
@@ -1550,6 +1587,12 @@ export default function PlayerScreen({route, navigation}) {
           // נעצר באמצע בלי שאף אחד ידווח על כך.
           if (d.url && d.kind === 'hls' && d.container &&
               DEVICE_CANT_OPEN.includes(d.container)) {
+            // [AVI_WAIT_FOR_THE_CUT] הניגון כבר רץ — לא נוגעים בו.
+            // הכתובת מחכה בצד עד שהקובץ ייגמר מוקדם, אם ייגמר.
+            if ((progressRef.current.position || 0) > EARLY_END_MOVED_S) {
+              pendingVtRef.current = d.url;
+              return;
+            }
             setNativeAudio(null);
             setVtFix({src: d.url, at: VT_AT});
             setWvKey(k => k + 1);
@@ -1782,6 +1825,30 @@ export default function PlayerScreen({route, navigation}) {
     }
     return false;
   };
+
+  // ── [AVI_WAIT_FOR_THE_CUT] "הקובץ נגמר" שהוא בעצם "הקובץ נקטע" ─────────
+  //
+  // ExoPlayer לא מדווח שגיאה על AVI מסוג OpenDML — הוא פשוט מגיע לסוף
+  // המקצת הראשון ומסיים. זה מגיע לכאן כ-onEnd רגיל, ובלי הבדיקה הזאת
+  // הצופה היה מוחזר למסך הקודם באמצע הסרט.
+  //
+  // מחזיר true אם ההמרה הופעלה ואין לעשות שום דבר אחר עם האירוע.
+  const rescueEarlyEnd = useCallback(() => {
+    const vt = pendingVtRef.current;
+    if (!vt) return false;
+    const {position, duration} = progressRef.current;
+    // ‎knownDuration‎ מגיע מ-‎/vodinfo‎ (ffprobe בשרת), והוא האורך האמיתי.
+    // ‎duration‎ של הנגן על קובץ כזה הוא **האורך הקטוע** — avih סופר רק
+    // את המקטע הראשון — ולכן הוא לא יכול לשמש להכרעה, רק כגיבוי אחרון
+    // שבפועל ימנע המרה במקום לגרור אחת מיותרת.
+    const real = knownDuration || duration || 0;
+    if (!real || real - (position || 0) <= EARLY_END_GAP_S) return false;
+    pendingVtRef.current = null;
+    setNativeAudio(null);
+    setVtFix({src: vt, at: VT_AT});
+    setWvKey(k => k + 1);
+    return true;
+  }, [knownDuration]);
 
   // ── שני נגנים, ועכשיו בסדר הנכון ────────────────────────────────────────
   //
@@ -2133,7 +2200,12 @@ export default function PlayerScreen({route, navigation}) {
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
-          onEnd={() => { if (!goNextEpisode()) { try { navigation.goBack(); } catch (_) {} } }}
+          onEnd={() => {
+            // [AVI_WAIT_FOR_THE_CUT] "נגמר" מוקדם מדי = נקטע. עוברים להמרה
+            // במקום להוציא את הצופה מהסרט.
+            if (rescueEarlyEnd()) return;
+            if (!goNextEpisode()) { try { navigation.goBack(); } catch (_) {} }
+          }}
           // הנגן הנייטיב הודיע שיש רצועת קול שהוא לא בחר בה, כלומר אין
           // במכשיר מפענח עבורה. אין כאן שגיאה שתפיל אותנו לענף onError,
           // ולכן זו הדרך היחידה לרדת להמרה בשרת — המדרגה שממילא נועדה
@@ -2242,7 +2314,12 @@ export default function PlayerScreen({route, navigation}) {
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
-          onEnd={() => { if (!goNextEpisode()) { try { navigation.goBack(); } catch (_) {} } }}
+          onEnd={() => {
+            // [AVI_WAIT_FOR_THE_CUT] "נגמר" מוקדם מדי = נקטע. עוברים להמרה
+            // במקום להוציא את הצופה מהסרט.
+            if (rescueEarlyEnd()) return;
+            if (!goNextEpisode()) { try { navigation.goBack(); } catch (_) {} }
+          }}
           // קודם כשל ניגון החזיר את המשתמש אחורה בשקט, וזה נראה בדיוק כמו
           // "לוחץ הפעל וזה מחזיר אותי". עכשיו נשארים במסך ומראים מה נכשל.
           onError={e => {

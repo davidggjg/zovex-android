@@ -112,8 +112,11 @@ t('הספינר בכל מצב שבו אין תמונה', /\{\(!ready \|\| buffer
 t('הודעת השידור החי נשארה', /\{!!liveMsg && <Text style=\{styles\.liveMsg\}/.test(np));
 t('כפתורי הדילוג לא נגענו בהם',
   (np.match(/onPress=\{\(\) => skip\(-?10\)\}/g) || []).length === 2);
-t('ההיגיון של ההשהיה לא השתנה',
-  /onPress=\{\(\) => \{ setPaused\(p => !p\); poke\(\); \}\}/.test(np));
+// [SYSTEM_OWNS_PLAYBACK_TOO] הכפתור עודנו מהפך ועודנו מרענן את
+// הפקדים — ועכשיו גם מצווה על הנגן ישירות. בלי זה, כשהמערכת
+// עצרה מבחוץ וה-state נשאר "מנגן", לחיצה על ▶ לא עשתה כלום.
+t('כפתור ההשהיה מהפך ומרענן פקדים',
+  /const next = !pausedRef\.current;\n\s*setPaused\(next\);/.test(np) && /poke\(\);\n\s*\}\}>/.test(np));
 
 // ── 4. ספינר נצחי ────────────────────────────────────────────────────────
 console.log('\n4. אף מסלול לא נגמר בהמתנה אינסופית');
@@ -186,7 +189,7 @@ console.log('\n7. גלגל טעינה גם אחרי שהסרט כבר נפתח')
 // "אם אני מעביר קצת אז זה טוען את התוכן, זה כאילו עושה גלגל טעינה —
 //  אצלנו זה לא מראה את גלגל הטעינה, זה לא מראה כלום."
 
-t('onBuffer מחובר', /onBuffer=\{\(\{isBuffering\}\) => markBuffering\(!!isBuffering\)\}/.test(np),
+t('onBuffer מחובר', /onBuffer=\{\(\{isBuffering\}\) => \{[\s\S]{0,200}markBuffering\(!!isBuffering\);/.test(np),
   'זה האירוע היחיד שמבדיל בין "ממתין לנתונים" לבין "מנגן"');
 t('יש מצב buffering', /const \[buffering, setBuffering\] = useState\(false\);/.test(np));
 t('הדלקה מושהית, כיבוי מיידי',
