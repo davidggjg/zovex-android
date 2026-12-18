@@ -1715,6 +1715,54 @@ export default function HomeScreen({navigation, route}) {
   // ציור מיידי), המשתמש רואה תוכן מיד; ואז ברקע fetchMovies() משלים את כל
   // הקטלוג. אם כבר יש cache חם — הולכים ישר למלא בלי הבהוב.
   const _hydratedRef = useRef(false);
+
+  // ── למה פעם נטען חלק מהקטלוג ופעם כולו  [FULL_CATALOG_RETRIES] ──
+  //
+  // דוד: "פעם אחת רק חלק מהקטלוג נטען ופעם אחת כולו".
+  //
+  // זה בדיוק מה שקורה כששלב 2 נכשל. שלב 1 מביא 800 פריטים
+  // ומצייר אותם מיד; שלב 2 מוריד כ-18MB של קטלוג מלא. אם ההורדה
+  // הזו נפלת באמצע — רשת שנופלת, מעבר בין סלולר ל-Wi-Fi, שרת
+  // איטי — ‎fetchMovies‎ מחזירה רשימה ריקה, התנאי כאן שומר על 800
+  // הפריטים שכבר מוצגים (נכון — עדיף ממסך ריק) — **וזה הסוף**.
+  //
+  // למה זה נשאר כך: ‎syncIfChanged‎, שרץ כל דקה, שואלת את ‎isCatalogStale‎,
+  // והיא מחזירה ‎false‎ כשאין גרסה שמורה — ואחרי כשל אין גרסה
+  // שמורה. כלומר הדבר היחיד שתיקן קטלוג חלקי היה יציאה מהאפליקציה
+  // וחזרה אליה. מי שנשאר במסך ראה קטלוג חלקי בלי גבול.
+  //
+  // עכשיו שלב 2 מנסה שוב בעצמו, והסקר של כל דקה משלים את מה
+  // שחסר כל עוד לא הושלם. שתי נסיונות בלבד בכל סבב, כדי שלא
+  // להוריד 18MB שוב ושוב על חבילת גלישה; כשאין רשת בכלל הבקשה
+  // נכשלת מיד ולא עולה כלום.
+  const FULL_TRIES = 2;
+  const FULL_RETRY_MS = 5000;
+  const fullTimer = useRef(null);
+  const hydratingRef = useRef(false);
+
+  const hydrateFull = useCallback(async () => {
+    if (hydratingRef.current) return;      // כבר בדרך — אין טעם בשתיים
+    hydratingRef.current = true;
+    try {
+      for (let i = 0; i < FULL_TRIES; i++) {
+        const full = await fetchMovies();
+        if (full && full.length) {
+          setMovies(full);
+          _hydratedRef.current = true;
+          return;
+        }
+        if (i + 1 >= FULL_TRIES) return;
+        await new Promise(r => {
+          fullTimer.current = setTimeout(r, FULL_RETRY_MS * (i + 1));
+        });
+      }
+    } catch {} finally { hydratingRef.current = false; }
+  }, []);                                  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => {
+    if (fullTimer.current) clearTimeout(fullTimer.current);
+  }, []);
+
   const load = useCallback(async (refresh = false, loggedInUser = null) => {
     if (refresh) { clearCache(); _hydratedRef.current = false; setRefreshing(true); }
     const histP = loggedInUser ? fetchHistory(loggedInUser.id) : Promise.resolve([]);
@@ -1726,10 +1774,8 @@ export default function HomeScreen({navigation, route}) {
         const fast = await fetchMoviesFast();
         if (fast && fast.length) setMovies(fast);
         setLoading(false);
-        // שלב 2 — קטלוג מלא ברקע
-        fetchMovies().then(full => {
-          if (full && full.length) { setMovies(full); _hydratedRef.current = true; }
-        }).catch(() => {});
+        // שלב 2 — קטלוג מלא ברקע, עם נסיון חוזר אם הוא נכשל
+        hydrateFull();
       } else {
         const full = await fetchMovies();
         if (full && full.length) setMovies(full);
@@ -1786,10 +1832,15 @@ export default function HomeScreen({navigation, route}) {
 
   useEffect(() => {
     const id = setInterval(() => {
-      if (AppState.currentState === 'active') syncIfChanged();
+      if (AppState.currentState !== 'active') return;
+      // קטלוג חלקי: שלב 2 עדיין לא הצליח, ולכן גם אין גרסת
+      // תוכן שמורה — ‎syncIfChanged‎ לא יכולה לתקן את זה בעצמה
+      // (ראה ‎[FULL_CATALOG_RETRIES]‎). משלימים קודם את מה שחסר.
+      if (!_hydratedRef.current) { hydrateFull(); return; }
+      syncIfChanged();
     }, CATALOG_POLL_MS);
     return () => clearInterval(id);
-  }, [syncIfChanged]);
+  }, [syncIfChanged, hydrateFull]);
 
   // רק כשאין תוכן: אומרים למה. במצב תקין זה לא רץ.
   //
@@ -2345,33 +2396,91 @@ export default function HomeScreen({navigation, route}) {
   // מהתמיכה חזרה לפרופיל — דווקא הפרופיל צריך להיות מעל. הרמה זמנית של
   // מי שזז פותרת את זה בלי לגעת בסדר העץ. 200 ולא יותר: הסרגל התחתון
   // (999) חייב להישאר מעל הכל, כמו בכל שאר האפליקציה.
+  //
+  // ## למה ההכנה קורית בנגיעה ולא בתזוזה  [SWIPE_PREPARES_ON_TOUCH]
+  //
+  // דוד: "ההחלקה בין העמודים היא מאוד מאוד לאגית תתקן את זה".
+  //
+  // התנועה עצמה זולה: ‎translateX‎ אחד לפריים, והוא מגיע לנייטיב.
+  // מה שהיה יקר זה מה שקרה **בפריים הראשון** שלה: שם נקרא
+  // ‎setDrag‎, ואיתו רינדור מלא של מסך הבית **פלוס** העלאה לעץ של
+  // כל העמוד הנכנס על כל מה שבתוכו (עמוד התמיכה לבדו הוא 901 שורות
+  // ושתי קריאות רשת). זה נפל בדיוק ברגע שהאצבע התחילה לזוז —
+  // האצבע כבר זזה והמסך עוד לא, וזו בדיוק התחושה של "לאגי".
+  //
+  // הנגיעה מקדימה את התזוזה, והצד שבו היא התחילה מספיק כדי לדעת מי
+  // עומד להיכנס (ראה ‎touchDirection‎). לכן כל העבודה עברה לשם,
+  // ובתנועה עצמה לא נשאר אף ‎setState‎ — רק ‎dragX.setValue‎.
+  //
+  // נגיעה שלא הפכה להחלקה (הקשה, גלילה אנכית) לא מקבלת אירוע סיום,
+  // כי מעולם לא תפסנו אותה; לכן ההכנה פגה לבד אחרי ‎WARM_MS‎. העמוד
+  // המוכן יושב כל הזמן הזה מחוץ למסך (‎startX‎) ובלי לקבל מגע — כלומר
+  // הוא אינו נראה ואינו משנה כלום, גם אם בסוף לא היתה החלקה.
+  const WARM_MS = 700;
   const dragX = useRef(new Animated.Value(0)).current;
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
+  const warmTimer = useRef(null);
 
   const clearDrag = useCallback(() => {
+    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
     dragRef.current = null;
     setDrag(null);
     dragX.setValue(0);
   }, [dragX]);
 
+  useEffect(() => () => {
+    if (warmTimer.current) clearTimeout(warmTimer.current);
+  }, []);
+
+  // מעמידה את השכבה שתזוז במקום ההתחלתי שלה. מחזירה ‎null‎ כשאין
+  // לאן לזוז — קצה השרשרת, או מעבר שאין בו שכבה כלל.
+  const beginDrag = useCallback(dir => {
+    if (!dir) return null;
+    const from = pageAt();
+    const next = PAGES[from + dir];
+    const key = next && (OVERLAY_PAGE[next] ? next : PAGES[from]);
+    if (!key || !OVERLAY_PAGE[key]) return null;
+    const enter = !!OVERLAY_PAGE[next];
+    const d = {dir, key, enter, moved: false, startX: enter ? -dir * SW : 0};
+    dragRef.current = d;
+    dragX.setValue(d.startX);
+    setDrag(d);
+    return d;
+  }, [pageAt, dragX]);       // eslint-disable-line react-hooks/exhaustive-deps
+
+  const warmDrag = useCallback(dir => {
+    if (!dir) return;
+    const cur = dragRef.current;
+    if (cur && cur.moved) return;          // מחווה אמיתית באמצע — לא נוגעים
+    if (!cur || cur.dir !== dir) {
+      if (!beginDrag(dir)) { if (cur) clearDrag(); return; }
+    }
+    if (warmTimer.current) clearTimeout(warmTimer.current);
+    warmTimer.current = setTimeout(() => {
+      warmTimer.current = null;
+      if (dragRef.current && !dragRef.current.moved) clearDrag();
+    }, WARM_MS);
+  }, [beginDrag, clearDrag]);              // eslint-disable-line react-hooks/exhaustive-deps
+
   const onDragMove = useCallback(x => {
     const dir = x > 0 ? 1 : x < 0 ? -1 : 0;
     if (!dir) return;
     let d = dragRef.current;
-    if (!d || d.dir !== dir) {
-      const from = pageAt();
-      const next = PAGES[from + dir];
-      // קצה השרשרת, או מעבר שאין בו שכבה שתזוז: לא גוררים כלום.
-      const key = next && (OVERLAY_PAGE[next] ? next : PAGES[from]);
-      if (!key || !OVERLAY_PAGE[key]) { clearDrag(); return; }
-      const enter = !!OVERLAY_PAGE[next];
-      d = {dir, key, enter, startX: enter ? -dir * SW : 0};
-      dragRef.current = d;
-      setDrag(d);
+    // ההכנה פגה (אצבע ששהתה במקום), או שילד תפס את הנגיעה
+    // ולכן לא ראינו אותה: נופלים בדיוק למסלול הישן — מקימים עכשיו.
+    if (!d || (d.dir !== dir && !d.moved)) {
+      d = beginDrag(dir);
+      if (!d) return;
     }
-    dragX.setValue(d.startX + x);
-  }, [pageAt, dragX, clearDrag]);   // eslint-disable-line react-hooks/exhaustive-deps
+    d.moved = true;
+    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
+    // התנועה מוגבלת לכיוון שממנו היא יצאה. מהקצה אי אפשר
+    // ללכת הפוך יותר מ-32 פיקסלים בכל מקרה, וזה רחוק מ-‎MIN_SWIPE‎;
+    // בלי החסימה העמוד היה נגרר רגע לכיוון שאליו הוא לא ילך.
+    const v = d.dir > 0 ? Math.max(0, x) : Math.min(0, x);
+    dragX.setValue(d.startX + v);
+  }, [beginDrag, dragX]);
 
   const settleDrag = useCallback((commit, dir) => {
     const d = dragRef.current;
@@ -2389,6 +2498,12 @@ export default function HomeScreen({navigation, route}) {
     });
   }, [goPage, dragX, clearDrag]);
 
+  // שתי עטיפות קבועות במקום פונקציות חדשות בכל רינדור: ‎EdgeSwipe‎
+  // בונה ‎PanResponder‎ מחדש כל פעם שאחת מהפונקציות האלה מתחלפת,
+  // ומסך הבית מתרענן הרבה.
+  const cancelDrag = useCallback(() => settleDrag(false), [settleDrag]);
+  const commitDrag = useCallback(dir => settleDrag(true, dir), [settleDrag]);
+
   // ‎transform‎ רק למי שזז כרגע; לכל השאר אין סגנון נוסף בכלל, ולכן אין
   // שום מצב שבו ערך ישן נשאר תקוע על עמוד שכבר במקומו.
   const dragStyle = useCallback(k => (
@@ -2396,6 +2511,22 @@ export default function HomeScreen({navigation, route}) {
       ? {zIndex: 200, transform: [{translateX: dragX}]}
       : null
   ), [drag, dragX]);
+
+  // מה שאינו סגנון: שתי תכונות שנדלקות רק לאורך הגרירה.
+  //   • ‎renderToHardwareTextureAndroid‎ — השכבה מצטיירת פעם אחת
+  //     לתוך מרקם בכרטיס המסך, ובכל פריים זז המרקם בלבד במקום
+  //     לצייר מחדש עשרות ‎View‎-ים שקופים זה מעל זה. זו ההמלצה
+  //     של React Native לאנימציית ‎transform‎, והיא מכובה בסוף כדי
+  //     שלא להחזיק מרקם בזיכרון ללא צורך.
+  //   • ‎pointerEvents="none"‎ — רק לעמוד שנכנס: כל עוד הוא תצוגה
+  //     מקדימה (וגם בזמן ההכנה, כשהוא מחוץ למסך) אין לו עסק עם מגע.
+  //     העמוד היוצא (‎enter=false‎) הוא העמוד החי עצמו ולכן נשאר כרגיל.
+  const dragFlags = useCallback(k => (
+    drag && drag.key === k
+      ? {renderToHardwareTextureAndroid: true,
+         pointerEvents: drag.enter ? 'none' : 'auto'}
+      : {}
+  ), [drag]);
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -3010,7 +3141,7 @@ export default function HomeScreen({navigation, route}) {
   // אין כאן ✕: היציאה היא לחיצה על לשונית אחרת, או "אחורה" — בדיוק כמו
   // בכל עמוד אחר. מרווח תחתון בגובה הסרגל, כדי שהשורה האחרונה לא תיחתך.
   const ProfilePage = !IS_TV && (showProfile || (drag && drag.key === 'profile')) && (
-    <Animated.View style={[styles.profilePage, dragStyle('profile')]}>
+    <Animated.View {...dragFlags('profile')} style={[styles.profilePage, dragStyle('profile')]}>
       <View style={styles.profileHeader}>
         <Text style={styles.profileTitle}>פרופיל</Text>
       </View>
@@ -3027,7 +3158,7 @@ export default function HomeScreen({navigation, route}) {
   );
 
   const SupportPage = !IS_TV && (showSupportPage || (drag && drag.key === 'support')) && (
-    <Animated.View style={[styles.profilePage, dragStyle('support')]}>
+    <Animated.View {...dragFlags('support')} style={[styles.profilePage, dragStyle('support')]}>
       <View style={styles.supportHeader}>
         <Text style={styles.profileTitle}>תמיכה וביקורות</Text>
         <Text style={styles.supportSub}>מה חושבים על ZOVEX, ואיך לדווח על תקלה</Text>
@@ -3057,7 +3188,7 @@ export default function HomeScreen({navigation, route}) {
   // אזור הסינון בקו דק. ההתנהגות לא נגעה: אותו ‎handleSearchChange‎,
   // אותם צ'יפים, אותה רשת ואותו ‎clearSearch‎.
   const PhoneSearchScreen = !IS_TV && (showSearchScreen || (drag && drag.key === 'search')) && (
-    <Animated.View style={[styles.searchScreen, dragStyle('search')]}>
+    <Animated.View {...dragFlags('search')} style={[styles.searchScreen, dragStyle('search')]}>
       <AuroraBackdrop height={300} />
       <View style={styles.searchScreenHeader}>
         <View style={styles.searchScreenInputWrap}>
@@ -3185,9 +3316,10 @@ export default function HomeScreen({navigation, route}) {
 
   return (
     <EdgeSwipe style={styles.container} enabled={swipeEnabled} capture={swipeCapture}
+      onTouch={warmDrag}
       onMove={onDragMove}
-      onCancel={() => settleDrag(false)}
-      onSwipe={dir => settleDrag(true, dir)}>
+      onCancel={cancelDrag}
+      onSwipe={commitDrag}>
       {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
           רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
       <AuroraBackdrop />

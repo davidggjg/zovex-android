@@ -64,6 +64,20 @@ export function swipeDirection(dx) {
   return 0;
 }
 
+// ── הכיוון שאפשר לנחש כבר מהנגיעה ────────────────────────────────────────
+//
+// אצבע שמתחילה בשוליים *חייבת* ללכת פנימה: מהקצה השמאלי אפשר רק ימינה
+// (ולכן קדימה), ומהקצה הימני רק שמאלה. 32 הפיקסלים שיש לה בכיוון השני
+// קטנים בהרבה מ-‎MIN_SWIPE‎, כך שמעבר לכיוון ההפוך לא יכול לקרות ממילא.
+// לכן הצד שבו הנגיעה התחילה מספיק כדי לדעת איזה עמוד עומד להיכנס —
+// ‎0‎ פירושו שהנגיעה לא בשוליים, כלומר אין מה להכין.
+/** הכיוון שנגיעה בנקודה ‎x‎ יכולה להוביל אליו: 1, ‎-1‎, או 0. */
+export function touchDirection(x, width) {
+  if (x <= EDGE) return 1;
+  if (x >= width - EDGE) return -1;
+  return 0;
+}
+
 // ── ‎capture‎: מי נשאל ראשון ──────────────────────────────────────────────
 //
 // ברירת המחדל היא bubble, מהסיבה שלמעלה. אבל יש מסכים שכל שטחם מכוסה
@@ -82,7 +96,8 @@ export function swipeDirection(dx) {
 // ו-‎onCancel‎ מדווח שהמחווה נגמרה בלי מעבר (קצרה מדי, או שמערכת ההפעלה
 // לקחה את התנועה) כדי שמי שמצייר יחזיר את העמוד למקומו.
 export default function EdgeSwipe({
-  onSwipe, onMove, onCancel, enabled = true, capture = false, style, children,
+  onSwipe, onMove, onCancel, onTouch, enabled = true, capture = false,
+  style, children,
 }) {
   const responder = useMemo(
     () => {
@@ -94,7 +109,32 @@ export default function EdgeSwipe({
         });
       return PanResponder.create({
         // לא תופסים על נגיעה: לחיצה על כרטיס חייבת להישאר לחיצה.
-        onStartShouldSetPanResponder: () => false,
+        //
+        // ── ‎onTouch‎: למה בכלל להסתכל על נגיעה שלא תופסים ────────────────
+        //
+        // דוד: "ההחלקה בין העמודים היא מאוד מאוד לאגית".
+        //
+        // התנועה עצמה זולה — ‎translateX‎ אחד לפריים. מה שהיה יקר זה מה
+        // שקרה *בתוך* התנועה: העמוד הנכנס עלה לעץ רק בפריים הראשון של
+        // התזוזה, כלומר הטעינה שלו (ושל כל מה שבתוכו) נפלה בדיוק באמצע
+        // המחווה. האצבע כבר זזה והמסך עוד לא.
+        //
+        // הנגיעה מקדימה את התזוזה בעשרות עד מאות אלפיות השנייה. אם כבר
+        // ברגע הנגיעה ידוע מאיזה צד היא התחילה — וזה כל מה שצריך כדי
+        // לדעת לאן היא יכולה ללכת — אפשר להעלות את העמוד הנכנס *לפני*
+        // שהאצבע זזה, ואז בתנועה עצמה לא נשאר שום חישוב.
+        //
+        // ‎bubble‎ ולא ‎capture‎ (וראה ההסבר הארוך למעלה): ילד שתופס נגיעה
+        // — כרטיס, כפתור — עוצר את המשא ומתן לפניי, ולכן הקשה על כרטיס
+        // בשולי המסך לא מעלה כלום. בדיוק כמו שצריך.
+        onStartShouldSetPanResponder: e => {
+          if (enabled && onTouch) {
+            const w = Dimensions.get('window').width;
+            const x = (e && e.nativeEvent && e.nativeEvent.pageX) || 0;
+            onTouch(touchDirection(x, w));
+          }
+          return false;
+        },
         onMoveShouldSetPanResponderCapture: capture ? claim : () => false,
         onMoveShouldSetPanResponder: claim,
         onPanResponderMove: (_e, g) => { if (onMove) onMove(g.dx); },
@@ -109,7 +149,7 @@ export default function EdgeSwipe({
         onPanResponderTerminationRequest: () => false,
       });
     },
-    [enabled, capture, onSwipe, onMove, onCancel],
+    [enabled, capture, onSwipe, onMove, onCancel, onTouch],
   );
 
   return (

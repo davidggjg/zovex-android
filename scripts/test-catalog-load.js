@@ -104,6 +104,55 @@ const reset = () => { hits = []; release = []; api.clearCache(); };
   t('מחזיר רשימה ריקה ולא זורק', empty, []);
   t('והסיבה נשמרה', api.lastLoadError(), 'HTTP 503');
 
+  // ── 6. קטלוג חלקי מתתקן בעצמו  [FULL_CATALOG_RETRIES] ──────────
+  //
+  // דוד: "פעם אחת רק חלק מהקטלוג נטען ופעם אחת כולו".
+  //
+  // שלב 1 מצייר 800 פריטים ולא כותב למטמון; לכן כששלב 2 נכשל,
+  // ‎fetchMovies‎ מחזירה ‎[]‎ — וזה בדיוק הרגע שבו הקטלוג נתקע חלקי.
+  // שתי הבדיקות הראשונות מריצות את המצב הזה באמת.
+  console.log('\n6. קטלוג חלקי מתתקן בעצמו');
+  reset();
+  global.fetch = async u => (String(u).includes('limit=800')
+    ? {ok: true, status: 200, headers: {get: () => '7'},
+       json: async () => [{id: 'a'}]}
+    : {ok: false, status: 503});
+  const fast6 = await api.fetchMoviesFast();
+  t('שלב 1 הצליח', fast6.length, 1);
+  t('ושלב 2 שנכשל מחזיר ריק — זה הקטלוג החלקי',
+    (await api.fetchMovies()).length, 0);
+  // וזו הסיבה שהסקר של כל דקה לא תיקן את זה לבד: אין גרסה שמורה.
+  t('ואין גרסת תוכן שמורה, ולכן הסנכרון לא מרגיש בכלום',
+    [api.getCachedVersion(), await api.isCatalogStale()], [null, false]);
+
+  // הנסיון החוזר עצמו: אחרי כשל, משיכה נוספת אכן פונה לרשת
+  // שוב (אין מטמון של כשל, ו-‎once‎ משחררת את המפתח ב-‎finally‎) —
+  // ולכן הנסיון השני יכול להצליח.
+  let hits6 = 0;
+  global.fetch = async () => {
+    hits6++;
+    if (hits6 === 1) return {ok: false, status: 503};
+    return {ok: true, status: 200, headers: {get: () => '9'},
+            json: async () => [{id: 'a'}, {id: 'b'}, {id: 'c'}]};
+  };
+  reset();
+  const try1 = await api.fetchMovies();
+  const try2 = await api.fetchMovies();
+  t('נסיון ראשון נכשל, השני השלים את הכל',
+    [try1.length, try2.length], [0, 3]);
+  t('והגרסה נשמרה, אז מכאן הסנכרון עובד', api.getCachedVersion(), 9);
+
+  // ומה שמפעיל את הנסיון החוזר במסך עצמו.
+  const home = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
+  t('שלב 2 עובר דרך הנסיון החוזר',
+    /\/\/ שלב 2 .*\n\s*hydrateFull\(\);/.test(home)
+    && /const FULL_TRIES = \d+;/.test(home), true);
+  t('והסקר משלים קטלוג חלקי לפני שהוא בודק גרסה',
+    /if \(!_hydratedRef\.current\) \{ hydrateFull\(\); return; \}\s*\n\s*syncIfChanged\(\);/
+      .test(home), true);
+  t('ולא שתי השלמות במקביל',
+    /if \(hydratingRef\.current\) return;/.test(home), true);
+
   console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
   process.exit(fail === 0 ? 0 : 1);
 })();

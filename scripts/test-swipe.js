@@ -29,7 +29,7 @@ const out = babel.transformSync(src, {
 const m = new Module(f, null);
 m.filename = f; m.paths = Module._nodeModulePaths(path.dirname(f));
 m._compile(out, f);
-const {isPageSwipe, swipeDirection, EDGE, MIN_SWIPE} = m.exports;
+const {isPageSwipe, swipeDirection, touchDirection, EDGE, MIN_SWIPE} = m.exports;
 
 let pass = 0, fail = 0;
 const t = (name, got, want) => {
@@ -82,8 +82,13 @@ t('ברירת המחדל היא bubble',
 // תנאי אחר ל-capture היה גוזל לשורות את ההחלקה בדיוק כמו קודם.
 t('גם ב-capture נתפסת רק החלקה מהקצה',
   /const claim = \(_e, g\) =>[\s\S]{0,160}isPageSwipe\(/.test(edge), true);
+// ההנחה לא השתנתה: נגיעה לא נתפסת. מה שכן השתנה — היום אנחנו
+// מסתכלים על הנגיעה בדרך (‎onTouch‎) כדי להכין את העמוד הנכנס
+// לפני שהאצבע זזה (‎[SWIPE_PREPARES_ON_TOUCH]‎). לכן הבדיקה היא על
+// מה שהמטפל מחזיר, לא על כך שהוא ריק.
 t('נגיעה בלי תנועה לא נתבעת בכלל',
-  /onStartShouldSetPanResponder: \(\) => false/.test(edge), true);
+  /onStartShouldSetPanResponder: e => \{[\s\S]{0,400}?\n\s*return false;\n\s*\},/.test(edge),
+  true);
 
 console.log('\n6. העמוד נגרר עם האצבע');
 // דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
@@ -94,9 +99,16 @@ t('המרחק מדווח בכל פריים, לא רק בסוף',
   && /onMove=\{onDragMove\}/.test(home6), true);
 t('מחווה שבוטלה מחזירה את העמוד',
   /onPanResponderTerminate: \(\) => \{ if \(onCancel\) onCancel\(\); \}/.test(edge)
-  && /onCancel=\{\(\) => settleDrag\(false\)\}/.test(home6), true);
+  && /onCancel=\{cancelDrag\}/.test(home6)
+  && /const cancelDrag = useCallback\(\(\) => settleDrag\(false\), \[settleDrag\]\);/
+       .test(home6), true);
+// ‎x‎ הוחלף ב-‎v‎, שהוא אותו ‎x‎ חסום לכיוון שממנו המחווה יצאה.
+// הצמידות לאצבע היא אותה צמידות — רק שבכיוון שאין אליו מעבר
+// (32 פיקסלים מהקצה, פחות מ-‎MIN_SWIPE‎) העמוד לא נגרר לשום מקום.
 t('העמוד צמוד לאצבע',
-  /dragX\.setValue\(d\.startX \+ x\)/.test(home6), true);
+  /dragX\.setValue\(d\.startX \+ v\)/.test(home6)
+  && /const v = d\.dir > 0 \? Math\.max\(0, x\) : Math\.min\(0, x\);/.test(home6),
+  true);
 t('המצב מתחלף רק כשהתנועה הגיעה ליעד',
   /\}\)\.start\(\(\) => \{\s*\n\s*if \(commit\) goPage\(d\.dir\);/.test(home6),
   true);
@@ -110,6 +122,46 @@ t('שלוש השכבות נבנות גם כתצוגה מקדימה',
 t('המקלדת לא קופצת באמצע גרירה',
   /autoFocus=\{showSearchScreen\}/.test(home6)
   && /phoneSearchRef\.current\?\.focus\(\)/.test(home6), true);
+
+
+console.log('\n7. העמוד הנכנס מוכן לפני שהאצבע זזה  [SWIPE_PREPARES_ON_TOUCH]');
+// דוד: "ההחלקה בין העמודים היא מאוד מאוד לאגית תתקן את זה".
+//
+// מה שהיה יקר בגרירה לא היה התנועה אלא הפריים הראשון שלה: שם
+// עלה לעץ כל העמוד הנכנס. עכשיו זה קורה על הנגיעה, ובתנועה
+// עצמה לא נשאר אף עדכון מצב. שתי העובדות האלה הן התיקון.
+t('מהקצה השמאלי אפשר רק קדימה', touchDirection(0, W), 1);
+t('גם בדיוק על גבול האזור', touchDirection(EDGE, W), 1);
+t('מהקצה הימני רק אחורה', touchDirection(W - 1, W), -1);
+t('נגיעה באמצע המסך — אין מה להכין', touchDirection(W / 2, W), 0);
+t('הכיוון מהנגיעה מסכים עם הכיוון מהתנועה',
+  [touchDirection(4, W) === swipeDirection(MIN_SWIPE),
+   touchDirection(W - 4, W) === swipeDirection(-MIN_SWIPE)], [true, true]);
+
+// הנגיעה מגיעה ל-‎HomeScreen‎, והפונקציה שמכינה חייבת להיות אותה
+// פונקציה שמקימה במסלול הנסיגה — אחרת יש שתי לוגיקות לאותו דבר.
+t('הנגיעה מחוברת להכנה',
+  /onTouch=\{warmDrag\}/.test(home6)
+  && /const warmDrag = useCallback\(dir => \{/.test(home6), true);
+t('אותה הקמה לשני המסלולים',
+  (home6.match(/beginDrag\(dir\)/g) || []).length >= 2, true);
+// זו השורה התחתונה: בתוך התנועה אין ‎setDrag‎ ישיר, ולכן אין
+// רינדור של מסך הבית באמצע המחווה כשההכנה כבר נעשתה.
+const moveFn = home6.slice(home6.indexOf('const onDragMove = useCallback'),
+                           home6.indexOf('const settleDrag = useCallback'));
+t('התנועה לא מעדכנת מצב בעצמה',
+  moveFn.length > 100 && !/setDrag\(/.test(moveFn), true);
+t('ההכנה פגה לבד כשהאצבע לא זזה',
+  /const WARM_MS = \d+;/.test(home6)
+  && /warmTimer\.current = setTimeout\(/.test(home6)
+  && /if \(dragRef\.current && !dragRef\.current\.moved\) clearDrag\(\);/.test(home6),
+  true);
+t('השכבה שזזה מצויירת למרקם בכרטיס המסך',
+  /renderToHardwareTextureAndroid: true/.test(home6)
+  && (home6.match(/\{\.\.\.dragFlags\('(profile|support|search)'\)\}/g) || []).length === 3,
+  true);
+t('תצוגה מקדימה אינה מקבלת מגע',
+  /pointerEvents: drag\.enter \? 'none' : 'auto'/.test(home6), true);
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
