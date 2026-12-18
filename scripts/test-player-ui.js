@@ -173,8 +173,12 @@ t('והוא מצויר לפני ה-WebView',
 t('ההודעה אומרת מה לעשות',
   /אפשר למחוק את ההורדה ולהוריד שוב/.test(ps));
 t('יש דרך לצאת', /<Text style=\{styles\.dlErrBtnTxt\}>חזרה<\/Text>/.test(ps));
+// שידור חי בטלפון מתחיל עכשיו בדפדפן (‎[BROWSER_FIRST_FOR_LIVE]‎),
+// ולכן נוסף תנאי רביעי. לכל שאר התוכן לא השתנה כלום:
+// ‎browserFirstLive‎ הוא ‎false‎ לכל מה שאינו שידור חי בטלפון.
 t('useNative לא השתנה לשאר התוכן',
-  /const useNative = !isIframe && !!src && !nativeFailed;/.test(ps),
+  /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps)
+  && /const browserFirstLive = isLive && !isTv && !liveBrowserFailed;/.test(ps),
   'ה-WebView נשאר נפילה-אחורה אמיתית לכל מה שאינו הורדה');
 t('הסיבה המקורית מקושרת ל-NOT_XTREAM', /ראה \[NOT_XTREAM\]/.test(ps));
 

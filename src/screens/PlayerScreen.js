@@ -21,8 +21,7 @@ import {channelSources} from '../utils/liveSource';
 import {SITE_ORIGIN} from '../config/links';
 import {
   createLiveWatch, switchMessage, maxSwitches,
-  LIVE_ENGINE_MS, LIVE_NATIVE_ENGINE_MS,
-  LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
+  LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
   LIVE_TOAST_MS,
 } from '../utils/liveFailover';
 
@@ -1635,6 +1634,8 @@ export default function PlayerScreen({route, navigation}) {
   const [liveToast, setLiveToast] = useState('');
   const liveToastTimer = useRef(null);
   const liveWatchRef = useRef(null);
+  // כמה סיבובים מלאים על רשימת המקורות כבר נעשו — ‎[BROWSER_FIRST_FOR_LIVE]‎.
+  const liveRoundRef = useRef(0);
 
   const advanceLiveSource = useCallback(() => {
     if (!liveMulti || liveDoneRef.current) return false;
@@ -1655,9 +1656,20 @@ export default function PlayerScreen({route, navigation}) {
     //
     // זה לא נוגע בערוץ עם מקור אחד (אין לו סיבובים בכלל) ולא בסרטים.
     if (idx === 0) {
+      liveRoundRef.current += 1;
       forgetSilent(movie);
+    }
+    // כל מקור חדש מתחיל מהמנוע הראשון של הפלטפורמה; מהסיבוב
+    // השני ואילך מתחילים מהשני, כי הראשון כבר נכשל על כולם.
+    // בטלוויזיה הראשון הוא הנייטיב ובטלפון הדפדפן — אותו כלל,
+    // שתי פלטפורמות. ראה ‎[BROWSER_FIRST_FOR_LIVE]‎.
+    const secondRound = liveRoundRef.current >= 1;
+    setLiveBrowserFailed(!isTv && secondRound);
+    if (isTv && secondRound) {
       setNativeErr('live-watch: כל המקורות נכשלו בנגן הנייטיבי');
       setNativeFailed(true);
+    } else if (!isTv && secondRound) {
+      setNativeErr('live-watch: כל המקורות נכשלו במנוע הדפדפן');
     }
     setLiveIdx(idx);
     // ה-WebView נטען מחדש; לנגנים הנייטיביים ה-key כולל את liveIdx.
@@ -1666,7 +1678,7 @@ export default function PlayerScreen({route, navigation}) {
     if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
     liveToastTimer.current = setTimeout(() => setLiveToast(''), LIVE_TOAST_MS);
     return true;
-  }, [liveMulti, liveSources, movie]);
+  }, [liveMulti, liveSources, movie, isTv]);
 
   useEffect(() => () => {
     if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
@@ -1888,7 +1900,27 @@ export default function PlayerScreen({route, navigation}) {
   // למסך השגיאה של ה-HTML, כי אחרת המידע הזה מת כאן ואי אפשר לדעת
   // מצילום מסך אם ExoPlayer נכשל, ובאיזה קוד, או בכלל לא ניסה.
   const [nativeErr, setNativeErr] = useState('');
-  const useNative = !isIframe && !!src && !nativeFailed;
+  // ── [BROWSER_FIRST_FOR_LIVE] בטלפון, שידור חי מתחיל בדפדפן ─────────
+  //
+  // דוד הקליט את המסך: 0ש' "מתחבר לערוץ…", 14ש' "מנסה
+  // שובנ", 22ש' מגיע נגן אחר לגמרי, ובו הערוץ עולה תוך כ-5 שניות.
+  //
+  // זה הניסוי שלו, לא שלי: שתי ההזדמנויות של הנגן הנייטיבי
+  // נכשלו, ומנוע הדפדפן הצליח מיד. זה גם מה שקורה באתר, שהוא
+  // hls.js בלבד ועובד על המקור הראשון. כל שנייה שניתנת לנייטיב
+  // לפני כן היא שנייה שהצופה מביט במסך שחור בחינם.
+  //
+  // לכן הסדר התהפך **בטלפון בלבד**: הדפדפן ראשון, והנגן הנייטיבי
+  // הוא הנפילה-אחורה. זה לא מוותר על כלום: יש ערוצים (Xtream
+  // שמגישים MPEG-TS גולמי) ש-hls.js לא יודע לפתוח ו-ExoPlayer כן,
+  // והם מגיעים אליו דרך ‎live_fail‎ — הודעה שמגיעה מהר, כי מנוע
+  // שלא מזהה את הפורמט נכשל בשניות ולא במתינה לתפוגה.
+  //
+  // בטלוויזיה לא נגעתי: שם ה-WebView חלש וקורס על 1080p, ו-ExoPlayer
+  // הוא הנגן הנכון — ראה ‎[ENGINE_BEFORE_SOURCE]‎.
+  const [liveBrowserFailed, setLiveBrowserFailed] = useState(false);
+  const browserFirstLive = isLive && !isTv && !liveBrowserFailed;
+  const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;
   // הורדה שנכשלה מקבלת מסך שגיאה משלה במקום ה-WebView.
   const downloadFailed = isDownload && nativeFailed;
   // שידור חי בטלפון משתמש באותו Media3 / ExoPlayer כמו שאר התוכן הישיר.
@@ -1944,20 +1976,11 @@ export default function PlayerScreen({route, navigation}) {
   // כלומר המקור כנראה בסדר גמור, ומה שנכשל הוא הנגן — ולכן המנוע
   // מתחלף ראשון. טלוויזיה יוצאת מהכלל: שם ה-WebView חלש וקורס על
   // 1080p, ו-ExoPlayer הוא הנגן הנכון; שם נשאר הסדר של מעבר מקורות.
-  const liveEngineSwitched = useRef(false);
-  const liveToBrowser = useCallback(reason => {
-    liveEngineSwitched.current = true;
-    forgetSilent(movie);
-    setNativeErr(`exo: ${reason} — מעבר למנוע הדפדפן`);
-    setNativeFailed(true);
-    setWvKey(k => k + 1);
-  }, [movie]);
   const liveFailRef = useRef(null);
   liveFailRef.current = reason => {
-    if (!isTv && useNative && !liveEngineSwitched.current) {
-      liveToBrowser(reason);
-      return;
-    }
+    // [BROWSER_FIRST_FOR_LIVE] בטלפון מנוע הדפדפן כבר רץ ראשון, ולכן
+    // כשמגיעים לכאן הנגן הנייטיבי הוא האחרון בשרשרת המנועים —
+    // מה שנותר הוא מקור אחר, ואז ויתור.
     if (!advanceLiveSource()) liveGiveUp(reason);
   };
   // ‎isLive‎ ולא ‎liveMulti‎: מאז [ENGINE_BEFORE_SOURCE] השומר הזה משרת
@@ -1975,26 +1998,10 @@ export default function PlayerScreen({route, navigation}) {
     return () => { clearInterval(id); liveWatchRef.current = null; };
   }, [isLive, useNative, liveIdx]);
 
-  // [ENGINE_BEFORE_SOURCE] השער למעבר מנוע, כמו באתר.
-  // האורך עצמו הוא ‎LIVE_NATIVE_ENGINE_MS‎ — ראה ‎[ONE_CLOCK_NOT_TWO]‎ שם.
-  //
-  // זה לא כפילות של שומר-הסף שמעליו: שם 25 שניות מחליפות **מקור**,
-  // וכאן 12 שניות מחליפות **מנוע** על אותו מקור בדיוק. מי שהצליח
-  // להתחיל לנגן בינתיים לא נוגעים בו.
-  //
-  // ‎liveMulti‎ אינו תנאי כאן בכוונה: גם לערוץ עם מקור יחיד מגיע הנגן
-  // השני, וזה בדיוק המקרה שבו אין לאן להחליף מקור.
-  useEffect(() => {
-    if (isTv || !isLive || !useNative || liveEngineSwitched.current) {
-      return undefined;
-    }
-    const id = setTimeout(() => {
-      const w = liveWatchRef.current;
-      if (w && w.state && w.state.moved) return;   // מתנגן — אין מה להחליף
-      liveToBrowser('לא התחיל בזמן');
-    }, LIVE_NATIVE_ENGINE_MS);
-    return () => clearTimeout(id);
-  }, [isTv, isLive, useNative, liveIdx, liveToBrowser]);
+  // [BROWSER_FIRST_FOR_LIVE] השער שהעביר מהנגן הנייטיבי לדפדפן הוסר
+  // כאן: הדפדפן כבר ראשון, ואין לאן להעביר ממנו. מה שמחליף מנוע
+  // עכשיו הוא ‎live_fail‎ מתוך ה-HTML — ראה ‎onMessage‎ למטה.
+
 
   const onMessage = event => {
     try {
@@ -2053,6 +2060,14 @@ export default function PlayerScreen({route, navigation}) {
         //
         // ‎m.reason‎ (start / stall / error) נשלח כדי שיהיה מה לקרוא כשזה
         // נבדק מול מכשיר; ההחלטה עצמה זהה בשלושת המקרים.
+        // [BROWSER_FIRST_FOR_LIVE] בטלפון זה המנוע הראשון, ולכן יש לאן
+        // ליפול: הנגן הנייטיבי, שמנגן MPEG-TS גולמי ש-hls.js לא
+        // יודע לפתוח. החלפת מקור באה אחריו, ולא במקומו.
+        if (browserFirstLive) {
+          setNativeErr(`web: ${m.reason || 'נכשל'} — מעבר לנגן הנייטיבי`);
+          setLiveBrowserFailed(true);
+          return;
+        }
         advanceLiveSource();
       } else if (m.type === 'no_audio') {
         // ה-WebView זרק את רצועת הקול. מדרגה ראשונה: אותו קובץ בדיוק, בנגן

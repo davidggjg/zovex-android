@@ -404,7 +404,11 @@ console.log('\n5. נגן ה-WebView — הבדיקה בתוך ה-HTML');
 t('הבדיקה בתוך הדף', /if\(IS_LIVE&&LIVE_MULTI\)\{\(function\(\)\{/.test(ps));
 t('היא מדווחת live_fail', /postMsg\(\{type:'live_fail',reason:reason\}\);/.test(ps));
 t('והמסך מעביר למקור הבא',
-  /m\.type === 'live_fail'[\s\S]{0,600}advanceLiveSource\(\);/.test(ps));
+  /m\.type === 'live_fail'[\s\S]{0,1600}advanceLiveSource\(\);/.test(ps));
+// ולפני החלפת מקור — הנגן הנייטיבי, שהוא המנוע השני בטלפון.
+t('ולפני כן הוא מעביר לנגן הנייטיבי  [BROWSER_FIRST_FOR_LIVE]',
+  /if \(browserFirstLive\) \{[\s\S]{0,200}setLiveBrowserFailed\(true\);\s*\n\s*return;/
+    .test(ps));
 t('הדגימה הראשונה רושמת בלבד גם שם',
   /if\(!seen\)\{seen=true;lastPos=t;\}\s*\n\s*else if\(t>lastPos\+0\.15\)/.test(ps));
 t('שלושת התנאים זהים',
@@ -602,10 +606,19 @@ t('HLS.js נשאר 1.4.12', read('src/assets/hlsJsSource.js').includes('1.4.12')
 // ── 10. ספינר נצחי: שלוש הדליפות שנסגרו ────────────────────────────────
 console.log('\n10. ספינר נצחי');
 
-t('[ROUND_TWO_CHANGES_ENGINE] סיבוב שני עובר ל-WebView',
-  /if \(idx === 0\) \{\n\s*forgetSilent\(movie\);[\s\S]{0,160}setNativeFailed\(true\);/.test(ps),
+// הכלל לא השתנה — סיבוב שני רץ על המנוע השני. מה שהשתנה הוא
+// מי הראשון: בטלוויזיה הנייטיב ובטלפון הדפדפן.
+t('[ROUND_TWO_CHANGES_ENGINE] סיבוב שני עובר למנוע השני',
+  /const secondRound = liveRoundRef\.current >= 1;/.test(ps)
+  && /setLiveBrowserFailed\(!isTv && secondRound\);/.test(ps)
+  && /if \(isTv && secondRound\) \{[\s\S]{0,200}setNativeFailed\(true\);/.test(ps),
   'אותם מקורות על אותו נגן ייכשלו שוב; מנוע אחר הוא ההבדל');
-t('nativeFailed לא נכנס לתלויות', /\}, \[liveMulti, liveSources, movie\]\);/.test(ps),
+// ובסיבוב הראשון כל מקור מתחיל מחדש מהמנוע הראשון — אחרת מקור
+// שני היה מקבל רק את הנגן שכבר נכשל על הראשון.
+t('ומקור חדש מתחיל מהמנוע הראשון',
+  /setLiveBrowserFailed\(!isTv && secondRound\);/.test(ps));
+t('nativeFailed לא נכנס לתלויות',
+  /\}, \[liveMulti, liveSources, movie, isTv\]\);/.test(ps),
   'הוא מוגדר מתחת ל-useCallback הזה — במערך התלויות זה ReferenceError');
 t('[LIVE_POS_IS_NOT_PROGRESS] דגימת פתיחה נרשמת',
   /setTimeout\(function\(\)\{try\{_t0=vid\?\(vid\.currentTime\|\|0\):0;\}catch\(e\)\{_t0=0;\}\},2000\);/.test(ps));
@@ -625,19 +638,26 @@ console.log('\n11. קודם מנוע, ואז מקור');
 
 t('שער של 12 שניות, כמו באתר',
   /export const LIVE_ENGINE_MS = 12000;/.test(read('src/utils/liveFailover.js')));
-t('הכישלון הראשון מחליף מנוע ולא מקור',
-  /if \(!isTv && useNative && !liveEngineSwitched\.current\) \{\n\s*liveToBrowser\(reason\);/.test(ps));
-t('ואחרי שהוחלף — חוזרים להחלפת מקורות',
+// דוד הקליט את המסך: 0ש' "מתחבר לערוץ…", 14ש' "מנסה שוב…",
+// 22ש' נגן אחר לגמרי, ובו הערוץ עולה תוך כ-5 שניות. כלומר שתי
+// ההזדמנויות של הנגן הנייטיבי נכשלו והדפדפן הצליח מיד — וזה גם
+// מה שקורה באתר, שהוא hls.js בלבד. לכן הסדר התהפך בטלפון.
+t('בטלפון שידור חי מתחיל במנוע הדפדפן',
+  /const browserFirstLive = isLive && !isTv && !liveBrowserFailed;/.test(ps)
+  && /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps));
+t('והנגן הנייטיבי הוא הנפילה-אחורה, לא ההפך',
+  /if \(browserFirstLive\) \{/.test(ps)
+  && !/liveToBrowser/.test(ps));
+t('וכשגם הוא נכשל — חוזרים להחלפת מקורות',
   /if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/.test(ps));
-t('פעם אחת בלבד', /liveEngineSwitched\.current = true;/.test(ps));
-t('הטלוויזיה נשארת על ExoPlayer', /!isTv && useNative/.test(ps),
+// בטלוויזיה לא נגעתי: שם ה-WebView חלש וקורס על 1080p.
+t('הטלוויזיה נשארת על ExoPlayer ראשון', /isLive && !isTv &&/.test(ps),
   'שם ה-WebView חלש וקורס על 1080p — ראה TvNativePlayer');
-t('השער לא נוגע במי שכבר מנגן',
-  /if \(w && w\.state && w\.state\.moved\) return;/.test(ps));
-t('השער נכבה כשעוברים מקור או מנוע',
-  /\}, \[isTv, isLive, useNative, liveIdx, liveToBrowser\]\);/.test(ps));
+t('השומר לא נוגע במי שכבר מנגן',
+  /if \(t > state\.lastPos \+ MOVE_EPS\)/.test(read('src/utils/liveFailover.js')));
 t('הסיבה נכנסת למסך השגיאה',
-  /setNativeErr\(`exo: \$\{reason\} — מעבר למנוע הדפדפן`\)/.test(ps));
+  /setNativeErr\(`web: \$\{m\.reason \|\| 'נכשל'\} — מעבר לנגן הנייטיבי`\)/
+    .test(ps));
 
 // ── 7. מה שלא נגעו בו ────────────────────────────────────────────────────
 console.log('\n7. מה שלא השתנה');
@@ -683,12 +703,10 @@ const _num = (src, re) => {
 const HTTP_READ_S = _num(_sh, /\.readTimeout\((\d+), java/);
 const HTTP_CONN_S = _num(_sh, /\.connectTimeout\((\d+), java/);
 const NATIVE_RETRY_MS = _num(_np, /const LIVE_WAIT_MS = (\d+);/);
-const ENGINE_GATE_MS = _num(_lf, /export const LIVE_NATIVE_ENGINE_MS = (\d+);/);
 
-t('המספרים נמצאים בכל ארבעת המקומות',
-  [HTTP_CONN_S, HTTP_READ_S, NATIVE_RETRY_MS, ENGINE_GATE_MS]
-    .every(n => Number.isFinite(n)),
-  `${HTTP_CONN_S}s ${HTTP_READ_S}s ${NATIVE_RETRY_MS}ms ${ENGINE_GATE_MS}ms`);
+t('המספרים נמצאים בשלושת המקומות',
+  [HTTP_CONN_S, HTTP_READ_S, NATIVE_RETRY_MS].every(n => Number.isFinite(n)),
+  `${HTTP_CONN_S}s ${HTTP_READ_S}s ${NATIVE_RETRY_MS}ms`);
 // זה הלב: חיבור תקוע חייב להיכשל לפני שהשומר פורק את הנגן,
 // אחרת ExoPlayer לעולם לא מקבל הזדמנות לנסות שוב בעצמו.
 t('מגבלת הקריאה קצרה מהניסיון החוזר של הנגן',
@@ -696,14 +714,13 @@ t('מגבלת הקריאה קצרה מהניסיון החוזר של הנגן',
   `read ${HTTP_READ_S}s מול ניסיון חוזר ${NATIVE_RETRY_MS}ms`);
 t('ומגבלת החיבור קצרה אף יותר', HTTP_CONN_S < HTTP_READ_S,
   `connect ${HTTP_CONN_S}s < read ${HTTP_READ_S}s`);
-// וזה סוף ההטלת המטבע: הנגן מקבל את הניסיון השני שלו עד הסוף
-// לפני שהשער מחליף מנוע.
-t('השער למנוע מגיע אחרי הניסיון החוזר, לא יחד איתו',
-  ENGINE_GATE_MS > NATIVE_RETRY_MS,
-  `שער ${ENGINE_GATE_MS}ms מול ניסיון חוזר ${NATIVE_RETRY_MS}ms`);
-t('והוא אכן השעון שמשמש בפועל',
-  /\}, LIVE_NATIVE_ENGINE_MS\);/.test(ps)
-  && /var ENGINE_MS = \$\{LIVE_ENGINE_MS\};/.test(ps));
+// ושעון ה-12 שניות שהעביר מהנגן הנייטיבי לדפדפן איננו עוד:
+// בטלפון הדפדפן רץ ראשון (‎[BROWSER_FIRST_FOR_LIVE]‎), ולכן לנגן
+// הנייטיבי נשאר שעון אחד ויחיד — הניסיון החוזר שלו עצמו.
+t('אין יותר שעון שני על הנגן הנייטיבי',
+  !/LIVE_NATIVE_ENGINE_MS/.test(ps) && !/liveToBrowser/.test(ps));
+t('והשער שבתוך ה-HTML הוא שעון אחר לגמרי',
+  /var ENGINE_MS = \$\{LIVE_ENGINE_MS\};/.test(ps));
 // השער שבתוך ה-HTML של ה-WebView הוא שעון אחר לגמרי (מעבר בין
 // שלושת המנועים של הדפדפן), והוא לא השתנה.
 t('השער של שרשרת הדפדפן נשאר 12 שניות',
