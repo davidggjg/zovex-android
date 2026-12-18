@@ -114,5 +114,40 @@ console.log('\n5. מקרי קצה לא מפילים');
 t('בלי פריט', shareUrlFor(null), 'https://zovex.duckdns.org');
 t('בלי id ובלי slug', shareUrlFor({title: 'x'}), 'https://zovex.duckdns.org');
 
+
+// ── 6. סדרה שומרת על ה-slug שלה  [SERIES_KEEPS_ITS_SLUG] ──────────────
+//
+// דוד השווה שני קישורים לאותה סדרה:
+//
+//     באתר        /TheFlowerGirl
+//     באפליקציה  /%D7%A0%D7%A2%D7%A8%D7%AA-%D7%94%D7%A4%D7%A8%D7%97%D7%99%D7%9D
+//
+// ‎shareUrlFor‎ עצמה מעולם לא היתה הבעיה — שתי הבדיקות הראשונות
+// מריצות אותה על שני המקרים ומראות שהיא נותנת בדיוק את שתי
+// הכתובות האלה. כלומר ההבדל הוא במה שהגיע אליה, וזה פריט
+// הסדרה שנבנה ב-‎buildSeriesMap‎ — שלא העתיק את ‎custom_slug‎.
+console.log('\n6. סדרה שומרת על ה-slug שלה');
+t('עם slug — בדיוק הכתובת של האתר',
+  shareUrlFor({series_name: 'נערת הפרחים', custom_slug: 'TheFlowerGirl'}),
+  'https://zovex.duckdns.org/TheFlowerGirl');
+t('בלעדיו — בדיוק הכתובת שדוד ראה באפליקציה',
+  shareUrlFor({series_name: 'נערת הפרחים'}),
+  'https://zovex.duckdns.org/' +
+    '%D7%A0%D7%A2%D7%A8%D7%AA-%D7%94%D7%A4%D7%A8%D7%97%D7%99%D7%9D');
+
+const home = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
+const seriesMap = home.slice(home.indexOf('function buildSeriesMap'),
+                             home.indexOf('// ── MovieCard'));
+t('פריט הסדרה מעתיק את ה-slug',
+  /custom_slug: m\.custom_slug,/.test(seriesMap), true);
+// ורשת הביטחון: גם אם הקטלוג הקל יפסיק לשלוח את השדה, הרשומה
+// המלאה מביאה אותו, והשיתוף מעדיף אותו על הנפילה-אחורה.
+t('והרשומה המלאה משמשת רשת ביטחון',
+  /if \(full\.custom_slug\) setFetchedSlug\(full\.custom_slug\);/.test(home)
+  && /!item\.custom_slug && fetchedSlug \? \{\.\.\.item, custom_slug: fetchedSlug\}/
+       .test(home), true);
+t('ולסדרה בלי slug המשיכה הזו אכן יוצאת',
+  /\(item\.custom_slug \|\| !item\.series_name\)\) return;/.test(home), true);
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

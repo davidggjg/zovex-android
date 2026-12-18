@@ -405,13 +405,19 @@ function MovieDetailModal({
   // ב-lite מאותה סיבה (ראה _LITE_DROP בשרת).
   const [fetchedDesc, setFetchedDesc] = useState(null);
   const [fetchedCast, setFetchedCast] = useState(null);
+  // [SERIES_KEEPS_ITS_SLUG] רשת ביטחון: גם אם ‎/content/lite‎ יפסיק יום אחד
+  // לשלוח ‎custom_slug‎, הרשומה המלאה מ-‎/content/item/{id}‎ מחזיקה אותו.
+  const [fetchedSlug, setFetchedSlug] = useState(null);
   useEffect(() => {
     setFetchedDesc(null);
     setFetchedCast(null);
+    setFetchedSlug(null);
     if (!item) return;
     // דרוש fetch גם כשיש כבר description אבל אין עדיין cast (תוכן שנוסף
     // לפני התכונה) — ממשיכים רק אם *שניהם* כבר קיימים על הפריט עצמו.
-    if (item.description && item.cast) return;
+    // לסדרה בלי slug מושכים בכל מקרה: הקישור לשיתוף תלוי בו.
+    if (item.description && item.cast &&
+        (item.custom_slug || !item.series_name)) return;
     // לסדרה הפריט הוא פסאודו (id "series_..." בלי description); מושכים את
     // התיאור מהפרק הראשון האמיתי. לסרט — לפי ה-id של הפריט עצמו.
     let detailId = item.id;
@@ -425,6 +431,7 @@ function MovieDetailModal({
       if (!alive || !full) return;
       if (full.description) setFetchedDesc(full.description);
       if (Array.isArray(full.cast) && full.cast.length) setFetchedCast(full.cast);
+      if (full.custom_slug) setFetchedSlug(full.custom_slug);
     });
     return () => { alive = false; };
   }, [item, allMovies]);
@@ -473,9 +480,11 @@ function MovieDetailModal({
   // שמבלבלת את React ומייצרת התנהגות לא צפויה בדיוק במסך הזה.
   const onShare = useCallback(() => {
     if (!item) return;
-    const base = shareUrlFor(item);
+    const base = shareUrlFor(
+      !item.custom_slug && fetchedSlug ? {...item, custom_slug: fetchedSlug} : item,
+    );
     Share.share({message: `${displayTitle}\n${base}`}).catch(() => {});
-  }, [item, displayTitle]);
+  }, [item, displayTitle, fetchedSlug]);
 
   if (!item) return null;
   const firstEp = visibleEpisodes.length > 0 ? visibleEpisodes[0] : null;
@@ -1295,6 +1304,19 @@ function buildSeriesMap(movies) {
       year: m.year,
       description: m.description,
       category: dominant,
+      // ── [SERIES_KEEPS_ITS_SLUG] ──────────────────────────────────────
+      // דוד השווה שני קישורים לאותה סדרה:
+      //
+      //     באתר        /TheFlowerGirl
+      //     באפליקציה  /%D7%A0%D7%A2%D7%A8%D7%AA-%D7%94%D7%A4%D7%A8%D7%97%D7%99%D7%9D
+      //
+      // השני הוא ‎/נערת-הפרחים‎ מקודד. שניהם נפתחים, אבל השני
+      // מכוער — והסיבה היא כאן. שורת הסדרה בקטלוג אינה פריט
+      // אמיתי אלא פריט פסאודו שנבנה כאן מפרק לדוגמה, והוא העתיק
+      // עשרה שדות ולא את ‎custom_slug‎. ‎shareUrlFor‎ מחפש אותו, לא מוצא,
+      // ונופל לשם הסדרה בעברית — שהוא מה שרואים מקודד בכתובת.
+      // האתר מחזיק את הרשומה המלאה, ולכן אצלו ה-slug קיים.
+      custom_slug: m.custom_slug,
     };
   });
   return map;
