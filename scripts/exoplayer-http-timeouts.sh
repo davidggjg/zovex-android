@@ -34,8 +34,27 @@
 # אמיתיות. מרגע זה בקשה תקועה נכשלת, ExoPlayer מנסה שוב לפי
 # minLoadRetryCount, ואם גם זה נכשל — onError נורה והשרשרת שלנו עובדת.
 #
-# readTimeout הוא פער בין בייטים ולא תקרה לבקשה כולה, ולכן 20 שניות אינן
-# מגבילות סגמנט ארוך שזורם כרגיל; הן חותכות רק חיבור שבאמת שותק.
+# readTimeout הוא פער בין בייטים ולא תקרה לבקשה כולה, ולכן הוא אינו
+# מגביל סגמנט ארוך שזורם כרגיל; הוא חותך רק חיבור שבאמת שותק.
+#
+# ## למה המספרים ירדו מ-15/20 ל-6/10  [TIMEOUT_BEFORE_THE_GATE]
+#
+# דוד: "הוא נבנה מאפס ורק אחרי שהוא נבנה זה עובד... כמעט לחצי
+# מהשידורים זה ככה".
+#
+# 15 ו-20 היו **גדולים מהשומרים של האפליקציה עצמה** (12 שניות).
+# כלומר כשספק IPTV פותח חיבור ואז לא שולח בייטים — מה שקורה
+# כשמעירים ערוץ — OkHttp לא הספיק להיכשל לפני שהשומר שלנו פרק
+# את הנגן. ExoPlayer מעולם לא קיבל שגיאה, ולכן מעולם לא השתמש
+# ב-minLoadRetryCount שלו — הניסיון החוזר שלו, שפותח חיבור חדש,
+# והוא בדיוק מה שעובד. במקום זה נפלה ההחלרה של 12 השניות.
+#
+# עכשיו כתובת ששותקת נכשלת תוך 10 שניות לכל היותר, ExoPlayer מנסה
+# שוב בעצמו על חיבור חדש, והערוץ עולה בלי שאף שומר ייגע בו.
+#
+# 6 לחיבור: חיבור TCP למארח שעומד לא לוקח 6 שניות בשום מצב סביר.
+# 10 לקריאה: זרם תקין מעביר בייטים הרבה יותר תכוף; פער של 10
+# שניות בלי בייט אחד הוא חיבור תקוע, לא חיבור איטי.
 #
 # אם הקוד של החבילה השתנה — מזהיר ולא מפיל את הבנייה, כמו שאר הטלאים.
 set -euo pipefail
@@ -61,8 +80,8 @@ repl = (
     '// ZOVEX_HTTP_TIMEOUTS\n'
     '        val client = OkHttpClientProvider.getOkHttpClient()\n'
     '            .newBuilder()\n'
-    '            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)\n'
-    '            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)\n'
+    '            .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)\n'
+    '            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)\n'
     '            .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS)\n'
     '            .retryOnConnectionFailure(true)\n'
     '            .build()'
@@ -72,4 +91,4 @@ open(p, 'w', encoding='utf-8').write(s)
 PY
 
 grep -q "ZOVEX_HTTP_TIMEOUTS" "$F" || { echo "::warning::ההחלפה לא נתפסה"; exit 0; }
-echo "✓ HTTP: connect=15s read=20s write=20s (במקום אינסוף)"
+echo "✓ HTTP: connect=6s read=10s write=20s (במקום אינסוף)"

@@ -21,7 +21,8 @@ import {channelSources} from '../utils/liveSource';
 import {SITE_ORIGIN} from '../config/links';
 import {
   createLiveWatch, switchMessage, maxSwitches,
-  LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
+  LIVE_ENGINE_MS, LIVE_NATIVE_ENGINE_MS,
+  LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
   LIVE_TOAST_MS,
 } from '../utils/liveFailover';
 
@@ -1974,7 +1975,8 @@ export default function PlayerScreen({route, navigation}) {
     return () => { clearInterval(id); liveWatchRef.current = null; };
   }, [isLive, useNative, liveIdx]);
 
-  // [ENGINE_BEFORE_SOURCE] השער של 12 השניות, כמו באתר.
+  // [ENGINE_BEFORE_SOURCE] השער למעבר מנוע, כמו באתר.
+  // האורך עצמו הוא ‎LIVE_NATIVE_ENGINE_MS‎ — ראה ‎[ONE_CLOCK_NOT_TWO]‎ שם.
   //
   // זה לא כפילות של שומר-הסף שמעליו: שם 25 שניות מחליפות **מקור**,
   // וכאן 12 שניות מחליפות **מנוע** על אותו מקור בדיוק. מי שהצליח
@@ -1989,8 +1991,8 @@ export default function PlayerScreen({route, navigation}) {
     const id = setTimeout(() => {
       const w = liveWatchRef.current;
       if (w && w.state && w.state.moved) return;   // מתנגן — אין מה להחליף
-      liveToBrowser('לא התחיל תוך 12 שניות');
-    }, LIVE_ENGINE_MS);
+      liveToBrowser('לא התחיל בזמן');
+    }, LIVE_NATIVE_ENGINE_MS);
     return () => clearTimeout(id);
   }, [isTv, isLive, useNative, liveIdx, liveToBrowser]);
 

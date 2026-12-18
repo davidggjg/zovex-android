@@ -655,5 +655,59 @@ t('נפילת הקול (/vh) נשארה', /setAudioFix\(\{src: fixed, at\}\)/.te
 t('שומר-הזמן של הסרט (MID_PLAY_SPINNER) לא נגעו בו',
   /\[MID_PLAY_SPINNER\]/.test(read('src/components/NativePlayer.js')));
 
+
+// ── שעון אחד, לא שניים  [ONE_CLOCK_NOT_TWO] [TIMEOUT_BEFORE_THE_GATE] ──────
+//
+// דוד: "הוא נבנה מאפס ורק אחרי שהוא נבנה זה עובד... כמעט לחצי
+// מהשידורים זה ככה".
+//
+// שתי העובדות שגרמו לזה, ושתיהן חוצות קבצים — ולכן איש לא ראה
+// אותן בקריאה של קובץ אחד:
+//
+//   1. מגבלות הזמן של OkHttp (15/20 שניות) היו **גדולות** מהשער
+//      של 12 השניות. כתובת ששותקת לא הספיקה להיכשל, ExoPlayer
+//      לא קיבל שגיאה, ולכן לא השתמש בניסיון החוזר שלו עצמו.
+//   2. שני שומרים על אותן 12 השניות בדיוק: אחד בונה את הנגן
+//      מחדש, השני זורק אותו ועובר למנוע הדפדפן. הטלת מטבע.
+//
+// הבדיקות כאן הן על היחס בין המספרים, לא על המספרים עצמם:
+// את הערכים מותר לכוונן, את הסדר ביניהם אסור לשבור.
+console.log('\n14. שעון אחד, לא שניים');
+const _lf = read('src/utils/liveFailover.js');
+const _np = read('src/components/NativePlayer.js');
+const _sh = read('scripts/exoplayer-http-timeouts.sh');
+const _num = (src, re) => {
+  const m = src.match(re);
+  return m ? parseInt(m[1], 10) : NaN;
+};
+const HTTP_READ_S = _num(_sh, /\.readTimeout\((\d+), java/);
+const HTTP_CONN_S = _num(_sh, /\.connectTimeout\((\d+), java/);
+const NATIVE_RETRY_MS = _num(_np, /const LIVE_WAIT_MS = (\d+);/);
+const ENGINE_GATE_MS = _num(_lf, /export const LIVE_NATIVE_ENGINE_MS = (\d+);/);
+
+t('המספרים נמצאים בכל ארבעת המקומות',
+  [HTTP_CONN_S, HTTP_READ_S, NATIVE_RETRY_MS, ENGINE_GATE_MS]
+    .every(n => Number.isFinite(n)),
+  `${HTTP_CONN_S}s ${HTTP_READ_S}s ${NATIVE_RETRY_MS}ms ${ENGINE_GATE_MS}ms`);
+// זה הלב: חיבור תקוע חייב להיכשל לפני שהשומר פורק את הנגן,
+// אחרת ExoPlayer לעולם לא מקבל הזדמנות לנסות שוב בעצמו.
+t('מגבלת הקריאה קצרה מהניסיון החוזר של הנגן',
+  HTTP_READ_S * 1000 < NATIVE_RETRY_MS,
+  `read ${HTTP_READ_S}s מול ניסיון חוזר ${NATIVE_RETRY_MS}ms`);
+t('ומגבלת החיבור קצרה אף יותר', HTTP_CONN_S < HTTP_READ_S,
+  `connect ${HTTP_CONN_S}s < read ${HTTP_READ_S}s`);
+// וזה סוף ההטלת המטבע: הנגן מקבל את הניסיון השני שלו עד הסוף
+// לפני שהשער מחליף מנוע.
+t('השער למנוע מגיע אחרי הניסיון החוזר, לא יחד איתו',
+  ENGINE_GATE_MS > NATIVE_RETRY_MS,
+  `שער ${ENGINE_GATE_MS}ms מול ניסיון חוזר ${NATIVE_RETRY_MS}ms`);
+t('והוא אכן השעון שמשמש בפועל',
+  /\}, LIVE_NATIVE_ENGINE_MS\);/.test(ps)
+  && /var ENGINE_MS = \$\{LIVE_ENGINE_MS\};/.test(ps));
+// השער שבתוך ה-HTML של ה-WebView הוא שעון אחר לגמרי (מעבר בין
+// שלושת המנועים של הדפדפן), והוא לא השתנה.
+t('השער של שרשרת הדפדפן נשאר 12 שניות',
+  /export const LIVE_ENGINE_MS = 12000;/.test(_lf));
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
