@@ -2211,6 +2211,25 @@ export default function HomeScreen({navigation, route}) {
     cb?.();
   }, []);
 
+  // ── [X_MEANS_STAY] ה-✕ סוגר, ולא ממשיך ──────────────────────────────
+  //
+  // דוד: "אמרו לי, אמור במקום להיכנס להישאר איפה שאתה — למה
+  // איקס בכל זאת מכניס אותך לדף".
+  //
+  // כי ה-✕ קרא ל-‎handleDonationContinue‎, כלומר לאותה פונקציה בדיוק
+  // של "המשך לצפייה". שני כפתורים שנראים הפוכים ועושים אותו דבר.
+  //
+  // ב-✕ אין שום דו-משמעות — הוא סוגר את מה שנפתח ומשאיר אותך במקום.
+  // זו גם בדיוק מה ש"אחורה" עושה כאן (‎onRequestClose‎), ולכן עד עכשיו
+  // שתי הדרכים לסגור את אותו חלון נתנו שתי תוצאות שונות.
+  //
+  // "המשך לצפייה" לא נגע: מי שלא רוצה לתרום ממשיך דרכו, ובשלט
+  // ה-focus ממשיך לנחות עליו כדי שאף אחד לא ייתקע בחלון.
+  const cancelDonation = useCallback(() => {
+    setShowDonation(false);
+    donationCallback.current = null;
+  }, []);
+
   // Downloaded items are a flat "what you have offline" list (unlike the
   // online catalog's detail modal, they don't need a series/episode picker -
   // that would let you tap into episodes that were never actually
@@ -3559,11 +3578,12 @@ export default function HomeScreen({navigation, route}) {
         visible={showDonation}
         transparent
         animationType="fade"
-        onRequestClose={() => { setShowDonation(false); donationCallback.current = null; }}>
+        onRequestClose={cancelDonation}>
         <View style={styles.donOverlay}>
           <View style={styles.donCard}>
-            {/* X לסגירה — נגיש גם בשלט וגם באצבע, כדי שתמיד תהיה יציאה ברורה */}
-            <TvFocusable style={styles.donClose} onPress={handleDonationContinue}>
+            {/* X לסגירה — נגיש גם בשלט וגם באצבע, כדי שתמיד תהיה יציאה ברורה.
+                והוא סוגר בלבד — ראה ‎[X_MEANS_STAY]‎. */}
+            <TvFocusable style={styles.donClose} onPress={cancelDonation}>
               <Text style={styles.donCloseTxt}>✕</Text>
             </TvFocusable>
             <Text style={styles.donEmoji}>🎬</Text>

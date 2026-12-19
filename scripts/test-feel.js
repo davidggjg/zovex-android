@@ -69,5 +69,25 @@ console.log('\n6. הפריט הפעיל בסרגל נראה מבלי להתאמ�
 t('גלולה מאחורי הפעיל', /bottomNavItemActive: \{backgroundColor: colors\.focusTint\}/.test(home));
 t('ולא שקוף כמו קודם', !/bottomNavItemActive: \{backgroundColor: 'transparent'\}/.test(home));
 
+
+// ── ה-✕ סוגר, ולא ממשיך  [X_MEANS_STAY] ────────────────────────────
+//
+// דוד: "אמרו לי, אמור במקום להיכנס להישאר איפה שאתה — למה איקס
+// בכל זאת מכניס אותך לדף".
+//
+// כי ה-✕ קרא לאותה פונקציה של "המשך לצפייה". שלושת התנאים
+// כאן הם ההפרדה: ✕ ו"אחורה" מבטלים, ו"המשך" ממשיך.
+console.log('\nה-✕ סוגר, ולא ממשיך');
+t('ה-✕ מבטל',
+  /<TvFocusable style=\{styles\.donClose\} onPress=\{cancelDonation\}>/.test(home));
+t('"אחורה" עושה את אותו דבר בדיוק',
+  /onRequestClose=\{cancelDonation\}>/.test(home));
+t('והביטול באמת משאיר במקום',
+  /const cancelDonation = useCallback\(\(\) => \{\s*\n\s*setShowDonation\(false\);\s*\n\s*donationCallback\.current = null;\s*\n\s*\}, \[\]\);/
+    .test(home));
+t('"המשך לצפייה" לא נגע',
+  /onPress=\{handleDonationContinue\}>\s*\n\s*<Text style=\{styles\.donContinueTxt\}>המשך לצפייה<\/Text>/
+    .test(home));
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

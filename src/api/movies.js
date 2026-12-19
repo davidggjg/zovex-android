@@ -47,11 +47,28 @@ function once(key, run) {
 // just silently fails to load. Resolve any relative path against the main
 // site's origin here, once, at the data layer, so every screen gets a
 // working URL without needing to know about this quirk.
+//
+// ── [EVERY_RELATIVE_FORM] למה לא מסתפק לטפל בנתיב שמתחיל ב-/ ────
+//
+// דוד: "יש כמה שידורים שמראה שאין להם פוסטר אבל אם אני הולך
+// לאתר יש פוסטר".
+//
+// הדפדפן פותר **כל** כתובת יחסית מול המקור של הדף, לא רק
+// כזו שמתחילה ב-‎/‎. ‎live-logos/kan11.png‎, ‎./logo.png‎ ו-‎//cdn/x.png‎
+// כולן עובדות שם וכולן חזרו מכאן כמו שהן — ו-‎<Image>‎ של React
+// Native פשוט לא מצייר אותן, בלי שגיאה ובלי רמז. משם "אין פוסטר".
+//
+// עכשיו כל צורה שאינה כתובת מלאה נפתרת מול המקור של האתר, בדיוק
+// כמו שהדפדפן עושה. ‎data:‎ ו-‎file:‎ נשארים כמו שהם: הראשון הוא
+// התמונה עצמה, והשני הוא קובץ שכבר ירד למכשיר.
 function resolveImage(url) {
   if (!url) return url;
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  if (url.startsWith('/')) return MAIN_SITE_ORIGIN + url;
-  return url;
+  const u = String(url).trim();
+  if (!u) return url;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;   // http: https: data: file: …
+  if (u.startsWith('//')) return 'https:' + u;    // פרוטוקול לפי הדף
+  if (u.startsWith('/')) return MAIN_SITE_ORIGIN + u;
+  return MAIN_SITE_ORIGIN + '/' + u.replace(/^\.?\/+/, '');
 }
 
 // במקום, ולא ‎map‎ עם העתק.
@@ -64,7 +81,11 @@ function resolveImage(url) {
 function _mapImages(raw) {
   for (let i = 0; i < raw.length; i++) {
     const m = raw[i];
-    if (m && m.thumbnail_url) m.thumbnail_url = resolveImage(m.thumbnail_url);
+    if (!m) continue;
+    if (m.thumbnail_url) m.thumbnail_url = resolveImage(m.thumbnail_url);
+    // [EVERY_RELATIVE_FORM] גם הרקע: הבאנר במסך הבית מצייר אותו
+    // ישירות, ועד עכשיו איש לא פתר אותו בכלל.
+    if (m.backdrop_url) m.backdrop_url = resolveImage(m.backdrop_url);
   }
   return raw;
 }
@@ -123,6 +144,7 @@ export async function fetchItemDetail(id) {
     if (!res.ok) throw new Error('fetch failed');
     const m = await res.json();
     if (m && m.thumbnail_url) m.thumbnail_url = resolveImage(m.thumbnail_url);
+    if (m && m.backdrop_url) m.backdrop_url = resolveImage(m.backdrop_url);
     return m;
   } catch {
     return null;
@@ -317,7 +339,7 @@ export async function fetchFavoriteIds(userId) {
 // לכיבוי בדיקת העדכונים: הוא היה 1.0.42 מול 1.0.43 בבנייה, והשרת הכריז
 // על 1.0.41 — כלומר כל משתמש נענה "אתה מעודכן" לנצח.
 // שלב check-version-sync ב-build-apk.yml מפיל את הבנייה אם השניים נפרדים.
-export const APP_VERSION = '1.0.125';
+export const APP_VERSION = '1.0.126';
 
 export async function sendFeedback({userId, name, email, text, kind}) {
   if (!userId || !text) return false;

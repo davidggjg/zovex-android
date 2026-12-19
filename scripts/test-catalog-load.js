@@ -153,6 +153,44 @@ const reset = () => { hits = []; release = []; api.clearCache(); };
   t('ולא שתי השלמות במקביל',
     /if \(hydratingRef\.current\) return;/.test(home), true);
 
+  // ── 7. כל צורה של כתובת תמונה  [EVERY_RELATIVE_FORM] ────────────────
+  //
+  // דוד: "יש כמה שידורים שמראה שאין להם פוסטר אבל אם אני הולך
+  // לאתר יש פוסטר". הדפדפן פותר כל כתובת יחסית מול המקור
+  // שלו; אנחנו פתרנו רק כזו שמתחילה ב-/ והחזרנו את השאר כמו שהן.
+  console.log('\n7. כל צורה של כתובת תמונה');
+  reset();
+  const SITE = 'https://zovex.duckdns.org';
+  const imgs = [
+    {thumbnail_url: '/zovex/live-logos/kan11.png'},   // מהשורש — עבד גם קודם
+    {thumbnail_url: 'live-logos/kan11.png'},          // בלי לוכסן — לא עבד
+    {thumbnail_url: './logo.png'},                    // יחסי מפורש — לא עבד
+    {thumbnail_url: '//cdn.example.com/x.png'},       // לפי הדף — לא עבד
+    {thumbnail_url: 'https://x/p.png'},               // מלאה — לא נוגעים
+    {thumbnail_url: 'data:image/png;base64,AAA'},     // התמונה עצמה
+    {thumbnail_url: 'file:///data/x.png'},            // קובץ שירד למכשיר
+  ];
+  global.fetch = async () => ({
+    ok: true, status: 200, headers: {get: () => '1'}, json: async () => imgs,
+  });
+  const got7 = (await api.fetchMovies()).map(m => m.thumbnail_url);
+  t('מהשורש', got7[0], SITE + '/zovex/live-logos/kan11.png');
+  t('בלי לוכסן בהתחלה', got7[1], SITE + '/live-logos/kan11.png');
+  t('יחסי מפורש', got7[2], SITE + '/logo.png');
+  t('לפי הדף', got7[3], 'https://cdn.example.com/x.png');
+  t('כתובת מלאה לא נגעה', got7[4], 'https://x/p.png');
+  t('data: לא נגע', got7[5], 'data:image/png;base64,AAA');
+  t('file: לא נגע', got7[6], 'file:///data/x.png');
+
+  // הרקע של הבאנר מצוייר ישירות במסך הבית, ועד עכשיו איש לא פתר אותו.
+  reset();
+  global.fetch = async () => ({
+    ok: true, status: 200, headers: {get: () => '1'},
+    json: async () => [{backdrop_url: 'art/wide.jpg'}],
+  });
+  t('גם רקע הבאנר נפתר',
+    (await api.fetchMovies())[0].backdrop_url, SITE + '/art/wide.jpg');
+
   console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
   process.exit(fail === 0 ? 0 : 1);
 })();
