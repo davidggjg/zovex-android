@@ -7,6 +7,7 @@ import {colors} from '../theme/tokens';
 import {APP_VERSION} from '../api/movies';
 import {getPictureSize, setPictureSize, PICTURE_SIZES, PICTURE_LABEL,
         PICTURE_DEFAULT} from '../utils/tvPicture';
+import {getPlayerDiag, setPlayerDiag} from '../utils/playerDiag';
 import {TV_SCALE, TV_W, TV_H, IS_TV} from '../theme/tvScale';
 import {IS_TV_EMULATED} from '../theme/isTv';
 
@@ -30,6 +31,9 @@ export default function SettingsScreen({navigation}) {
   // [TV_PICTURE_SIZE] גודל התמונה בנגן. טלוויזיה בלבד; ראה utils/tvPicture.
   const [pic, setPic] = useState(PICTURE_DEFAULT);
   useEffect(() => { getPictureSize().then(setPic); }, []);
+  // [PLAYER_DIAG] חלונית אבחון בנגן. ראה utils/playerDiag.
+  const [diag, setDiag] = useState(false);
+  useEffect(() => { getPlayerDiag().then(setDiag); }, []);
   const refreshZv = React.useCallback(() => {
     ZvAuth?.status?.().then(setZv).catch(() => {});
   }, []);
@@ -149,6 +153,28 @@ export default function SettingsScreen({navigation}) {
             </View>
           </>
         )}
+
+        {/* ── [PLAYER_DIAG] אבחון הנגן ────────────────────────────────
+            דווח: "זה נפעל אחרי 20 שניות אחרי שכמה נגנים נשברים". שרשרת
+            הנפילה-אחורה היא שבע מדרגות, וכל אחת לוקחת זמן אחר ונדרכת
+            מסיבה אחרת — בלי לדעת איזו מהן רצה כל תיקון הוא ניחוש.
+            החלונית כבר קיימת בנגן; עד עכשיו היא פשוט לא נדלקה בטלפון. */}
+        <Text style={s.section}>אבחון הנגן</Text>
+        <View style={s.card}>
+          <TvFocusable style={s.row}
+            onPress={() => { const v = !diag; setDiag(v); setPlayerDiag(v); }}>
+            <Text style={[s.rowTxt, diag && s.rowTxtSel]}>
+              הצג פרטי אבחון על הסרט
+            </Text>
+            <Text style={s.check}>{diag ? '✓' : ''}</Text>
+          </TvFocusable>
+        </View>
+        <Text style={s.hint}>
+          מדליק שורות קטנות בפינת הנגן: איזה מסלול מנגן (stream / vt / vh),
+          אילו רצועות קול ווידאו נמצאו, קודי שגיאה, ובכמה שניות מההתחלה כל
+          דבר קרה. אם סרט נפתח לאט או נשבר — הדליקו, פתחו אותו, וצלמו את
+          המסך. בשגרה אפשר להשאיר כבוי.
+        </Text>
 
         {/* ── [TV_PICTURE_SIZE] גודל התמונה בנגן ──────────────────────
             טלוויזיות רבות חותכות 3%–5% משולי התמונה, וכתוביות צרובות

@@ -13,6 +13,7 @@ import {saveProgress, saveHistory, loadProgress} from '../api/movies';
 // בכוונה — הוא נטען עצלנית (require) רק אחרי שווידאנו GMS, כדי שעל מכשירים בלי
 // Google Play Services המודול של Cast לא ייטען בכלל.
 import SHAKA_PLAYER_SOURCE from '../assets/shakaPlayerSource';
+import {getPlayerDiag} from '../utils/playerDiag';
 import HLS_JS_SOURCE from '../assets/hlsJsSource';
 import {TG_PROXY, TG_CHANNELS, cleanVideoRef} from '../utils/videoSource';
 import {nextEpLead, NEXT_EP_MIN_LEAD, NEXT_EP_MAX_LEAD, NEXT_EP_LEAD_RATIO} from '../utils/nextEpLead';
@@ -1935,6 +1936,11 @@ export default function PlayerScreen({route, navigation}) {
   // נפילה-אחורה של סוג הזרם. הנגן השני היה מימוש כפול, ולכן נמחק.
   // מיקום התחלה לנגן הנייטיב: startTime מפורש, אחרת "המשך צפייה" שנטען מהשרת.
   const [nativeStart, setNativeStart] = useState(startTime || 0);
+  // [PLAYER_DIAG] חלונית האבחון. ‎debug={false}‎ היה כתוב קשיח כאן, כלומר
+  // בטלפון היא לא נדלקה אף פעם — ושם בדיוק נבדקות התקלות. עכשיו זו
+  // הגדרה בהגדרות, כבויה כברירת מחדל.
+  const [diagOn, setDiagOn] = useState(false);
+  useEffect(() => { getPlayerDiag().then(setDiagOn).catch(() => {}); }, []);
   // אין כאן עוד מסך שגיאה משלנו: כשהנייטיב נכשל הוא נופל ל-WebView,
   // ואם גם הוא נכשל הוא מציג הודעה משלו מתוך ה-HTML — עם האבחנה
   // (shaka/hls וקוד השגיאה), שמועילה יותר מ"הניגון נכשל" גנרי.
@@ -2192,7 +2198,7 @@ export default function PlayerScreen({route, navigation}) {
           isLive={isLive}
           // כבוי. שורת האבחון עשתה את שלה — הקול עובד — ואין סיבה שצופה
           // יראה שמות קודקים על המסך.
-          debug={false}
+          debug={diagOn}
           onClose={() => navigation.goBack()}
           onNext={goNextEpisode}
           onPlayingChange={v => {
@@ -2318,7 +2324,7 @@ export default function PlayerScreen({route, navigation}) {
           startTime={audioFix ? audioFix.at
                    : vtFix ? vtFix.at
                    : nativeAudio ? nativeAudio.at : nativeStart}
-          debug={!!nativeAudio}
+          debug={diagOn || !!nativeAudio}
           // [LIVE_FAILOVER] בטלוויזיה הפקדים הם של ExoPlayer, ולכן העצירה
           // מגיעה משם ולא מאיתנו. אותו כלל: עצירה אינה תקיעה.
           onPlayingChange={v => {

@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import {nextEpLead} from '../utils/nextEpLead';
+import {seekTargetFor} from '../utils/seekBar';
 // ExoPlayer. ניסיון המעבר ל-libVLC בוטל: הוא הקריס בלחיצה על פליי, וגם
 // אחרי שאותר ותוקן בו באג אמיתי (ראה scripts/fix-vlc-autoplay-crash.sh)
 // הוא קרס שוב. בלי adb אין דרך לנפות קריסה נייטיבית בלי לנחש, וכל ניחוש
@@ -16,7 +17,7 @@ import {nextEpLead} from '../utils/nextEpLead';
 // נפילה ל-/vt, שממיר בשרת עם ffmpeg. ראה vtFallbackSrc למטה.
 import Video from 'react-native-video';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
-import {buildStreamSource, variantCount} from '../utils/liveSource';
+import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 
 // נגן נייטיב עם הפקדים **שלנו**.
@@ -236,6 +237,18 @@ export default function NativePlayer({
   const [shown, setShown] = useState(true);
   const [barW, setBarW] = useState(1);
   const [diag, setDiag] = useState(debug ? 'פותח את הקובץ…' : '');
+  // ── [PLAYER_DIAG] חותמת זמן על כל שורה ─────────────────────────────────
+  //
+  // "זה נפעל אחרי 20 שניות אחרי שכמה נגנים נשברים" — השאלה היא איפה
+  // נבלעות 20 השניות, ושורות בלי זמן לא עונות עליה. עם ‎+Ns‎ לפני כל
+  // שורה, צילום מסך אחד מראה את כל ציר הזמן: מתי המקור נמסר, מתי
+  // ExoPlayer דיווח ‎onLoad‎, כמה זמן ישב כל שומר-זמן, ומה נכשל בדרך.
+  const t0 = useRef(Date.now());
+  const note = useCallback(line => {
+    if (!debug) return;
+    const dt = ((Date.now() - t0.current) / 1000).toFixed(1);
+    setDiag(d => `${d}\n+${dt}ש ${line}`);
+  }, [debug]);
   // בזמן גרירה לא נותנים ל-onProgress לדרוס את המיקום שהאצבע קובעת,
   // אחרת הנקודה קופצת אחורה כל שלוש שניות תוך כדי הגרירה.
   const dragging = useRef(false);
@@ -340,23 +353,55 @@ export default function NativePlayer({
 
   // סרגל ההתקדמות. PanResponder ולא Slider חיצוני — אין ספריית slider
   // בפרויקט, והוספת תלות בשביל פס אחד לא מוצדקת.
+  //
+  // ── [SEEK_WITHOUT_DURATION] למה כל נגיעה בפס החזירה לאפס ───────────────
+  //
+  // דוד: "סרט רגיל mp4 במקור פתאום עושה לי בעיות, אני מעביר קצת וחוזר
+  // לי לאפס".
+  //
+  // זה לא היה הקובץ ולא הרשת. שלושת המטפלים חישבו את היעד כ-
+  // ‎f * (durRef.current || 0)‎ — וכשהאורך אינו ידוע ‎durRef.current‎ הוא
+  // **0**, ולכן כל ערך של ‎f‎ נותן 0. כלומר גרירה לאמצע, גרירה לסוף,
+  // ואפילו הקשה בודדת על הפס (‎onStartShouldSetPanResponder‎ החזיר תמיד
+  // true) — כולן ‎seekTo(0)‎. הסרט קפץ להתחלה, וזה נראה בדיוק כמו נגן
+  // שבור.
+  //
+  // ומתי האורך אינו ידוע: תמיד בשניות שלפני ‎onLoad‎, וברציפות בכל זרם
+  // שמוגש בלי אורך — קובץ פרוגרסיבי בלי ‎Content-Length‎, המרה חיה
+  // (‎/vt‎) שהפלייליסט שלה גדל תוך כדי, או פריט ש-‎/vodinfo‎ עוד לא ענה
+  // עליו (חמש שניות, ולפעמים נכשל). מכאן ה"פתאום": אותו סרט בדיוק
+  // מתנהג אחרת לפי מה שהשרת הספיק להחזיר.
+  //
+  // נגן ה-WebView שבאותו מסך **כבר** מוגן מזה: ‎doSeek‎ שם פותח ב-
+  // ‎var dur=usableDur(vid); if(!dur)return;‎ (חפש ‎usableDur‎
+  // ב-PlayerScreen). רק הנגן הנייטיבי נשאר בלי הבדיקה הזאת, ולכן
+  // התקלה הופיעה בנגן אחד ולא בשני — על אותו קובץ.
+  //
+  // התיקון: בלי אורך אין גרירה בכלל. לא נתפסת המחווה, לא זזה הנקודה,
+  // ולא נשלחת בקשת דילוג. הדילוגים של ±10 ממשיכים לעבוד כרגיל — הם
+  // יחסיים למיקום הנוכחי ולא לאורך, ולכן מעולם לא היו תלויים בו.
   const pan = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      // המחווה לא נתפסת בכלל בלי אורך — כך גם הקשה בודדת על הפס אינה
+      // דילוג, והמגע עובר הלאה במקום להיבלע.
+      onStartShouldSetPanResponder: () => durRef.current > 0,
+      onMoveShouldSetPanResponder: () => durRef.current > 0,
       onPanResponderGrant: e => {
+        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        if (at == null) return;
         dragging.current = true;
-        const f = Math.max(0, Math.min(1, e.nativeEvent.locationX / barWRef.current));
-        setPos(f * (durRef.current || 0));
+        setPos(at);
       },
       onPanResponderMove: e => {
-        const f = Math.max(0, Math.min(1, e.nativeEvent.locationX / barWRef.current));
-        setPos(f * (durRef.current || 0));
+        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        if (at == null) return;
+        setPos(at);
       },
       onPanResponderRelease: e => {
-        const f = Math.max(0, Math.min(1, e.nativeEvent.locationX / barWRef.current));
         dragging.current = false;
-        seekTo(f * (durRef.current || 0));
+        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        if (at == null) return;
+        seekTo(at);
         poke();
       },
       onPanResponderTerminate: () => { dragging.current = false; },
@@ -424,15 +469,18 @@ export default function NativePlayer({
         // כבר ניסינו פעם אחת — מוותרים ומעבירים לנגן הבא בשרשרת.
         // בסרט זה מה שמוביל ל-‎/vt‎, כלומר להמרה בשרת, במקום לספינר נצחי.
         setLiveMsg('מחליף נגן…');
+        note(`שומר-הזמן פג פעמיים (${isLive ? LIVE_WAIT_MS : VOD_WAIT_MS}ms) — מוותר`);
         onErrorRef.current && onErrorRef.current({watchdog: true});
         return;
       }
       if (isLive) liveRetried.current = true;
       else vodRetried.current = true;
+      note(`שומר-הזמן פג (${isLive ? LIVE_WAIT_MS : VOD_WAIT_MS}ms) — בונה מחדש`);
       setReady(false);
       setRetryKey(k => k + 1);
     }, isLive ? LIVE_WAIT_MS : VOD_WAIT_MS);
     return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, ready, retryKey]);
 
   const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
@@ -518,6 +566,9 @@ export default function NativePlayer({
           }, PLAY_SYNC_MS);
         }}
         onLoad={d => {
+          // [PLAYER_DIAG] הרגע שבו ExoPlayer באמת פתח את הקובץ. ההפרש בינו
+          // לבין 0 הוא "כמה זמן לקח להתחיל", והוא הנתון שחסר.
+          note(`נפתח · אורך ${Math.round(d?.duration || 0)}ש`);
           setReady(true);
           markBuffering(false);
           const dd = d?.duration || 0;
@@ -606,14 +657,14 @@ export default function NativePlayer({
           // קודם לכל השאר: אין טעם בניסיון חוזר, בהחלפת מפענח או בהמרה
           // בשרת כשהזרם פשוט הוגש לנגן בסוג הלא נכון.
           if (srcVariant + 1 < variantCount(curSrc, isLive)) {
-            if (debug) setDiag(d => `${d}\nמחליף סוג זרם (${srcVariant + 1})`);
+            note(`מחליף סוג זרם (${srcVariant + 1}) — ${variantLabel(curSrc, srcVariant + 1, isLive)}`);
             setReady(false);
             setSrcVariant(v => v + 1);
             return;
           }
           if (isLive && !liveRetried.current) {
             liveRetried.current = true;
-            if (debug) setDiag(d => `${d}\nשידור חי: ניסיון חוזר`);
+            note('שידור חי: ניסיון חוזר');
             setReady(false);
             setRetryKey(k => k + 1);
             return;
@@ -628,11 +679,9 @@ export default function NativePlayer({
             ioRetries.current += 1;
             lastErrPos.current = posRef.current || 0;
             resumeFromRef.current = posRef.current || 0;
-            if (debug) {
-              setDiag(d => `${d}\nתקלת רשת (${_code}) — ניסיון ` +
-                `${ioRetries.current}/${MAX_IO_RETRIES} מ-` +
-                `${Math.floor(resumeFromRef.current)}ש'`);
-            }
+            note(`תקלת רשת (${_code}) — ניסיון ` +
+                 `${ioRetries.current}/${MAX_IO_RETRIES} מ-` +
+                 `${Math.floor(resumeFromRef.current)}ש'`);
             setReady(false);
             setRetryKey(k => k + 1);
             return;
@@ -643,7 +692,7 @@ export default function NativePlayer({
           if (!vtSrc) {
             const alt = vtFallbackSrc(src);
             if (alt) {
-              if (debug) setDiag(d => `${d}\nנפילה ל-/vt`);
+              note('נפילה ל-/vt (המרה בשרת)');
               setVtSrc(alt);
               // ה-key חייב להשתנות יחד עם המקור. ExoPlayer ממשיך עם
               // המקור הישן כשהוא מקבל source חדש בלבד — זה מתועד כאן
@@ -657,9 +706,9 @@ export default function NativePlayer({
               return;
             }
           }
-          if (debug) {
+          {
             const x = e?.error || {};
-            setDiag(d => `${d}\nשגיאה: ${x.errorCode || ''} ` +
+            note(`שגיאה: ${x.errorCode || ''} ` +
               `${x.errorString || x.errorException || JSON.stringify(x).slice(0, 160)}`);
           }
           onError && onError(e);
@@ -792,7 +841,8 @@ export default function NativePlayer({
 
           <View style={styles.bottombar} pointerEvents="box-none">
             {!isLive && (
-              <View style={styles.progwrap} {...pan.panHandlers}
+              <View style={[styles.progwrap, !(dur > 0) && styles.progwrapOff]}
+                {...pan.panHandlers}
                 onLayout={e => { barWRef.current = e.nativeEvent.layout.width || 1;
                                  setBarW(barWRef.current); }}>
                 {/* pinLeft: הפס והנקודה נמדדים מהקצה השמאלי הפיזי. תחת היפוך
@@ -965,6 +1015,9 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 20, paddingTop: 30, paddingBottom: 18,
     backgroundColor: 'rgba(0,0,0,0.45)'},
   progwrap: {paddingVertical: 10, marginBottom: 6},
+  // [SEEK_WITHOUT_DURATION] בלי אורך אין לאן לגרור, והפס עומם כדי
+  // שלא ייראה כמו פקד שלא מגיב. הוא חוזר לעצמו ברגע שהאורך ידוע.
+  progwrapOff: {opacity: 0.35},
   track: {height: 3, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.25)',
     justifyContent: 'center'},
   // left נקבע ב-render דרך pinLeft — ראה ההערה שם.
