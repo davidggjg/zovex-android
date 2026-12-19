@@ -1524,6 +1524,12 @@ export default function HomeScreen({navigation, route}) {
   const [category, setCategory] = useState('הכל');
   const [detailItem, setDetailItem] = useState(null);
   const [liveChannel, setLiveChannel] = useState(null);   // דף הערוץ החי הפתוח
+  // ── [TV_BACK_OPENS_CATEGORIES] ───────────────────────────────────────
+  // ‎tvMenuOpen‎ = הסמן נמצא ברצועת הקטגוריות. ‎tvMenuGrab‎ = מונה; כל
+  // העלאה שלו מושכת את ה-focus לרצועה. מונה ולא בוליאני כי הפעולה
+  // חוזרת — ראה grabFocusNow בצד הנייטיב.
+  const [tvMenuOpen, setTvMenuOpen] = useState(false);
+  const [tvMenuGrab, setTvMenuGrab] = useState(0);
   // חיפוש בטלוויזיה: המרובע נעצר על העטיפה, ולחיצה מרכזית מרימה את החסימה
   // ומעבירה focus לתיבה — כך המקלדת נפתחת דרך RN, שאמין יותר מפתיחה ידנית.
   const searchRef = useRef(null);
@@ -2151,16 +2157,35 @@ export default function HomeScreen({navigation, route}) {
       // ורק לחיצה נוספת מנקה את מה שהוקלד.
       if (searchTyping) { setSearchTyping(false); return true; }
       if (search) { clearSearch(); return true; }
+      // ── [TV_BACK_OPENS_CATEGORIES] אחורה = תפריט הקטגוריות ───────────
+      //
+      // זו הדרך להגיע לקטגוריות מכל מקום בתוכן. החץ ימינה לא יכול לעשות
+      // את זה — הרצועה בקצה הימני והשורות רצות שמאלה-ימינה, ולכן היעד
+      // הקרוב ימינה הוא תמיד הכרטיס הבא ולא התפריט (ההסבר המלא
+      // ב-TvSidebar). "אחורה" קיים על כל שלט וזו הדרך המקובלת בכל
+      // אפליקציית טלוויזיה.
+      //
+      // מה שירד כאן בטלוויזיה הוא איפוס הקטגוריה ל"הכל". הוא לא נעלם —
+      // "הכל" הוא הפריט הראשון בתפריט שנפתח עכשיו, כלומר לחיצה אחת
+      // משם — ובמקומו יש עכשיו תפריט שרואים בו איפה עומדים. איפוס שקט
+      // של הקטגוריה הוא ממילא לא מה שמצפים מ"אחורה".
+      //
+      // כשהסמן כבר ברצועה, "אחורה" הוא שאלת היציאה כמו קודם: אחרת
+      // הלחיצה השנייה לא עושה כלום ונראית כמו שלט תקוע. אנדרואיד סוגר
+      // את האפליקציה בלחיצה אחת בלי אזהרה, ולכן שואלים קודם.
+      if (IS_TV) {
+        if (!tvMenuOpen) { setTvMenuGrab(v => v + 1); return true; }
+        setShowExit(true);
+        return true;
+      }
       if (category !== 'הכל') { setCategory('הכל'); return true; }
-      // אין יותר מה לסגור — כאן אנדרואיד סוגר את האפליקציה. בטלוויזיה זה קורה
-      // בלחיצה אחת על השלט, בלי שום אזהרה, ולכן צופים נזרקו החוצה באמצע. שואלים
-      // קודם. בטלפון משאירים את התנהגות ה"אחורה" הרגילה שמשתמשים מצפים לה.
-      if (IS_TV) { setShowExit(true); return true; }
+      // אין יותר מה לסגור — בטלפון זו התנהגות ה"אחורה" הרגילה שמשתמשים
+      // מצפים לה, ולכן מחזירים את ההחלטה לאנדרואיד.
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile, showSupportPage]);
+  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile, showSupportPage, tvMenuOpen]);
 
   // יציב, כי FreeBar עטוף ב-memo: פונקציה חדשה בכל רינדור הייתה מבטלת
   // את ה-memo ומצייר את הסרגל מחדש בכל לחיצה ובכל שינוי חיפוש.
@@ -3518,6 +3543,8 @@ export default function HomeScreen({navigation, route}) {
           categories={allCategories}
           current={category}
           catName={catName}
+          grab={tvMenuGrab}
+          onOpenChange={setTvMenuOpen}
           onPick={c => { setCategory(c); clearSearchRef.current?.(); }}
         />
       )}

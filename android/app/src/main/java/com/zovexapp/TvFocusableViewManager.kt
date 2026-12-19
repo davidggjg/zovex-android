@@ -304,6 +304,33 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
         tryFocusSoon()
     }
 
+    /** ── [TV_BACK_OPENS_CATEGORIES] בקשה חוזרת, לא חד-פעמית ──────────
+     *
+     *  ‎requestFocusWhenReady‎ ו-‎requestFocusTakeover‎ שתיהן נעולות ב-
+     *  ‎initialFocusDone‎, וזה נכון בשבילן: הן אומרות "התחל כאן", וכל
+     *  הרכבה מחדש של תא ב-FlatList הייתה גונבת את הסמן בלעדיהן.
+     *
+     *  כאן הבקשה היא אחרת לגמרי — המשתמש לחץ "אחורה" **עכשיו** כדי
+     *  להגיע לתפריט הקטגוריות, והוא יעשה את זה שוב ושוב. לכן אין כאן
+     *  נעילה, ובמקומה מונה: אותו ערך לא פועל פעמיים (רינדור מחדש של
+     *  React שולח את הפרופ שוב), וכל ערך חדש פועל.
+     *
+     *  ‎takeover = true‎ הכרחי: בלעדיו ‎someoneElseHasIt‎ מוצא שהכרטיס
+     *  שבתוכן מחזיק focus — מחזיק אמיתי, מלפני הרבה יותר מ-
+     *  ‎INITIAL_FOCUS_GRACE_MS‎ — ומוותר. זו בדיוק הנקודה: כאן *צריך*
+     *  לקחת ממנו, כי זה מה שהמשתמש ביקש.
+     */
+    private var grabSeq = 0
+
+    fun grabFocusNow(seq: Int) {
+        if (seq <= 0 || seq == grabSeq) return
+        grabSeq = seq
+        focusWanted = true
+        focusTries = 0
+        takeover = true
+        tryFocusSoon()
+    }
+
     /** ליציאה ממצב הקלדה: שם הבקשה היא כן "תחזיר אליי", ולכן היא מפורשת. */
     fun requestFocusBack() {
         focusWanted = true
@@ -442,6 +469,14 @@ class TvFocusableViewManager : ViewGroupManager<TvFocusableView>() {
     @ReactProp(name = "focusNow")
     fun setFocusNow(view: TvFocusableView, v: Boolean) {
         if (v) view.requestFocusTakeover()
+    }
+
+    /** מונה: כל ערך חדש וגדול מאפס לוקח את ה-focus לכאן, שוב ושוב.
+     *  ראה grabFocusNow. משמש את "אחורה" בטלוויזיה כדי להגיע לתפריט
+     *  הקטגוריות מכל מקום בתוכן. */
+    @ReactProp(name = "grabFocus", defaultInt = 0)
+    fun setGrabFocus(view: TvFocusableView, v: Int) {
+        view.grabFocusNow(v)
     }
 
     /** חוסם יציאה של החצים מקבוצת האחים — ראה trapFocus. */

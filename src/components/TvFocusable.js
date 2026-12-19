@@ -28,6 +28,11 @@ export default function TvFocusable({
   // הנייטיב. hasFocus פירושו "התחל כאן" ומוותר למחזיק קיים; focusNow
   // פירושו "קח", וזה מה שבורר שהמשתמש פתח עכשיו צריך.
   focusNow = false,
+  // [TV_BACK_OPENS_CATEGORIES] מונה: כל ערך חדש לוקח את ה-focus לכאן.
+  // ‎hasFocus‎ ו-‎focusNow‎ שתיהן חד-פעמיות לכל תצוגה (ראה
+  // ‎initialFocusDone‎ בצד הנייטיב), ולכן אף אחת מהן לא יכולה לשרת
+  // פעולה שהמשתמש חוזר עליה — כמו "אחורה" שמחזיר לתפריט הקטגוריות.
+  grabFocus = 0,
   // חוסם יציאה של החצים מקבוצת האחים — חובה בכל שכבה מודאלית, כי
   // חיפוש ה-focus של אנדרואיד גאומטרי ולא מתחשב ב-zIndex.
   trapFocus = false,
@@ -71,6 +76,7 @@ export default function TvFocusable({
         style={[style, needsJs && focused && focusStyle]}
         hasFocus={hasFocus}
         focusNow={focusNow}
+        grabFocus={grabFocus}
         trapFocus={trapFocus}
         reportFocus={needsJs}
         dimUnfocused={dimUnfocused}

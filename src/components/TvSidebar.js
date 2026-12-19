@@ -20,6 +20,27 @@
 // translateX כל האנימציה יושבת על ה-thread של ה-UI ולא נוגעת ב-JS בכלל.
 // הרוחב קבוע תמיד; מה שזז זה המיקום.
 //
+// ── [TV_BACK_OPENS_CATEGORIES] למה חץ לבד לא הספיק ─────────────────────
+//
+// דוד: "טלוויזיה זה זוועתי, מסובך מאוד מאוד להגיע לקטגוריות... צריך להגיע
+// לאיזה מקום ספציפי ואז משם ללחוץ".
+//
+// וזה היה נכון, והסיבה גאומטרית. הרצועה יושבת בקצה **הימני** של המסך,
+// אבל השורות האופקיות רצות משמאל לימין (מנוע הפריסה נעול על LTR — ראה
+// i18n/lockLayoutDirection), כלומר הכרטיס הראשון הוא השמאלי ביותר. ועל
+// טלוויזיה ‎removeClippedSubviews‎ כבוי בכוונה, ולכן כל כרטיס בשורה מחובר
+// לעץ הנייטיבי — גם זה שנמצא 400 מקומות מכאן.
+//
+// חיפוש ה-focus של אנדרואיד בוחר את היעד **הקרוב ביותר** בכיוון. לחיצה
+// ימינה מהכרטיס הראשון מוצאת תמיד את הכרטיס הבא, לא את הרצועה. הרצועה
+// היא היעד הימני רק כשעומדים על הכרטיס ה**אחרון** בשורה — ובקטגוריית
+// "הכל" זה אלפי לחיצות. ועוד: ה-focus ההתחלתי יושב על כרטיס 0 של השורה
+// הראשונה, כלומר על הפינה הרחוקה ביותר מהתפריט שיש.
+//
+// לכן המקש. "אחורה" הוא הדרך שבה מגיעים לתפריט הניווט בכל אפליקציית
+// טלוויזיה — נטפליקס, יוטיוב, פריים — והוא הכפתור היחיד שקיים בוודאות
+// על כל שלט. לחיצה אחת, מכל מקום בתוכן, בלי קשר לכמה גללת.
+//
 // ── למה הפריטים קיימים גם כשסגור ────────────────────────────────────────
 // כי אחרת לא היה למה לתת focus, ולחיצה ימינה מהתוכן לא הייתה מגיעה לשום
 // מקום. הם פשוט חתוכים מחוץ למסך. ברגע שהראשון מקבל focus הרצועה נפתחת,
@@ -57,12 +78,13 @@ function glyphFor(cat) {
   return GLYPH[cat] || '•';
 }
 
-function Item({cat, label, active, onPress, onFocusChange}) {
+function Item({cat, label, active, onPress, onFocusChange, grabFocus}) {
   return (
     <TvFocusable
       style={[s.item, active && s.itemActive]}
       focusStyle={s.itemFocus}
       onFocusChange={onFocusChange}
+      grabFocus={grabFocus}
       onPress={onPress}>
       {/* פס הסימון בקצה הימני: בעברית העין מתחילה מימין, ושם גם הקצה
           שצמוד למסך. כשסגור זה הדבר היחיד שמסמן "אתה כאן". */}
@@ -75,7 +97,8 @@ function Item({cat, label, active, onPress, onFocusChange}) {
   );
 }
 
-export default function TvSidebar({categories, current, catName, onPick}) {
+export default function TvSidebar({categories, current, catName, onPick,
+                                   grab = 0, onOpenChange}) {
   const [open, setOpen] = useState(false);
   const slide = useRef(new Animated.Value(1)).current;  // 1 = סגור
   const inside = useRef(0);
@@ -92,6 +115,10 @@ export default function TvSidebar({categories, current, catName, onPick}) {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // [TV_BACK_OPENS_CATEGORIES] המסך צריך לדעת אם הסמן כאן, כדי ש"אחורה"
+  // השנייה תשאל על יציאה במקום להביא שוב לאותו מקום שכבר עומדים בו.
+  useEffect(() => { if (onOpenChange) onOpenChange(open); }, [open, onOpenChange]);
+
   // ── למה השהיה בסגירה ────────────────────────────────────────────────
   // מעבר בין שני פריטים ברצועה הוא blur על האחד ו-focus על השני, ושני
   // האירועים לא מגיעים באותו רגע. בלי ההשהיה התפריט היה נסגר ונפתח בכל
@@ -107,6 +134,15 @@ export default function TvSidebar({categories, current, catName, onPick}) {
     () => (Array.isArray(categories) ? categories : []),
     [categories],
   );
+
+  // [TV_BACK_OPENS_CATEGORIES] הסמן נוחת על הקטגוריה **הנוכחית**, לא על
+  // הראשונה: מי שלוחץ "אחורה" רוצה לראות איפה הוא עומד ומשם לזוז. אם
+  // מסיבה כלשהי אין התאמה, הפריט הראשון — עדיף סמן במקום לא מדויק על
+  // שלט שלא מגיב.
+  const grabCat = useMemo(() => {
+    if (!list.length) return null;
+    return list.includes(current) ? current : list[0];
+  }, [list, current]);
 
   const x = slide.interpolate({
     inputRange: [0, 1],
@@ -135,15 +171,18 @@ export default function TvSidebar({categories, current, catName, onPick}) {
             cat={c}
             label={catName ? catName(c) : c}
             active={c === current}
+            grabFocus={c === grabCat ? grab : 0}
             onFocusChange={onItemFocus}
             onPress={() => { onPick(c); }}
           />
         ))}
       </ScrollView>
 
-      {/* רמז קטן בתחתית, רק כשפתוח: החץ שמאלה הוא היציאה. בטלוויזיה אין
-          "לחיצה מחוץ לתפריט", ובלי המשפט הזה היציאה היא ניחוש. */}
-      <Text style={s.hint} numberOfLines={1}>◀ חזרה לתוכן</Text>
+      {/* רמז קטן בתחתית. פתוח: החץ שמאלה הוא היציאה — בטלוויזיה אין
+          "לחיצה מחוץ לתפריט", ובלי המשפט הזה היציאה היא ניחוש. סגור:
+          רואים רק את רוחב הרצועה, ושם מופיע הכפתור שמביא לכאן. בלי
+          הסימן הזה המקש קיים אבל איש לא יודע עליו, וזה שווה לכלום. */}
+      <Text style={s.hint} numberOfLines={1}>{open ? '◀ חזרה לתוכן' : '↩'}</Text>
     </Animated.View>
   );
 }

@@ -66,5 +66,62 @@ t('הכיוון נכון תחת מנוע LTR', () => {
   ok(/right: 0/.test(side), 'הרצועה חייבת להיות בקצה ימין');
 });
 
+// ── [TV_BACK_OPENS_CATEGORIES] ─────────────────────────────────────────
+//
+// הרצועה בקצה הימני, השורות רצות שמאלה-ימינה, ועל טלוויזיה
+// removeClippedSubviews כבוי — כלומר חיפוש ה-focus מוצא תמיד את הכרטיס
+// הבא ולא את התפריט. "אחורה" הוא הדרך להגיע לשם מכל מקום.
+const kt = read('android/app/src/main/java/com/zovexapp/TvFocusableViewManager.kt');
+const foc = read('src/components/TvFocusable.js');
+
+t('"אחורה" בטלוויזיה מביא לתפריט, ובפעם השנייה שואל על יציאה', () => {
+  ok(/if \(IS_TV\) \{[\s\S]{0,80}?if \(!tvMenuOpen\) \{ setTvMenuGrab\(v => v \+ 1\); return true; \}[\s\S]{0,40}?setShowExit\(true\);/
+     .test(home), 'סדר שתי הלחיצות הוא כל המנגנון');
+  // המשיכה חייבת לבוא **לפני** שאלת היציאה, אחרת לעולם לא תגיע.
+  ok(home.indexOf('setTvMenuGrab(v => v + 1)') < home.lastIndexOf('setShowExit(true);'),
+     'המשיכה אחרי שאלת היציאה שקולה לכך שאינה קיימת');
+  // ובטלפון שום דבר מזה לא רץ: "אחורה" חוזר לאנדרואיד.
+  ok(/if \(category !== 'הכל'\) \{ setCategory\('הכל'\); return true; \}[\s\S]{0,400}?return false;/
+     .test(home), 'בטלפון "אחורה" חייב להמשיך להחזיר את ההחלטה לאנדרואיד');
+  ok(!/if \(IS_TV\) \{ setShowExit\(true\); return true; \}/.test(home),
+     'המעבר הישן לשאלת היציאה היה עוקף את התפריט');
+});
+
+t('המסך יודע אם הסמן בתפריט, ומזין את המונה', () => {
+  ok(/const \[tvMenuOpen, setTvMenuOpen\] = useState\(false\)/.test(home), 'חסר tvMenuOpen');
+  ok(/const \[tvMenuGrab, setTvMenuGrab\] = useState\(0\)/.test(home), 'חסר tvMenuGrab');
+  ok(/grab=\{tvMenuGrab\}/.test(home) && /onOpenChange=\{setTvMenuOpen\}/.test(home),
+     'הפרופים לא מחוברים לרצועה');
+  ok(/showSupportPage, tvMenuOpen\]\);/.test(home),
+     'בלי tvMenuOpen בתלויות המאזין רואה ערך ישן ולעולם לא יגיע לשאלת היציאה');
+});
+
+t('המונה מגיע עד הפריט הנכון', () => {
+  ok(/grabFocus=\{c === grabCat \? grab : 0\}/.test(side), 'הפריט שמקבל את המשיכה');
+  ok(/list\.includes\(current\) \? current : list\[0\]/.test(side),
+     'הסמן צריך לנחות על הקטגוריה הנוכחית, ועל הראשונה רק כשאין התאמה');
+  ok(/onOpenChange\(open\)/.test(side), 'הרצועה לא מדווחת למסך');
+});
+
+t('המשיכה חוזרת ואינה חד-פעמית', () => {
+  // זה הלב: hasFocus ו-focusNow שתיהן נעולות ב-initialFocusDone, ולכן אף
+  // אחת מהן לא יכולה לשרת לחיצה שהמשתמש חוזר עליה.
+  ok(/fun grabFocusNow\(seq: Int\)/.test(kt), 'חסרה הפונקציה הנייטיבית');
+  const body = (kt.match(/fun grabFocusNow\(seq: Int\) \{[\s\S]*?\n    \}/) || [''])[0];
+  ok(body && !/initialFocusDone/.test(body),
+     'נעילה חד-פעמית בתוך המשיכה מבטלת את כל התכלית');
+  ok(/seq == grabSeq\) return/.test(body),
+     'בלי מונה, רינדור מחדש של React היה שולח את אותו ערך ומושך focus שוב');
+  ok(/takeover = true/.test(body),
+     'בלי takeover הבקשה מוותרת לכרטיס שמחזיק focus — וזה בדיוק מי שצריך לקחת ממנו');
+  ok(/@ReactProp\(name = "grabFocus", defaultInt = 0\)/.test(kt), 'הפרופ לא רשום');
+  ok(/grabFocus=\{grabFocus\}/.test(foc), 'TvFocusable לא מעביר את הפרופ הלאה');
+});
+
+t('הרמז על המסך אומר מה לעשות', () => {
+  ok(/open \? '◀ חזרה לתוכן' : '↩'/.test(side),
+     'מקש שאיש לא יודע עליו שווה לכלום — כשסגור חייב להופיע הסימן');
+});
+
 console.log(`\n${bad ? '✗' : '✓'} tv-sidebar: ${pass} עברו, ${bad} נכשלו\n`);
 process.exit(bad ? 1 : 0);
