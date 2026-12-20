@@ -13,8 +13,8 @@ android {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 134
-        versionName "1.0.132"
+        versionCode 135
+        versionName "1.0.133"
 
         // ── הסוד של zv-auth ───────────────────────────────────────────
         // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא
@@ -38,11 +38,44 @@ android {
             zvObf = out.encodeBase64().toString()
         }
         buildConfigField "String", "ZV_SECRET_OBF", "\"${zvObf}\"" 
+
+        // ── [UNIVERSAL_APK_CARRIED_FOUR_ABIS] ─────────────────────────
+        //
+        // נמדד על ה-APK שפורסם (1.0.132, 68.6MB). פירוק לפי תיקיות:
+        //
+        //     lib/x86_64        14.2MB
+        //     lib/x86           13.7MB
+        //     lib/arm64-v8a     13.4MB
+        //     lib/armeabi-v7a    9.2MB
+        //
+        // כלומר **27.9MB — 44% מהקובץ — הם x86 ו-x86_64.** אין טלפון
+        // ואין סטרימר שמשתמשים בהם; הם של אמולטורים ושל כמה Chromebook
+        // (ושם ממילא רצה תרגום ל-ARM).
+        //
+        // למה הם היו שם למרות ‎splits.abi‎ עם ‎include‎ של שתי ARM בלבד:
+        // ה-‎include‎ מעצב רק את קובצי ה-split. ה-APK **האוניברסלי** —
+        // זה שמתפרסם בפועל — אורז כל ארכיטקטורה שאיזושהי תלות הביאה
+        // איתה. ‎reactNativeArchitectures‎ מגביל רק את מה ש-React Native
+        // בונה בעצמו; Firebase, Cast, play-integrity ומפענחי ה-FFmpeg
+        // מגיעים כ-AAR עם ארבע ארכיטקטורות ונכנסים כולם.
+        //
+        // ‎abiFilters‎ הוא מה שמסנן גם את האוניברסלי.
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
     }
 
     // libVLC נושאת מפענחי FFmpeg מלאים, וב-APK אוניברסלי הם נכנסים פעם אחת
     // לכל ארכיטקטורה — מה שהקפיץ את ה-APK מ-67MB ל-245MB. Splits מייצר קובץ
     // נפרד לכל ארכיטקטורה, כך שמכשיר מוריד רק את שלו.
+    //
+    // [UNIVERSAL_APK_CARRIED_FOUR_ABIS] הערה חשובה לסיבוב הבא על libVLC:
+    // המספר 245MB נמדד כשהאוניברסלי נשא **ארבע** ארכיטקטורות. עם
+    // abiFilters שלמעלה המחיר של libVLC הוא שתיים בלבד — נמדד מול
+    // Maven Central, libvlc-all 3.6.5 (87.2MB ל-ארבע):
+    //     jni/arm64-v8a/libvlc.so     19.3MB דחוס
+    //     jni/armeabi-v7a (סך הכל)    18.8MB דחוס
+    // ובניכוי libc++_shared שכבר קיים אצלנו — תוספת של כ-37MB.
     //
     // universalApk true, ו**הוא** מה שמתפרסם בכל הערוצים. פרסום וריאנט
     // פר-ארכיטקטורה נוסה ובוטל: שלושה קבצים דומים עם אותו versionCode,

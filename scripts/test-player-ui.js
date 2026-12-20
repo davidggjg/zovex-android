@@ -251,5 +251,30 @@ t('התווית יכולה לרדת לשתי שורות',
   /<Text style=\{mdStyles\.rmTxt\} numberOfLines=\{2\}>/.test(hs),
   'עדיף שתי שורות קצרות מאשר "הס…"');
 
+// ── [WHO_FAILED_OUT_LOUD] הקוד של הכשל יוצא החוצה ──────────────────────
+console.log('\n9. הנגן שוויתר אומר למה');
+
+// nativeErr נכנס עד כה רק למסך השגיאה של ה-HTML, כלומר נראה רק כשגם
+// ה-WebView נכשל — בדיוק הפוך ממה שצריך. בהקלטה של דוד הנגן הנייטיבי
+// הציג 0:00 / 2:30:02 בשנייה 7.1 ובשנייה 7.5 כבר רץ ה-WebView; הסרט עלה
+// ב-13.7. אי אפשר היה לדעת מהסרטון איזה משלושת הענפים ב-onError רץ.
+{
+  const psRaw = read('src/screens/PlayerScreen.js');
+  const ps2 = psRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  t('הכשל מוצג גם כשהנפילה הצליחה',
+    /useEffect\(\(\) => \{\s*if \(!nativeErr\) return;/.test(ps2),
+    'אחרת הקוד מת במסך ואפשר לדעת רק כששני הנגנים נכשלו');
+  t('ההודעה נושאת את הקוד', /הנגן הראשי ויתר \(\$\{nativeErr\}\)/.test(ps2));
+  t('היא משתמשת בטוסט הקיים',
+    /if \(!nativeErr\) return;[\s\S]{0,200}?setLiveToast\(/.test(ps2),
+    'אותה שכבה של [LIVE_FAILOVER] — לא שכבה שנייה שתתנגש איתה');
+  t('ונעלמת מעצמה',
+    /if \(!nativeErr\) return;[\s\S]{0,400}?setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps2));
+  t('בלי לחסום לחיצות', /styles\.liveSwitch\} pointerEvents="none"/.test(ps2));
+  t('errBrief עדיין מחזיר קוד ותיאור',
+    /\[x\.errorCode, x\.errorString \|\| x\.errorException \|\| x\.message\]/.test(ps2));
+  t('ו-[WHO_FAILED] עדיין נכנס ל-HTML', /NATIVE_ERR = /.test(psRaw));
+}
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
