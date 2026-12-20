@@ -14,5 +14,5 @@ class PipPackage : ReactPackage {
                com.zovexapp.zvauth.ZvAuthModule(ctx))
 
     override fun createViewManagers(ctx: ReactApplicationContext): List<ViewManager<*, *>> =
-        listOf(TvFocusableViewManager())
+        listOf(TvFocusableViewManager(), VlcVideoManager())
 }

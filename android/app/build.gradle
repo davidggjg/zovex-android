@@ -13,8 +13,8 @@ android {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 136
-        versionName "1.0.134"
+        versionCode 137
+        versionName "1.0.135"
 
         // ── הסוד של zv-auth ───────────────────────────────────────────
         // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא
@@ -154,6 +154,37 @@ dependencies {
     // חייב לבוא יחד עם scripts/enable-ffmpeg-decoder.sh — בלעדיו
     // react-native-video מקבע EXTENSION_RENDERER_MODE_OFF ולא ייגע בזה.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+2")
+
+    // ── [ONE_PLAYER_TWO_ENGINES] libVLC כמנוע שני של אותו נגן ───────────
+    //
+    // דווח: "למה אי אפשר ליצור נגן משלנו שיודע להתמודד עם כל סוג, נגן
+    // אחד שלא יכול להישבר... במקום לעשות 200 נגנים שכל פעם משהו אחד
+    // נשבר הולך לגיבוי".
+    //
+    // ההרחבה של Jellyfin שלמעלה פתרה את **הקול** (ec-3, ac3, DTS,
+    // TrueHD). מה שנשאר פתוח הוא המכולה והווידאו: ExoPlayer לא פותח
+    // AVI/ASF/MPEG-PS בכלל (ראה DEVICE_CANT_OPEN ב-PlayerScreen), ועל
+    // מכולות נוספות הוא מחזיר ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+    // (‎3003‎; הצופה צילם אותו כ-‎23003‎ — ראה [RNV_PREFIXES_EVERY_CODE_WITH_2]).
+    // libVLC מפענח את כל אלה בתוכנה.
+    //
+    // המשקל, נמדד מתוך ה-AAR עצמו (87,210,660 בייט לארבע ארכיטקטורות,
+    // נקרא דרך ספריית ה-ZIP המרכזית בלי להוריד את הכול):
+    //
+    //     arm64-v8a    libvlc.so      19.3MB דחוס  (41.1MB גולמי)
+    //                  libvlcjni.so    0.05MB
+    //     armeabi-v7a  יחד            18.8MB
+    //     ------------------------------------------------
+    //     שתי הארכיטקטורות שלנו        ~37MB
+    //
+    // ה-APK אחרי [UNIVERSAL_APK_CARRIED_FOUR_ABIS] הוא 36.6MB, כלומר
+    // היעד הוא ~74MB — בתוך ה-85MB שהוגדרו. הנתון ההיסטורי "245MB"
+    // נמדד על ארבע ארכיטקטורות ועל גרסה שכללה גם מפענחי תוכנה
+    // נוספים; עם שתי ארכיטקטורות זה כפול פחות.
+    //
+    // רישוי: LGPL-2.1. הספרייה מקושרת דינמית (.so נפרד שנטען ב-JNI),
+    // ולכן הדרישה מתמלאת בקרדיט ובהפניה למקור — ראה מסך "אודות".
+    implementation("org.videolan.android:libvlc-all:3.6.5")
 
     // zv-auth: אחסון מוצפן למפתח המכשיר ולסשן.
     implementation("androidx.security:security-crypto:1.0.0")

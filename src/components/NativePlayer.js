@@ -19,6 +19,7 @@ import Video from 'react-native-video';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
+import VlcVideo, {VLC_AVAILABLE} from './VlcVideo';
 
 // נגן נייטיב עם הפקדים **שלנו**.
 //
@@ -203,6 +204,16 @@ export default function NativePlayer({
   // הדרך הנוכחית מתוך streamVariants (progressive מול HLS). מתקדמת
   // בכשל, ומתאפסת כשהכתובת מתחלפת.
   const [srcVariant, setSrcVariant] = useState(0);
+  // ── [ONE_PLAYER_TWO_ENGINES] המנוע שמנגן עכשיו ──────────────────────
+  //
+  // ‎'exo'‎ הוא ExoPlayer (react-native-video) ו-‎'vlc'‎ הוא libVLC. שניהם
+  // מתחת לאותם פקדים בדיוק, ולכן החלפה ביניהם אינה "נגן חדש": הצופה
+  // רואה גלגל טעינה קצר ואת הסרט ממשיך מאותה שנייה.
+  //
+  // ExoPlayer נשאר ראשון, ובכוונה: הוא טוב יותר ב-HLS מסתגל, בשידור
+  // חי, ובפענוח חומרה — וזה רוב הקטלוג. libVLC נכנס בדיוק איפה
+  // ש-ExoPlayer מוותר, כלומר על כשל מכולה/מפענח.
+  const [engine, setEngine] = useState('exo');
   const [paused, setPaused] = useState(false);
   const [ready, setReady] = useState(false);
 
@@ -427,7 +438,13 @@ export default function NativePlayer({
     } catch (_) {}
   }), []);
 
-  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, vtSrc, markBuffering]);
+  // [ONE_PLAYER_TWO_ENGINES] כתובת חדשה מתחילה תמיד מ-ExoPlayer: הוא
+  // מהיר יותר ברוב הקטלוג, ואין סיבה שסרט אחד שנפל ל-VLC יגרור לשם גם
+  // את הסרט הבא. ‎vtSrc‎ בכוונה **לא** מאפס את המנוע — המעבר ל-/vt קורה
+  // רק אחרי ש-VLC כבר נכשל, והחזרה ל-ExoPlayer שם הייתה סיבוב מיותר.
+  useEffect(() => { setSrcVariant(0); setEngine('exo'); markBuffering(false); },
+            [src, markBuffering]);
+  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [vtSrc, markBuffering]);
 
   // סרגל ההתקדמות. PanResponder ולא Slider חיצוני — אין ספריית slider
   // בפרויקט, והוספת תלות בשביל פס אחד לא מוצדקת.
@@ -616,15 +633,26 @@ export default function NativePlayer({
   // עכשיו הסוג נגזר ב-src/utils/liveSource.js, עם דרך שנייה בכשל.
   const vidSource = buildStreamSource(curSrc, srcVariant, {
     isLive,
-    extra: {minLoadRetryCount: isLive ? 3 : 6},
+    extra: {
+      minLoadRetryCount: isLive ? 3 : 6,
+      // [ONE_PLAYER_TWO_ENGINES] ‎startAt‎ קיים בשביל המנוע השני בלבד:
+      // libVLC מקבל ‎:start-time‎ בפתיחת המדיה, וזה חוסך הורדה של
+      // ההתחלה רק כדי לדלג ממנה. ExoPlayer מתעלם ממפתח שהוא לא מכיר
+      // (ReactExoplayerViewManager.setSrc קורא מפתחות מפורשים בלבד),
+      // ולכן זה לא משנה לו כלום.
+      startAt: isLive ? 0 : Math.max(resumeFromRef.current || 0, startTime || 0),
+    },
   }) || {uri: curSrc, minLoadRetryCount: isLive ? 3 : 6};
+
+  // [ONE_PLAYER_TWO_ENGINES] איזה מנוע מנגן עכשיו, מתחת לאותם פקדים.
+  const VideoEngine = engine === 'vlc' && VLC_AVAILABLE ? VlcVideo : Video;
 
   return (
     <View style={styles.wrap}>
-      <Video
+      <VideoEngine
         // ה-variant בתוך ה-key: ExoPlayer ממשיך עם אותו MediaSource
         // כששולחים לו רק type אחר, ולכן בלעדיו המעבר לא קורה בפועל.
-        key={`${retryKey}:${srcVariant}`}
+        key={`${retryKey}:${srcVariant}:${engine}`}
         ref={ref}
         source={vidSource}
         bufferConfig={isLive ? LIVE_BUFFER : undefined}
@@ -748,7 +776,12 @@ export default function NativePlayer({
             const route = cur.includes('/vt/') ? 'vt'
                         : cur.includes('/vh/') ? 'vh'
                         : cur.includes('/fs/') ? 'fs' : 'stream';
-            setDiag(`[${route}] אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] ${Math.round(dd)}ש`);
+            // [ONE_PLAYER_TWO_ENGINES] שם המנוע בשורת האבחון: ב-VLC
+            // אין רשימות רצועות (הוא מרנדר כתוביות בעצמו), ובלי הסימון
+            // הזה "אודיו[אין] וידאו[אין]" היה נראה כמו תקלה.
+            setDiag(`[${route}${engine === 'vlc' ? '·VLC' : ''}] ` +
+                    (engine === 'vlc' ? '' : `אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] `) +
+                    `${Math.round(dd)}ש`);
           }
           // [transientError] המיקום האמיתי קודם ל-startTime: אחרי ניסיון
           // חוזר באמצע סרט, startTime הוא המיקום מהכניסה למסך ולא מהמקום
@@ -818,6 +851,27 @@ export default function NativePlayer({
             setRetryKey(k => k + 1);
             return;
           }
+          // ── [ONE_PLAYER_TWO_ENGINES] קודם מחליפים מנוע, לא מסך ────────
+          //
+          // 3xxx (ניתוח מכולה) ו-4xxx (מפענח) הם בדיוק מה ש-libVLC קיים
+          // בשבילו: הוא מפענח בתוכנה את מה ש-ExoPlayer לא נוגע בו —
+          // AVI/DivX, ASF, MPEG-PS, DTS, וכל מה שהחזיר
+          // ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED.
+          //
+          // זה קודם להמרה בשרת ולמנוע הדפדפן מפני שהוא היחיד מביניהם
+          // שלא נראה לצופה כמו נגן אחר: אותם פקדים, אותו מקום בסרט,
+          // אותו מסך. ההמרה ב-/vt נשארת אחריו — היא פותרת דברים
+          // שגם VLC לא יפתור (קובץ פגום באמת), אבל היא יקרה בשרת
+          // ואיטית בפתיחה, ולכן היא שנייה ולא ראשונה.
+          if (engine === 'exo' && VLC_AVAILABLE && !isLive &&
+              _code >= 3000 && _code < 5000) {
+            note(`מחליף מנוע ל-VLC (${_code}) מ-` +
+                 `${Math.floor(resumeFromRef.current || 0)}ש'`);
+            setEngine('vlc');
+            setReady(false);
+            setRetryKey(k => k + 1);
+            return;
+          }
           // כשל אמיתי בקובץ (3xxx ניתוח, 4xxx מפענח) או שנגמרו הניסיונות:
           // ניסיון אחד למסלול ההמרה לפני שמדווחים כשלון. המחיר של ניסיון
           // מיותר הוא שנייה אחת, בזמן שהמחיר של פספוס הוא סרט שלא נפתח.
@@ -857,6 +911,7 @@ export default function NativePlayer({
             e.zvVariant = variantCount(curSrc, isLive) > 1
               ? `${srcVariant + 1}/${variantCount(curSrc, isLive)}` : '';
             e.zvCode = errCode(e);
+            e.zvEngine = engine;
           } catch (_) {}
           onError && onError(e);
         }}
