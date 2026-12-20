@@ -145,5 +145,9 @@ class MainActivity : ReactActivity() {
         // גלויים ולשנות את גודל האזור הזמין, מה שיכול לטלטל את הפריסה בדיוק
         // ברגע שהצופה מצפה לחזור ישר לנגן.
         if (!isInPictureInPictureMode) applyChrome()
+        // [PIP_HIDES_OUR_CONTROLS] וזה החלק שהיה חסר לגמרי: ל-JS. בלי
+        // ההודעה הזאת ה-overlay של הנגן ממשיך להיות מצויר בתוך החלון הצף,
+        // ומתחת לכפתורים האמיתיים של המערכת — "נגן בתוך נגן בתוך נגן".
+        PipModule.notifyPipMode(isInPictureInPictureMode)
     }
 }

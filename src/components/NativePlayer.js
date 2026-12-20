@@ -18,7 +18,7 @@ import {seekTargetFor} from '../utils/seekBar';
 import Video from 'react-native-video';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
-import {onPipControl, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
+import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 
 // נגן נייטיב עם הפקדים **שלנו**.
 //
@@ -337,6 +337,21 @@ export default function NativePlayer({
   // עובד פעם אחת ואז נתקע.
   const skipRef = useRef(skip);
   skipRef.current = skip;
+  // ── [PIP_HIDES_OUR_CONTROLS] בחלון צף מציגים וידאו בלבד ──────────────
+  //
+  // דווח: "בסרטים זה נגן בתוך נגן בתוך נגן בחלון צף".
+  //
+  // החלון הצף מקטין את ה-Activity כולה, ולכן גם הסרגל העליון, גם סרגל
+  // הגרירה, גם ±10 וגם הגלגל נדחסו לתוכו — ומעליהם המערכת ציירה את
+  // הכפתורים האמיתיים שלה. שלוש שכבות פקדים בחלון זעיר, ואף אחת מהשכבות
+  // שלנו אינה לחיצה שם בכלל (ראה [PIP_NEEDS_REAL_BUTTONS]).
+  //
+  // עכשיו כל מה שמצויר בחלון הצף הוא הווידאו. הפקדים חוזרים ברגע שחוזרים
+  // למסך מלא. ‎<Video>‎ נשאר הילד הראשון באותו מקום בדיוק, ולכן ההסתרה
+  // אינה מקימה נגן חדש והניגון ממשיך רצוף.
+  const [inPip, setInPip] = useState(false);
+  useEffect(() => onPipMode(setInPip), []);
+
   useEffect(() => onPipControl(control => {
     if (control === PIP_BACK) { skipRef.current(-10); return; }
     if (control === PIP_FWD) { skipRef.current(10); return; }
@@ -564,9 +579,15 @@ export default function NativePlayer({
         // מאוזניות ומהרכב. עובד רק יחד עם VideoPlaybackService שהוצהר
         // ב-AndroidManifest — בלעדיו הדגל הזה לא עושה כלום.
         //
-        // לא בשידור חי: שם אין אורך ואין קפיצה, והתראה עם סרגל התקדמות
-        // ריק מבלבלת יותר ממה שהיא עוזרת.
-        showNotificationControls={!isLive}
+        // ── [LIVE_HAS_NO_NOTIFICATION] גם בשידור חי ────────────────────
+        // קודם היה כאן ‎!isLive‎, בנימוק "אין אורך ואין קפיצה, והתראה עם
+        // סרגל התקדמות ריק מבלבלת". הנימוק לא עמד במבחן: דווח "אני לוחץ
+        // עצור זה לא מגיב, אפילו למעלה... יש לי כפתור למעלה אם אני גולל
+        // למקום של ה-WiFi — בשידורים חיים אין את זה". כלומר דווקא
+        // ההיעדרות היא המבלבלת.
+        // media3 לא מצייר סרגל על אורך לא ידוע, ולכן מה שמתקבל בשידור חי
+        // הוא בדיוק מה שצריך: שם הערוץ וכפתור הפעל/השהה.
+        showNotificationControls
         // מה מוצג בהתראה ובמסך הנעילה. בלי זה ההתראה מראה את שם החבילה.
         metadata={{
           title: title || 'ZOVEX',
@@ -752,6 +773,9 @@ export default function NativePlayer({
         }}
       />
 
+      {/* [PIP_HIDES_OUR_CONTROLS] מכאן ועד סוף ה-render — פקדים בלבד, וכולם
+          מיותרים בחלון צף. */}
+      {!inPip && (<>
       {/* שכבת הקשה: מציגה ומסתירה את הפקדים */}
       <Pressable style={StyleSheet.absoluteFill}
         onPress={() => {
@@ -962,6 +986,7 @@ export default function NativePlayer({
           <Text style={styles.diagTxt}>{diag}</Text>
         </View>
       )}
+      </>)}
     </View>
   );
 }

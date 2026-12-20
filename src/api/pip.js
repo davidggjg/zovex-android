@@ -25,3 +25,27 @@ export function onPipControl(handler) {
   });
   return () => sub.remove();
 }
+
+// ── [PIP_HIDES_OUR_CONTROLS] מצב החלון הצף ───────────────────────────────
+//
+// דווח: "בסרטים זה נגן בתוך נגן בתוך נגן בחלון צף".
+//
+// החלון הצף הוא תצוגה מוקטנת של אותה Activity, ולכן כל סרגלי הפקדים של
+// React Native נדחסים לתוכו — ומעליהם המערכת מציירת את הכפתורים האמיתיים
+// שלה. שלוש שכבות פקדים בחלון בגודל כרטיס אשראי.
+//
+// עכשיו ‎MainActivity.onPictureInPictureModeChanged‎ מדווח, וכל נגן יכול
+// להסתיר את הפקדים שלו כל עוד החלון צף. הווידאו עצמו נשאר — הוא כל מה
+// שצריך להיות שם.
+export const PIP_MODE_EVENT = 'zovexPipMode';
+
+/**
+ * נרשם לשינויי מצב החלון הצף. ‎handler(inPip)‎ מקבל boolean.
+ * מחזיר פונקציית ביטול.
+ */
+export function onPipMode(handler) {
+  const sub = DeviceEventEmitter.addListener(PIP_MODE_EVENT, e => {
+    handler(!!(e && e.inPip));
+  });
+  return () => sub.remove();
+}

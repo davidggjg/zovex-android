@@ -33,6 +33,34 @@ class PipModule(private val reactContext: ReactApplicationContext) :
         @Volatile var isFullscreen = false
         @Volatile var videoPlaying = false
 
+        // ── [LIVE_PIP_HAS_NO_SEEK] שידור חי הוא לא סרט ────────────────────
+        // בחלון צף של ערוץ חי היו שלושה כפתורים, ושניים מהם — 10- ו-10+ —
+        // לא עושים כלום: אין לאן לקפוץ בשידור חי, והנגן של הערוצים בטלפון
+        // (ה-WebView) ממילא חוסם דילוג. שלושה כפתורים שאחד מהם עובד הם
+        // גרוע יותר מכפתור אחד שעובד, כי אי אפשר לדעת איזה.
+        @Volatile var videoLive = false
+
+        // ── [PIP_HIDES_OUR_CONTROLS] מצב החלון הצף חייב להגיע ל-JS ────────
+        //
+        // דווח: "בסרטים זה נגן בתוך נגן בתוך נגן בחלון צף".
+        //
+        // זה בדיוק מה שקורה: החלון הצף הוא תצוגה מוקטנת של ה-Activity, ולכן
+        // **כל** ה-overlay של React Native נדחס לתוכו — ה-✕, הכותרת, סרגל
+        // הגרירה, ±10, הגלגל והמסך-המלא. מעליהם המערכת מציירת את הכפתורים
+        // האמיתיים שלה, וכך נוצרות שלוש שכבות פקדים באותו חלון זעיר.
+        //
+        // הצד הנייטיבי ידע על המעבר כל הזמן (‎onPictureInPictureModeChanged‎
+        // ב-MainActivity), אבל מעולם לא סיפר ל-JS — ולכן לצד ה-React לא
+        // הייתה שום דרך להסתיר את הפקדים שלו. האירוע הזה סוגר את הפער.
+        const val EVENT_MODE = "zovexPipMode"
+
+        @Volatile private var modeEmitter: ((Boolean) -> Unit)? = null
+
+        /** נקרא מ-MainActivity.onPictureInPictureModeChanged. */
+        fun notifyPipMode(inPip: Boolean) {
+            try { modeEmitter?.invoke(inPip) } catch (_: Throwable) {}
+        }
+
         // ── [PIP_NEEDS_REAL_BUTTONS] ────────────────────────────────────────
         //
         // דווח: "בחלון הצף מופיעים כפתורי הנגן, אבל אי אפשר ללחוץ עליהם
@@ -81,10 +109,14 @@ class PipModule(private val reactContext: ReactApplicationContext) :
                 Icon.createWithResource(activity, icon), title, title,
                 pendingFor(activity, control, code),
             )
+            val toggle =
+                if (playing) act(android.R.drawable.ic_media_pause, "השהה", CONTROL_TOGGLE, 102)
+                else act(android.R.drawable.ic_media_play, "הפעל", CONTROL_TOGGLE, 102)
+            // [LIVE_PIP_HAS_NO_SEEK] בערוץ חי רק הפעל/השהה.
+            if (videoLive) return listOf(toggle)
             val all = listOf(
                 act(android.R.drawable.ic_media_rew, "10- שניות", CONTROL_BACK, 101),
-                if (playing) act(android.R.drawable.ic_media_pause, "השהה", CONTROL_TOGGLE, 102)
-                else act(android.R.drawable.ic_media_play, "הפעל", CONTROL_TOGGLE, 102),
+                toggle,
                 act(android.R.drawable.ic_media_ff, "10+ שניות", CONTROL_FWD, 103),
             )
             // רוב המכשירים מרשים שלושה, חלק פחות. יותר מהמותר זורק חריגה
@@ -191,7 +223,11 @@ class PipModule(private val reactContext: ReactApplicationContext) :
 
     private fun ensureReceiver() {
         if (receiver != null) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        // קודם היה כאן ‎if (SDK_INT < O) return‎, כי הקולט נולד בשביל החלון
+        // הצף בלבד. [LIVE_HAS_NO_NOTIFICATION] מוסיף מקור שני לאותו
+        // broadcast — כפתור ההשהיה שבהתראה — והוא עובד בכל גרסה ובכל
+        // מכשיר, גם כאלה שאין בהם PiP בכלל. התנאי היה משאיר את הכפתור
+        // ההוא מת בדיוק שם.
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 val control = intent?.getStringExtra(EXTRA_CONTROL) ?: return
@@ -220,16 +256,62 @@ class PipModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    override fun initialize() {
+        super.initialize()
+        // [PIP_HIDES_OUR_CONTROLS] MainActivity הוא מי שיודע על המעבר, אבל
+        // אין לו גישה ל-bridge. הוא קורא ל-notifyPipMode, וזה מגיע לכאן.
+        modeEmitter = { inPip ->
+            try {
+                val map = Arguments.createMap().apply { putBoolean("inPip", inPip) }
+                reactContext
+                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit(EVENT_MODE, map)
+            } catch (_: Throwable) {
+                // ה-bridge נסגר. אין מה להסתיר במסך שכבר לא קיים.
+            }
+        }
+    }
+
     override fun invalidate() {
         receiver?.let { try { reactContext.unregisterReceiver(it) } catch (_: Throwable) {} }
         receiver = null
+        modeEmitter = null
+        try { MediaNotif.hide(reactContext) } catch (_: Throwable) {}
         super.invalidate()
+    }
+
+    /**
+     * [LIVE_PIP_HAS_NO_SEEK] מסומן פעם אחת כשהנגן נפתח, ומשפיע על
+     * הכפתורים של החלון הצף בפעם הבאה שה-params נבנים.
+     */
+    @ReactMethod
+    fun setLiveMode(live: Boolean) {
+        videoLive = live
+    }
+
+    /**
+     * [LIVE_HAS_NO_NOTIFICATION] התראת הנגן לנגן ה-WebView. בנגן הנייטיבי
+     * react-native-video עושה את זה בעצמו (‎showNotificationControls‎),
+     * ולכן זה נקרא רק מהמסלול השני — ושם רצים הערוצים החיים בטלפון.
+     */
+    @ReactMethod
+    fun showMediaNotif(title: String?, subtitle: String?, playing: Boolean) {
+        ensureReceiver()
+        MediaNotif.show(reactContext, title ?: "", subtitle ?: "", playing)
+    }
+
+    @ReactMethod
+    fun hideMediaNotif() {
+        MediaNotif.hide(reactContext)
     }
 
     @ReactMethod
     fun setVideoPlaying(playing: Boolean) {
         videoActive = playing
         videoPlaying = playing
+        // לפני כל שאר התנאים: הקולט משרת גם את כפתור ההתראה, שקיים גם
+        // במכשירים בלי חלון צף ובלי Activity זמין ברגע הזה.
+        ensureReceiver()
         val activity = currentActivity ?: return
         // מ-API 26 ולא מ-31: ‎setPictureInPictureParams‎ קיים מ-26, וזו
         // הקריאה שמעדכנת את הכפתורים בחלון — גם כשהוא כבר פתוח, ולכן

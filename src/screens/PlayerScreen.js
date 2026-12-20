@@ -14,6 +14,7 @@ import {saveProgress, saveHistory, loadProgress} from '../api/movies';
 // Google Play Services המודול של Cast לא ייטען בכלל.
 import SHAKA_PLAYER_SOURCE from '../assets/shakaPlayerSource';
 import {getPlayerDiag} from '../utils/playerDiag';
+import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 import HLS_JS_SOURCE from '../assets/hlsJsSource';
 import {TG_PROXY, TG_CHANNELS, cleanVideoRef} from '../utils/videoSource';
 import {nextEpLead, NEXT_EP_MIN_LEAD, NEXT_EP_MAX_LEAD, NEXT_EP_LEAD_RATIO} from '../utils/nextEpLead';
@@ -1769,6 +1770,9 @@ export default function PlayerScreen({route, navigation}) {
         PipModule?.setLandscape(false);
       }
       PipModule?.setVideoPlaying(false);
+      // [LIVE_HAS_NO_NOTIFICATION] יציאה מהנגן מורידה גם את ההתראה. בלי
+      // זה נשארת התראה עם כפתור השהיה על ניגון שכבר אינו קיים.
+      PipModule?.hideMediaNotif();
       if (!userId) return;
       const {position, duration} = progressRef.current;
       // אותו כלל "נצפה" גם ביציאה: סוף הפרק נשמר כ-0 ולא כמיקום הכתוביות
@@ -1941,6 +1945,60 @@ export default function PlayerScreen({route, navigation}) {
   // הגדרה בהגדרות, כבויה כברירת מחדל.
   const [diagOn, setDiagOn] = useState(false);
   useEffect(() => { getPlayerDiag().then(setDiagOn).catch(() => {}); }, []);
+
+  // ── [LIVE_PIP_HAS_NO_SEEK] איזה כפתורים יופיעו בחלון הצף ──────────────
+  // ערוץ חי מקבל הפעל/השהה בלבד. 10- ו-10+ לא עושים שם כלום.
+  useEffect(() => { PipModule?.setLiveMode(!!isLive); }, [isLive]);
+
+  // ── [PIP_HIDES_OUR_CONTROLS] הפקדים שלנו נעלמים בחלון צף ──────────────
+  //
+  // אותו תיקון כמו ב-NativePlayer, בצד הזה: גם כפתור השידור-לטלוויזיה
+  // (CastLayer) וגם סרגל הבקרה שבתוך ה-WebView נדחסו לחלון הצף. בנגן
+  // ה-WebView אי אפשר להסתיר אותם מ-React — הם HTML בתוך הדף — ולכן
+  // מזריקים ‎visibility‎. דווקא ‎visibility‎ ולא ‎display‎: הדף עצמו משחק
+  // עם ‎opacity‎ ו-‎pointerEvents‎ (showCtrls/hideCtrls), ואיפוס ל-'' מחזיר
+  // את השליטה אליו בלי לשבור את ההיגיון שלו.
+  const [inPip, setInPip] = useState(false);
+  useEffect(() => onPipMode(setInPip), []);
+  useEffect(() => {
+    try {
+      webViewRef.current?.injectJavaScript(
+        "(function(){var o=document.getElementById('overlay');" +
+        "if(o)o.style.visibility=" + (inPip ? "'hidden'" : "''") + ";})();true;",
+      );
+    } catch (_) {}
+  }, [inPip]);
+
+  // ── [PIP_CONTROLS_WERE_DEAD_IN_THE_WEBVIEW] ───────────────────────────
+  //
+  // דווח: "שידורים חיים עובדים מטורף, הבעיה... אני לוחץ עצור זה לא מגיב".
+  //
+  // הכפתורים של החלון הצף נבנו ונמסרו למערכת כמו שצריך, וה-broadcast אכן
+  // הגיע ל-JS — אבל המאזין היחיד לו היה ב-‎NativePlayer‎. בטלפון שידור חי
+  // לא עובר שם בכלל (‎browserFirstLive‎), ולכן בערוץ חי אף אחד לא שמע את
+  // הלחיצה: כפתור השהיה שנראה אמיתי ואינו עושה דבר.
+  //
+  // כאן יושב המאזין של מסלול ה-WebView. פועלים ישירות על ‎<video>‎ ולא על
+  // ‎togglePlay‎ שבדף — הפונקציה ההיא חיה בתוך IIFE ואינה נגישה להזרקה.
+  // המאזינים ‎play‎/‎pause‎ שבדף מדווחים חזרה ‎video_playing‎, ולכן האייקון
+  // בחלון הצף ובהתראה מתחלף מעצמו.
+  useEffect(() => {
+    if (useNative) return undefined;
+    return onPipControl(control => {
+      const js =
+        control === PIP_TOGGLE
+          ? "var v=document.querySelector('video');if(v){v.paused?v.play():v.pause();}"
+          : control === PIP_BACK || control === PIP_FWD
+          ? "var v=document.querySelector('video');" +
+            "if(v&&isFinite(v.duration)&&v.duration>0)" +
+            "v.currentTime=Math.max(0,Math.min(v.duration," +
+            (control === PIP_FWD ? '+10' : '-10') + "+v.currentTime));"
+          : '';
+      if (!js) return;
+      try { webViewRef.current?.injectJavaScript('(function(){' + js + '})();true;'); }
+      catch (_) {}
+    });
+  }, [useNative]);
   // אין כאן עוד מסך שגיאה משלנו: כשהנייטיב נכשל הוא נופל ל-WebView,
   // ואם גם הוא נכשל הוא מציג הודעה משלו מתוך ה-HTML — עם האבחנה
   // (shaka/hls וקוד השגיאה), שמועילה יותר מ"הניגון נכשל" גנרי.
@@ -2098,6 +2156,17 @@ export default function PlayerScreen({route, navigation}) {
         }
       } else if (m.type === 'video_playing') {
         PipModule?.setVideoPlaying(!!m.value);
+        // [LIVE_HAS_NO_NOTIFICATION] ה-WebView אינו מפרסם MediaSession
+        // למערכת, ולכן בלי זה אין שום פקד בהתראה ובמרכז השליטה — וזה
+        // המסלול שבו רצים הערוצים החיים בטלפון.
+        // ‎movie.episode_title‎ ולא ‎episodeLabel‎: זה מוגדר בגוף הרכיב אחרי
+        // return מוקדם, ו-onMessage נסגר עליו. בפועל אי אפשר להגיע לכאן
+        // במסלול ההוא (אין WebView), אבל אין סיבה להישען על זה.
+        PipModule?.showMediaNotif(
+          movie.title || 'ZOVEX',
+          isLive ? 'שידור חי' : (movie.episode_title || ''),
+          !!m.value,
+        );
       } else if (m.type === 'ctrls') {
         setCtrlsVisible(!!m.visible);
       } else if (m.type === 'next_episode') {
@@ -2444,7 +2513,8 @@ export default function PlayerScreen({route, navigation}) {
           images={movie.thumbnail_url ? [{url: movie.thumbnail_url}] : []}
           startTime={startTime}
           onCasting={pauseLocalForCast}
-          visible={ctrlsVisible}
+          // [PIP_HIDES_OUR_CONTROLS] גם הוא פקד, וגם הוא אינו לחיץ בחלון צף.
+          visible={ctrlsVisible && !inPip}
         />
       ) : null}
     </View>

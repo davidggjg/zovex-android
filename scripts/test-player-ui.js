@@ -71,9 +71,16 @@ t('ניקוי ההיסטוריה המלא לא נשבר',
 // ── 2. הנגן מדווח למערכת ─────────────────────────────────────────────────
 console.log('\n2. הטלפון יודע מה מתנגן');
 
-t('showNotificationControls דולק', /showNotificationControls=\{!isLive\}/.test(np));
-t('לא בשידור חי', /showNotificationControls=\{!isLive\}/.test(np),
-  'התראה עם סרגל התקדמות ריק מבלבלת');
+// [LIVE_HAS_NO_NOTIFICATION] שתי הבדיקות שהיו כאן קיבעו
+// ‎showNotificationControls={!isLive}‎ בנימוק "התראה עם סרגל התקדמות ריק
+// מבלבלת". הנימוק נפל מול דיווח מהשטח: "אני לוחץ עצור זה לא מגיב, אפילו
+// למעלה... יש לי כפתור למעלה אם אני גולל למקום של ה-WiFi — בשידורים חיים
+// אין את זה". ההיעדרות היא שמבלבלת, לא הסרגל. media3 ממילא לא מצייר סרגל
+// על אורך לא ידוע.
+t('showNotificationControls דולק',
+  /\n\s*showNotificationControls\n/.test(np));
+t('גם בשידור חי', !/showNotificationControls=\{!isLive\}/.test(np),
+  'שידור חי בלי שום פקד בהתראה היה התלונה עצמה');
 t('playInBackground דולק', /playInBackground=\{!isLive\}/.test(np),
   'בלעדיו ההתראה נעלמת ברגע שהמסך נכבה');
 t('יש metadata להתראה', /metadata=\{\{/.test(np));
