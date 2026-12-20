@@ -488,6 +488,20 @@ function MovieDetailModal({
 
   if (!item) return null;
   const firstEp = visibleEpisodes.length > 0 ? visibleEpisodes[0] : null;
+  // ── [TRAILER_TAKES_THE_HERO] הטריילר במקום התמונה ────────────────────
+  //
+  // דוד: "סיכמנו שהטריילר זה יהיה למעלה מעל התמונה", ואחר כך: "להיות
+  // במקום התמונה למעלה, ואם לוחצים על איקס הוא נעלם".
+  //
+  // קודם הוא ישב עמוק בתוך הגוף — מתחת לתמונה **ומתחת** לתיאור — כלומר
+  // רק מי שגלל הגיע אליו. עכשיו הוא תופס את מקום תמונת ה-hero, ולחיצה
+  // על ה-✕ שעליו מחזירה את התמונה במקומו.
+  //
+  // הגובה הוא בדיוק הגובה של ‎thumbWrap‎ ולא ‎aspectRatio: 16/9‎: כך שום
+  // דבר במסך לא זז כשהטריילר נסגר, וגם נמנעת התקלה שבגללה המסגרת הייתה
+  // 40% ברוחב בטלוויזיה — טריילר ברוחב מלא ביחס 16:9 דחף את כפתורי
+  // הניגון אל מחוץ לתצוגה, ומנוע ה-focus הגאומטרי לא מצא אותם.
+  const showTrailer = !!trailerKey && !trailerOff;
 
   return (
     // Modal אמיתי ולא View: כשזה היה שכבה רגילה, הכרטיסים שמאחור נשארו
@@ -514,7 +528,56 @@ function MovieDetailModal({
           {/* תמונת hero עם gradient מאחורי הכותרת (SCREEN_BY_SCREEN §3) —
               רק כשיש תמונה: בלי גב, אין על מה לשים גרדיאנט, והכותרת חוזרת
               לשבת בראש הגוף הרגיל, בלי להעמיד טקסט על רקע ריק. */}
-          {item.thumbnail_url ? (
+          {showTrailer ? (
+            <View style={mdStyles.trailerHero}>
+              {/* WebView הוא רכיב נייטיב שיכול לתפוס את ה-focus ולכלוא את
+                  ה-D-pad בתוך עמוד היוטיוב. TvFocusable חוסם focus לילדים
+                  (descendantFocusability = FOCUS_BLOCK_DESCENDANTS), ולכן
+                  המסגרת היא עצירת focus אחת ומוגדרת במקום מלכודת. */}
+              <TvFocusable style={mdStyles.trailerFrame}>
+                <WebView
+                  style={mdStyles.trailerWeb}
+                  // HTML מקומי עם baseUrl ולא טעינת ה-embed ישירות.
+                  // WebView שטוען youtube.com/embed בכתובת מגיע בלי origin
+                  // תקין, ויוטיוב דוחה את ההטמעה עם "שגיאה 153". עם baseUrl
+                  // של הדומיין שלנו יש מקור חוקי וההטמעה מתקבלת.
+                  originWhitelist={['*']}
+                  source={{
+                    baseUrl: 'https://zovex.duckdns.org',
+                    html: `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
+<iframe src="https://www.youtube.com/embed/${trailerKey}?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1"
+ allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+ allowfullscreen></iframe></body></html>`,
+                  }}
+                  allowsInlineMediaPlayback
+                  allowsFullscreenVideo
+                  mediaPlaybackRequiresUserAction={false}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  // נטרול גלילת ההורה: בלי זה ה-ScrollView בולע את הלחיצות
+                  // וכלום בתוך הנגן לא מגיב.
+                  nestedScrollEnabled
+                  scrollEnabled={false}
+                  // טריילר שלא נטען לא ישאיר מלבן שחור במקום התמונה:
+                  // ‎trailerOff‎ מחזיר את ה-hero הרגיל.
+                  onError={() => setTrailerOff(true)}
+                  onHttpError={() => setTrailerOff(true)}
+                />
+              </TvFocusable>
+              {/* ✕ ולא "סגור": זה מה שדוד ביקש, וזה גם מה שמופיע על
+                  הטריילר עצמו. מימין ולא משמאל — ה-✕ של החלון כולו יושב
+                  משמאל למעלה, ושני איקסים באותה פינה הם מלכודת.
+                  TvFocusable ולא TouchableOpacity: בשלט אי אפשר היה להגיע
+                  לכפתור הזה, כלומר מי שהטריילר הפריע לו נתקע איתו. */}
+              <TvFocusable style={mdStyles.trailerX} hitSlop={10}
+                onPress={() => setTrailerOff(true)}>
+                <Text style={mdStyles.trailerXTxt}>✕</Text>
+              </TvFocusable>
+            </View>
+          ) : item.thumbnail_url ? (
             <View style={mdStyles.thumbWrap}>
               <Image source={{uri: item.thumbnail_url}} style={mdStyles.thumb} />
               <DarkGradient />
@@ -535,7 +598,10 @@ function MovieDetailModal({
             </View>
           )}
           <View style={mdStyles.body}>
-            {!item.thumbnail_url && (
+            {/* [TRAILER_TAKES_THE_HERO] כשהטריילר תפס את מקום התמונה אין
+                יותר גרדיאנט לשים עליו כותרת, ולכן היא חוזרת לראש הגוף —
+                בדיוק המסלול שכבר היה קיים לפריט בלי תמונה. */}
+            {(!item.thumbnail_url || showTrailer) && (
               <>
                 {!!item.year && <Text style={mdStyles.year}>{item.year}</Text>}
                 <Text style={mdStyles.title}>{displayTitle}</Text>
@@ -549,56 +615,6 @@ function MovieDetailModal({
             )}
             {!!description && (
               <Text style={mdStyles.desc} numberOfLines={5}>{description}</Text>
-            )}
-            {trailerKey && !trailerOff && (
-              <View style={mdStyles.trailerBox}>
-                <View style={mdStyles.trailerHead}>
-                  <Text style={mdStyles.trailerTtl}>🎬 טריילר</Text>
-                  {/* TvFocusable ולא TouchableOpacity: בשלט אי אפשר היה
-                      להגיע לכפתור הזה, כלומר מי שהטריילר הפריע לו נתקע איתו. */}
-                  <TvFocusable onPress={() => setTrailerOff(true)} hitSlop={10}>
-                    <Text style={mdStyles.trailerClose}>סגור</Text>
-                  </TvFocusable>
-                </View>
-                {/* נגן יוטיוב מלא ולא תצוגה מקדימה: בלי autoplay ובלי השתקה
-                    כפויה, עם הפקדים המקוריים ועם מסך מלא. קודם זה היה סרטון
-                    מושתק שכיסה את הפוסטר ולא הגיב לשום לחיצה. */}
-                {/* WebView הוא רכיב נייטיב שיכול לתפוס את ה-focus ולכלוא את
-                    ה-D-pad בתוך עמוד היוטיוב. TvFocusable חוסם focus לילדים
-                    (descendantFocusability = FOCUS_BLOCK_DESCENDANTS), ולכן
-                    המסגרת היא עצירת focus אחת ומוגדרת במקום מלכודת. */}
-                <TvFocusable style={mdStyles.trailerFrame}>
-                  <WebView
-                    style={mdStyles.trailerWeb}
-                    // HTML מקומי עם baseUrl ולא טעינת ה-embed ישירות.
-                    // WebView שטוען youtube.com/embed בכתובת מגיע בלי origin
-                    // תקין, ויוטיוב דוחה את ההטמעה עם "שגיאה 153". עם baseUrl
-                    // של הדומיין שלנו יש מקור חוקי וההטמעה מתקבלת.
-                    originWhitelist={['*']}
-                    source={{
-                      baseUrl: 'https://zovex.duckdns.org',
-                      html: `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
-iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
-<iframe src="https://www.youtube.com/embed/${trailerKey}?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1"
- allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
- allowfullscreen></iframe></body></html>`,
-                    }}
-                    allowsInlineMediaPlayback
-                    allowsFullscreenVideo
-                    mediaPlaybackRequiresUserAction={false}
-                    javaScriptEnabled
-                    domStorageEnabled
-                    // נטרול גלילת ההורה: בלי זה ה-ScrollView בולע את הלחיצות
-                    // וכלום בתוך הנגן לא מגיב — בדיוק מה שדוד תיאר.
-                    nestedScrollEnabled
-                    scrollEnabled={false}
-                    onError={() => setTrailerOff(true)}
-                    onHttpError={() => setTrailerOff(true)}
-                  />
-                </TvFocusable>
-              </View>
             )}
 
             <View style={mdStyles.actionsRow}>
@@ -856,18 +872,21 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
 
 const mdStyles = StyleSheet.create(tvStyles({
   trailerWeb: {flex: 1, backgroundColor: '#000'},
-  trailerBox: {marginBottom: 16},
-  trailerHead: {flexDirection: 'row', alignItems: 'center',
-                justifyContent: 'space-between', marginBottom: 8},
-  trailerTtl: {color: '#fff', fontSize: 14, fontWeight: '800'},
-  trailerClose: {color: colors.textMuted, fontSize: 12, fontWeight: '600'},
-  // יחס 16:9 קבוע, כדי שהמסגרת לא תקפוץ בזמן הטעינה.
-  // ברוחב מלא על מסך 16:9 הטריילר תופס כמעט את כל הגובה, דוחף את כפתורי
-  // הניגון אל מחוץ לתצוגה, ומנוע ה-focus הגאומטרי מתקשה למצוא אותם. בטלוויזיה
-  // הוא יושב כפאנל צדדי במקום להשתלט על המסך.
-  trailerFrame: {width: IS_TV ? '40%' : '100%', alignSelf: 'flex-start',
-                 aspectRatio: 16 / 9, maxWidth: '100%',
-                 borderRadius: 12, overflow: 'hidden', backgroundColor: '#000'},
+  // [TRAILER_TAKES_THE_HERO] אותו גובה בדיוק של thumbWrap, ולא
+  // aspectRatio: 16/9. שתי סיבות: סגירת הטריילר מחליפה אותו בתמונה בלי
+  // ששום דבר במסך יזוז, וטריילר ברוחב מלא ביחס 16:9 היה דוחף את כפתורי
+  // הניגון אל מחוץ לתצוגה — בדיוק הסיבה שהמסגרת הייתה 40% בטלוויזיה.
+  // הסרטון עצמו מתאים את עצמו בתוך המסגרת.
+  trailerHero: {width: '100%', height: 260, backgroundColor: '#000'},
+  trailerFrame: {...StyleSheet.absoluteFillObject, backgroundColor: '#000'},
+  // מימין למעלה: ה-✕ של חלון הפרטים כולו יושב משמאל, ושני איקסים באותה
+  // פינה הם מלכודת — אחד סוגר טריילר ואחד סוגר את כל המסך.
+  trailerX: {
+    position: 'absolute', top: 12, right: 12, zIndex: 12,
+    backgroundColor: colors.overlay, borderRadius: 18,
+    width: 34, height: 34, justifyContent: 'center', alignItems: 'center',
+  },
+  trailerXTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.bg,

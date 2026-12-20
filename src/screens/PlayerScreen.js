@@ -2270,6 +2270,10 @@ export default function PlayerScreen({route, navigation}) {
           debug={diagOn}
           onClose={() => navigation.goBack()}
           onNext={goNextEpisode}
+          // [CAST_BUTTON_FOLLOWS_THE_CONTROLS] הנגן הנייטיבי לא דיווח על
+          // הצגת/הסתרת הפקדים, ולכן ‎ctrlsVisible‎ נשאר true מרגע הפתיחה
+          // וכפתור השידור נשאר תלוי על הסרט אחרי שכל השאר נמוג.
+          onControlsChange={setCtrlsVisible}
           onPlayingChange={v => {
             // [LIVE_FAILOVER] עצירה מכוונת אינה תקיעה. בלי זה, עצירה של
             // 20 שניות בשידור חי הייתה מחליפה מקור על ערוץ שעובד.

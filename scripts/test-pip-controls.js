@@ -196,6 +196,26 @@ t('והוא נרשם לפני בדיקת ה-Activity',
 t('NOT_EXPORTED נשמר', /Context\.RECEIVER_NOT_EXPORTED/.test(pipKt));
 t('ה-broadcast מפורש לחבילה', /setPackage\(ctx\.packageName\)/.test(mn));
 
+// ── 7ב. כפתור השידור נעלם עם הפקדים ─────────────────────────────────────
+console.log('\n7ב. כפתור השידור הולך עם הפקדים');
+
+// דוד, עם עיגול אדום סביב הפינה הימנית-עליונה: "למה זה נשאר שאני באמצע
+// הסרט? זה אמור להיות ביחד עם הנגנים". CastLayer הוא רכיב נייטיב מעל
+// הנגן, והמסך מחזיק בשבילו דגל נפרד — ctrlsVisible. את הדגל דיווח רק נגן
+// ה-WebView; הנגן הנייטיבי, כלומר המסלול הרגיל של סרטים בטלפון, לא דיווח
+// מעולם, ולכן הדגל נשאר על ערך ההתחלה true לנצח.
+t('NativePlayer מקבל onControlsChange', /^\s*onControlsChange,$/m.test(np));
+t('והוא מדווח על כל שינוי',
+  /onControlsChange && onControlsChange\(shown && !inPip\)/.test(np));
+t('התלויות מלאות', /\}, \[shown, inPip, onControlsChange\]\);/.test(np));
+t('המסך מחבר אותו ל-ctrlsVisible',
+  /onControlsChange=\{setCtrlsVisible\}/.test(ps));
+t('וה-CastLayer עדיין קורא את אותו דגל',
+  /visible=\{ctrlsVisible && !inPip\}/.test(ps));
+t('נגן ה-WebView ממשיך לדווח בעצמו',
+  /m\.type === 'ctrls'[\s\S]{0,120}?setCtrlsVisible/.test(ps),
+  'שני המסלולים מזינים דגל אחד — לא שני מנגנונים נפרדים');
+
 // ── 8. מה שאסור היה להישבר ──────────────────────────────────────────────
 console.log('\n8. שום דבר אחר לא זז');
 
