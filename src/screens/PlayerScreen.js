@@ -370,7 +370,14 @@ function errBrief(e) {
   if (!e) return '';
   if (e.watchdog) return 'watchdog (לא נפתח בזמן)';
   const x = e.error || e;
-  return [x.errorCode, x.errorString || x.errorException || x.message]
+  // [ERROR_SAYS_WHERE_IT_DIED] המסלול שעליו זה נשבר, כשהנגן צירף אותו.
+  const where = [e.zvRoute, e.zvVariant].filter(Boolean).join(' ');
+  // [RNV_PREFIXES_EVERY_CODE_WITH_2] ‎react-native-video‎ מדביק "2" לכל
+  // קוד, ולכן ‎23003‎ שעל המסך הוא ‎3003‎ של media3. מציגים את הקוד
+  // האמיתי כדי שמה שכתוב יתאים למה שמחפשים בתיעוד.
+  const code = e.zvCode || x.errorCode;
+  return [where && `[${where}]`, code,
+          x.errorString || x.errorException || x.message]
     .filter(Boolean).join(' ').slice(0, 120);
 }
 
@@ -1687,7 +1694,18 @@ export default function PlayerScreen({route, navigation}) {
   }, []);
 
   const {src, html, isIframe} = useMemo(() => {
-    const at = vtFix ? vtFix.at : audioFix ? audioFix.at : (isLive ? 0 : startTime);
+    // [HANDOVER_KEEPS_THE_PLACE] הנגן המשני ממשיך מאיפה שהראשי נפל.
+    //
+    // ‎startTime‎ הוא הפרמטר שאיתו נכנסנו למסך — כלומר המקום מלפני
+    // הצפייה, בדרך כלל 0. כשהנגן הראשי מת בדקה 47 הנגן המשני נבנה
+    // איתו וחזר להתחלה, והצופה ראה "נגן חדש שמתחיל מאפס" במקום
+    // המשך של אותו סרט. ‎progressRef‎ יודע תמיד איפה אנחנו באמת,
+    // ולכן הוא מנצח. (המסלולים ‎vtFix‎/‎audioFix‎ כבר עשו בדיוק את
+    // זה בעצמם — ראה את חישוב ה-‎at‎ שלהם; זה מיישר את השאר.)
+    const at = vtFix ? vtFix.at
+             : audioFix ? audioFix.at
+             : isLive ? 0
+             : Math.max(progressRef.current.position || 0, startTime || 0);
     const s = vtFix ? vtFix.src
             : audioFix ? audioFix.src
             // [LIVE_FAILOVER] ‎liveIdx > 0‎ בלבד: המקור הראשון עובר

@@ -271,8 +271,13 @@ console.log('\n9. הנגן שוויתר אומר למה');
   t('ונעלמת מעצמה',
     /if \(!nativeErr\) return;[\s\S]{0,400}?setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps2));
   t('בלי לחסום לחיצות', /styles\.liveSwitch\} pointerEvents="none"/.test(ps2));
+  // [RNV_PREFIXES_EVERY_CODE_WITH_2] + [ERROR_SAYS_WHERE_IT_DIED]:
+  // errBrief מציג עכשיו את המסלול ואת הקוד **המפוענח**, לא את
+  // "23003" עם הקידומת של react-native-video. ראה test-error-codes.js.
   t('errBrief עדיין מחזיר קוד ותיאור',
-    /\[x\.errorCode, x\.errorString \|\| x\.errorException \|\| x\.message\]/.test(ps2));
+    /x\.errorString \|\| x\.errorException \|\| x\.message/.test(ps2));
+  t('ומציג את הקוד המפוענח ואת המסלול',
+    /e\.zvCode \|\| x\.errorCode/.test(ps2) && /e\.zvRoute/.test(ps2));
   t('ו-[WHO_FAILED] עדיין נכנס ל-HTML', /NATIVE_ERR = /.test(psRaw));
 }
 

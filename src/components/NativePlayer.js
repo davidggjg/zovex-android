@@ -96,6 +96,21 @@ const fmt = s => {
   return h > 0 ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`;
 };
 
+// [RNV_PREFIXES_EVERY_CODE_WITH_2] משפחת השגיאה לפי השם, כשאין מספר.
+// לא כל הקודים — רק מה שצריך כדי לדעת אם זו תקלה חולפת.
+const ERR_BY_NAME = {
+  TIMEOUT: 1003,
+  IO_UNSPECIFIED: 2000,
+  IO_NETWORK_CONNECTION_FAILED: 2001,
+  IO_NETWORK_CONNECTION_TIMEOUT: 2002,
+  IO_INVALID_HTTP_CONTENT_TYPE: 2003,
+  IO_BAD_HTTP_STATUS: 2004,
+  IO_FILE_NOT_FOUND: 2005,
+  IO_NO_PERMISSION: 2006,
+  IO_CLEARTEXT_NOT_PERMITTED: 2007,
+  IO_READ_POSITION_OUT_OF_RANGE: 2008,
+};
+
 export default function NativePlayer({
   src,
   title,
@@ -143,16 +158,45 @@ export default function NativePlayer({
   // נלקח הראשון שנמצא.
   const errCode = e => {
     const x = (e && (e.error || e)) || {};
-    const n = Number(x.errorCode);
-    if (!Number.isNaN(n) && n > 0) return n;
-    const m = String(x.errorString || x.errorException || '').match(/\b([1-4]\d{3})\b/);
+    // [RNV_PREFIXES_EVERY_CODE_WITH_2] הקוד שמגיע אינו הקוד של media3.
+    //
+    // ‎ReactExoplayerView.onPlayerError‎ (react-native-video 6.4.5, שורה
+    // 1723) בונה אותו כך, בלי תנאי, לכל שגיאה שהיא:
+    //
+    //     String errorCode = "2" + e.errorCode;
+    //
+    // כלומר timeout (‎1003‎) מגיע כ-‎"21003"‎, תקלת רשת (‎2001‎) כ-‎"22001"‎,
+    // ו"מכולה לא נתמכת" (‎3003‎) כ-‎"23003"‎ — וזה בדיוק מה שהצופה ראה
+    // בהודעה: ‎23003) ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED‎.
+    //
+    // התוצאה: ‎isTransient‎ שמחפש ‎2000..2999‎ לא התאים **לאף שגיאה**,
+    // כולל שגיאות רשת אמיתיות. כל סדרת הניסיונות החוזרים הייתה קוד מת,
+    // וכל גמגום רשת באמצע סרט תקין קפץ ישר להחלפת מסלול — "מתנגן,
+    // ופתאום האפליקציה טוענת אותו מחדש".
+    //
+    // שם השגיאה הוא המקור האמין: ‎getErrorCodeName‎ מחזיר את הקבוע של
+    // media3 עצמו, ולכן הוא נקרא ראשון. המספר הוא גיבוי, עם קילוף
+    // הקידומת כשהוא חמש ספרות שמתחילות ב-2.
+    const name = String(x.errorString || x.errorException || '');
+    const byName = name.match(/ERROR_CODE_([A-Z0-9_]+)/);
+    const raw = String(x.errorCode == null ? '' : x.errorCode).trim();
+    const five = raw.match(/^2([1-5]\d{3})$/);
+    const n = Number(five ? five[1] : raw);
+    if (!Number.isNaN(n) && n > 0 && n < 10000) return n;
+    if (byName) return ERR_BY_NAME[byName[1]] || 0;
+    const m = name.match(/\b([1-5]\d{3})\b/);
     return m ? Number(m[1]) : 0;
   };
+
 
   // 2xxx הוא משפחת הקלט/פלט של ExoPlayer — רשת, timeout, סטטוס HTTP —
   // ו-1003 הוא timeout כללי. 3xxx (ניתוח מכולה) ו-4xxx (מפענח) הם כשל
   // אמיתי בקובץ, ורק הם מצדיקים החלפת מסלול.
-  const isTransient = code => code === 1003 || (code >= 2000 && code < 3000);
+  // ‎2003‎ (סוג תוכן שגוי) ו-‎2007‎ (cleartext) אינם חולפים — אותה בקשה
+  // תיכשל שוב בדיוק אותו דבר, והניסיון החוזר רק מוסיף המתנה.
+  const HARD_IO = [2003, 2006, 2007];
+  const isTransient = code =>
+    (code === 1003 || (code >= 2000 && code < 3000)) && HARD_IO.indexOf(code) < 0;
   const liveRetried = useRef(false);
   // כשהניגון הישיר נכשל, עוברים פעם אחת למסלול ההמרה בשרת.
   const [vtSrc, setVtSrc] = useState(null);
@@ -730,6 +774,17 @@ export default function NativePlayer({
         }}
         onEnd={() => onEnd && onEnd()}
         onError={e => {
+          // [HANDOVER_KEEPS_THE_PLACE] קודם כל — לזכור איפה היינו.
+          //
+          // כל מסלול התאוששות כאן מחליף ‎key‎ ובונה ‎<Video>‎ מחדש, ואז
+          // ‎onLoad‎ קופץ ל-‎Math.max(resumeFromRef, startTime)‎. עד כה רק
+          // ענף תקלת הרשת עדכן את ‎resumeFromRef‎, ולכן מעבר ל-‎/vt‎ או
+          // החלפת סוג זרם באמצע סרט חזרו ל-‎startTime‎ — כלומר להתחלה.
+          // בשידור חי אין לאן לחזור, ושם זה נשאר 0.
+          if (!isLive) {
+            resumeFromRef.current =
+              Math.max(resumeFromRef.current || 0, posRef.current || 0);
+          }
           // נשארה עוד דרך לנגן את אותה כתובת? (progressive מול HLS).
           // קודם לכל השאר: אין טעם בניסיון חוזר, בהחלפת מפענח או בהמרה
           // בשרת כשהזרם פשוט הוגש לנגן בסוג הלא נכון.
@@ -788,6 +843,21 @@ export default function NativePlayer({
             note(`שגיאה: ${x.errorCode || ''} ` +
               `${x.errorString || x.errorException || JSON.stringify(x).slice(0, 160)}`);
           }
+          // [ERROR_SAYS_WHERE_IT_DIED] השגיאה נושאת את המסלול איתה.
+          //
+          // עד כה ההודעה על המסך הייתה ‎23003 ERROR_CODE_…‎ בלבד, ומזה
+          // אי אפשר לדעת אם הנגן נשבר על הקובץ המקורי או על ‎/vt‎ אחריו —
+          // שתי תקלות שונות לגמרי עם אותה הודעה בדיוק. צילום מסך אחד
+          // צריך להספיק, ולכן המסלול והניסיון נוסעים עם האירוע למעלה.
+          try {
+            const cur = vtSrc || curSrc || src || '';
+            e.zvRoute = cur.includes('/vt/') ? 'vt'
+                      : cur.includes('/vh/') ? 'vh'
+                      : cur.includes('/fs/') ? 'fs' : 'ישיר';
+            e.zvVariant = variantCount(curSrc, isLive) > 1
+              ? `${srcVariant + 1}/${variantCount(curSrc, isLive)}` : '';
+            e.zvCode = errCode(e);
+          } catch (_) {}
           onError && onError(e);
         }}
       />

@@ -215,6 +215,9 @@ jobs:
       - name: משקל ה-APK וארכיטקטורות
         run: node scripts/test-apk-weight.js
 
+      - name: קודי שגיאה של הנגן והמעבר בין הנגנים
+        run: node scripts/test-error-codes.js
+
       # ראשונה מבין בדיקות הקוד: קובץ שאינו מתקמפל מפיל את כל השאר
       # בשקט — בדיקת הרינדור פשוט לא טוענת אותו.
       - name: כל קובץ מתקמפל

@@ -545,8 +545,11 @@ console.log('\n8. מי נכשל: הנייטיב או הדפדפן');
 
 t('errBrief קיים', /function errBrief\(e\) \{/.test(ps));
 t('שומר-זמן מזוהה בשמו', /if \(e\.watchdog\) return 'watchdog/.test(ps));
+// [RNV_PREFIXES_EVERY_CODE_WITH_2] הקוד שמוצג הוא הקוד המפוענח של
+// media3, לא "2"+קוד כפי ש-react-native-video שולח אותו.
 t('קוד + טקסט של ExoPlayer',
-  /\[x\.errorCode, x\.errorString \|\| x\.errorException \|\| x\.message\]/.test(ps));
+  /x\.errorString \|\| x\.errorException \|\| x\.message/.test(ps));
+t('והקוד הוא המפוענח', /e\.zvCode \|\| x\.errorCode/.test(ps));
 t('e.error נפתח', /const x = e\.error \|\| e;/.test(ps),
   'react-native-video עוטף את השגיאה בתוך error');
 t('הודעה חתוכה', /\.join\(' '\)\.slice\(0, 120\)/.test(ps));
