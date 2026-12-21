@@ -371,6 +371,12 @@ t('המחזוריות: מודולו אורך הרשימה', /const idx = next % 
 t('ההודעה מוצגת ונעלמת לבד',
   /setLiveToast\(switchMessage\(idx, n, liveReasonRef\.current\)\)/.test(ps) &&
   /setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps));
+// [SAY_WHY_IT_SWITCHED] שני המסלולים שמחליפים מקור חייבים לרשום את
+// הסיבה שלהם, אחרת ההודעה מציגה סיבה ישנה מכישלון קודם — אבחון מטעה.
+t('הנגן הנייטיבי רושם את הסיבה שלו',
+  /liveReasonRef\.current = reason \|\| '';\n\s*if \(!advanceLiveSource\(\)\)/.test(ps));
+t('וגם נגן ה-WebView רושם את שלו',
+  /liveReasonRef\.current = m\.reason \|\| '';\n\s*advanceLiveSource\(\);/.test(ps));
 t('והיא מצוירת מעל הנגן', /<View style=\{styles\.liveSwitch\} pointerEvents="none">/.test(ps));
 t('בלי לחסום לחיצות', /liveSwitch: \{[\s\S]{0,120}zIndex: 95/.test(ps));
 t('שומר-הסף רץ כטיימר של המסך',

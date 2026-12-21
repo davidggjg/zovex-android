@@ -277,7 +277,30 @@ const EARLY_END_MOVED_S = 1;
 // יגררו המרה מיותרת.
 const EARLY_END_GAP_S = 120;
 
-// ── [FS_IS_ROUTED_AND_PRIMARY] מופעל. ההיסטוריה שמתחת נשמרת בכוונה ──────
+// ── [FS_IS_READY_PER_FILE] מנותק שוב. ההפעלה הייתה טעות שלי ─────────────
+//
+// הפעלתי את ‎/fs‎ כמקור הראשי לכל סרט, על סמך מדידה של **קובץ אחד**.
+// התוצאה בשדה, מיד: "ברוב הדברים והתוכן" הנגן הראשי הציג מסך שחור עם
+// ‎0:00 / 0:00‎, שומר-הזמן פג אחרי 12 שניות, והסרט עבר לנגן המשני.
+// כלומר שברתי את רוב הקטלוג.
+//
+// הטעות היא בהכללה, לא במדידה. ‎/vodinfo‎ מחזיר ‎faststart_ready‎ **לכל
+// קובץ בנפרד** — זה דגל על מצב הקובץ, לא על מצב השרת. הקובץ שמדדתי
+// היה מוכן; רובם אינם. ‎/fs‎ על קובץ שלא הוכן אינו מגיש וידאו בזמן,
+// והנגן יושב מולו עד שהשומר פג.
+//
+// ראיתי את השדה הזה ב-‎/vodinfo‎ וקראתי אותו כאילו הוא מתאר את הניתוב.
+// הוא מתאר את הקובץ.
+//
+// מה שצריך קודם כדי להחזיר את זה:
+//   • או שהשרת יכין faststart לכל הקבצים מראש,
+//   • או שנבדוק ‎faststart_ready‎ לפני הניגון — וזה סותר את המטרה,
+//     כי ‎/vodinfo‎ עצמו עולה זמן, ובמדידה כאן הוא נמשך 11 שניות.
+//
+// החיסכון שעמד על הפרק היה 1.8 שניות. המחיר בפועל היה 12 שניות על
+// רוב הקטלוג.
+//
+// ── המדידה עצמה, שנשארת נכונה ──────────────────────────────────────────
 //
 // ‎/fs‎ נותב בשרת, נמדד, והוא עכשיו המקור הראשי לסרטים. מה שנמדד מול
 // השרת החי אחרי התיקון, עם כתובת חתומה מ-‎/vodinfo‎:
@@ -332,7 +355,8 @@ const EARLY_END_GAP_S = 120;
 // וזה מסביר את ההוכחה של דוד: VLC פתח את אותו פריט מ-‎/stream‎ והציג
 // מיד 1:34:20 וניגן. הקובץ תקין, השרת תקין — הכתובת שהעברנו לא הייתה.
 //
-// הניתוב נפתח, הבדיקה נעשתה, והפונקציה חזרה לשימוש.
+// נשארת לשימוש עתידי, כשיהיה faststart לכל הקבצים.
+// eslint-disable-next-line no-unused-vars
 function fsSrc(src) {
   if (!src) return null;
   const m = String(src).match(/^(.*)\/stream\/(-?\d+)\/(\d+)(\?.*)?$/);
@@ -2285,6 +2309,10 @@ export default function PlayerScreen({route, navigation}) {
           setLiveBrowserFailed(true);
           return;
         }
+        // [SAY_WHY_IT_SWITCHED] הסיבה של **הדף**, ולא זו שנשארה מהנגן
+        // הנייטיבי. בלי השורה הזאת ההודעה הציגה סיבה ישנה מכישלון
+        // קודם — כלומר אבחון שמטעה, וזה גרוע מאבחון שאין.
+        liveReasonRef.current = m.reason || '';
         advanceLiveSource();
       } else if (m.type === 'no_audio') {
         // ה-WebView זרק את רצועת הקול. מדרגה ראשונה: אותו קובץ בדיוק, בנגן
@@ -2404,10 +2432,9 @@ export default function PlayerScreen({route, navigation}) {
           // ה-source. לערוץ עם מקור אחד הערך קבוע 0 ולכן ה-key לא זז.
           key={`${audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
                : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}:${liveIdx}`}
-          // [FS_IS_ROUTED_AND_PRIMARY] כתובת ‎/stream‎ של סרט מוגשת דרך
-          // ‎/fs‎ — אותו קובץ עם ה-moov בהתחלה, סיבוב רשת אחד פחות.
-          // כל מה שאינו ‎/stream/<צאט>/<הודעה>‎ עובר כמות שהוא.
-          src={fsSrc(src) || src}
+          // [FS_IS_READY_PER_FILE] ‎src‎ ולא ‎fsSrc(src)‎: ‎/fs‎ תקף רק
+          // לקובץ שהוכן, ורובם לא. ראה ההערה על fsSrc.
+          src={src}
           title={movie.title}
           subtitle={episodeLabel}
           poster={movie.poster_url || ''}
@@ -2545,9 +2572,8 @@ export default function PlayerScreen({route, navigation}) {
           // המסך הזה הוא מה שהטלוויזיה מריצה.
           key={`${audioFix ? 'native-vh' : vtFix ? 'native-vt'
                : nativeAudio ? 'native-audiofix' : 'native'}:${liveIdx}`}
-          // [FS_IS_ROUTED_AND_PRIMARY] כמו בנגן הטלפון. תיקון הקול לא
-          // מגיע לכאן דרך ‎/fs‎ — שם הכתובת כבר ‎/vh‎, ו-fsSrc מחזיר null.
-          src={fsSrc(src) || src}
+          // [FS_IS_READY_PER_FILE] כמו בנגן הטלפון — מנותק.
+          src={src}
           isLive={isLive}
           startTime={audioFix ? audioFix.at
                    : vtFix ? vtFix.at
