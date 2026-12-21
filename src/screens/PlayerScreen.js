@@ -25,7 +25,7 @@ import {scrubUrls} from '../utils/srcTag';
 import {
   createLiveWatch, switchMessage, maxSwitches,
   LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
-  LIVE_TOAST_MS,
+  LIVE_TOAST_MS, LIVE_SAME_RETRIES,
 } from '../utils/liveFailover';
 
 // Live streams used to feel like they hung forever on some networks. Root
@@ -1764,6 +1764,13 @@ export default function PlayerScreen({route, navigation}) {
     () => (isLive ? channelSources(movie) : []), [isLive, movie]);
   const liveMulti = liveSources.length > 1;
   const [liveIdx, setLiveIdx] = useState(0);
+  // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] מונה בנייה-מחדש על אותה כתובת.
+  // הוא חלק מה-‎key‎ של הנגנים הנייטיביים ומהתלויות של שומר-הסף, ולכן כל
+  // העלאה שלו שקולה בדיוק ל-‎release(); play(אותה כתובת)‎ של הספק: מופע
+  // נגן נקי, שעון נקי, אותו מקור.
+  const [liveReload, setLiveReload] = useState(0);
+  // כמה פעמים כבר נבנה מחדש **המקור הנוכחי**. מתאפס ברגע שהניגון רץ.
+  const liveRetryRef = useRef(0);
   // כמה החלפות כבר בוצעו. מותרות ‎maxSwitches‎ — שני סיבובים מלאים על
   // הרשימה — ואחריהן חוזרים להתנהגות הרגילה (ה-WebView, ואז השגיאה שלו).
   const liveSwitches = useRef(0);
@@ -2216,11 +2223,34 @@ export default function PlayerScreen({route, navigation}) {
   // כלומר המקור כנראה בסדר גמור, ומה שנכשל הוא הנגן — ולכן המנוע
   // מתחלף ראשון. טלוויזיה יוצאת מהכלל: שם ה-WebView חלש וקורס על
   // 1080p, ו-ExoPlayer הוא הנגן הנכון; שם נשאר הסדר של מעבר מקורות.
+  // ── [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] אותו מקור שוב ────────────────
+  //
+  // ‎release(); play(אותה כתובת)‎ של הספק, בלי שום הודעה על המסך: הצופה
+  // אמור לראות שנייה של טעינה וזהו. ‎hard‎ = הגיע משגיאה אמיתית ולכן
+  // נספר מול ‎LIVE_SAME_RETRIES‎; ‎false‎ = הזרם פשוט נגמר, וזה המצב
+  // הרגיל של ‎.ts‎ גולמי — שם הספק לא סופר בכלל, וגם אנחנו לא.
+  const liveReplay = useCallback(hard => {
+    if (!isLive) return false;
+    // "נגמר" בלי שהניגון התחיל בכלל אינו סגירת תגובה רגילה אלא מקור
+    // ריק, ובנייה מחדש ללא הגבלה עליו היא לולאה בלי תמונה. במצב הזה
+    // הוא נספר כמו שגיאה.
+    const played = !!(liveWatchRef.current && liveWatchRef.current.state.moved);
+    if (hard || !played) {
+      if (liveRetryRef.current >= LIVE_SAME_RETRIES) return false;
+      liveRetryRef.current += 1;
+    }
+    setLiveReload(k => k + 1);
+    return true;
+  }, [isLive]);
   const liveFailRef = useRef(null);
   liveFailRef.current = reason => {
     // [BROWSER_FIRST_FOR_LIVE] בטלפון מנוע הדפדפן כבר רץ ראשון, ולכן
     // כשמגיעים לכאן הנגן הנייטיבי הוא האחרון בשרשרת המנועים —
     // מה שנותר הוא מקור אחר, ואז ויתור.
+    // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] קודם אותה כתובת שוב. מקור 2
+    // בערוץ בלי גיבויים הוא ה-relay, שעל TS גולמי לא מתחיל — ולכן
+    // החלפה מיידית החליפה מקור שמנגן במקור שלא.
+    if (liveReplay(true)) return;
     liveReasonRef.current = reason || '';
     if (!advanceLiveSource()) liveGiveUp(reason);
   };
@@ -2237,7 +2267,7 @@ export default function PlayerScreen({route, navigation}) {
     liveWatchRef.current = w;
     const id = setInterval(() => w.tick(), LIVE_TICK_MS);
     return () => { clearInterval(id); liveWatchRef.current = null; };
-  }, [isLive, useNative, liveIdx]);
+  }, [isLive, useNative, liveIdx, liveReload]);
 
   // [BROWSER_FIRST_FOR_LIVE] השער שהעביר מהנגן הנייטיבי לדפדפן הוסר
   // כאן: הדפדפן כבר ראשון, ואין לאן להעביר ממנו. מה שמחליף מנוע
@@ -2431,7 +2461,7 @@ export default function PlayerScreen({route, navigation}) {
           // מאותה סיבה בדיוק: ExoPlayer ממשיך עם המקור הישן כשמשתנה רק
           // ה-source. לערוץ עם מקור אחד הערך קבוע 0 ולכן ה-key לא זז.
           key={`${audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
-               : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}:${liveIdx}`}
+               : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}:${liveIdx}:${liveReload}`}
           // [FS_IS_READY_PER_FILE] ‎src‎ ולא ‎fsSrc(src)‎: ‎/fs‎ תקף רק
           // לקובץ שהוכן, ורובם לא. ראה ההערה על fsSrc.
           src={src}
@@ -2475,10 +2505,21 @@ export default function PlayerScreen({route, navigation}) {
             // [LIVE_FAILOVER] זה מה שמזין את שומר-הסף. ‎position‎ מתעלם
             // מהדגימה הראשונה בכוונה — ראה ההערה בראש liveFailover.js.
             liveWatchRef.current && liveWatchRef.current.position(pos);
+            // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] ‎errorCount = 0‎ של
+            // הספק: ברגע שהניגון באמת רץ, התקלות הקודמות היו חולפות
+            // ומכסת הניסיונות על המקור הזה מתחילה מחדש.
+            if (liveWatchRef.current && liveWatchRef.current.state.moved) {
+              liveRetryRef.current = 0;
+            }
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
           onEnd={() => {
+            // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] בשידור חי "נגמר" הוא
+            // סגירת תגובת ה-HTTP, לא סוף הצפייה. בונים נגן חדש על אותה
+            // כתובת — בדיוק ‎STATE_ENDED -> release(); play(url)‎ של
+            // הספק — במקום להוציא את הצופה מהערוץ.
+            if (isLive && liveReplay(false)) return;
             // [AVI_WAIT_FOR_THE_CUT] "נגמר" מוקדם מדי = נקטע. עוברים להמרה
             // במקום להוציא את הצופה מהסרט.
             if (rescueEarlyEnd()) return;
@@ -2571,7 +2612,7 @@ export default function PlayerScreen({route, navigation}) {
           // כאילו לא קרה כלום. בטלפון זה כבר תוקן; כאן זה נשאר, ובדיוק
           // המסך הזה הוא מה שהטלוויזיה מריצה.
           key={`${audioFix ? 'native-vh' : vtFix ? 'native-vt'
-               : nativeAudio ? 'native-audiofix' : 'native'}:${liveIdx}`}
+               : nativeAudio ? 'native-audiofix' : 'native'}:${liveIdx}:${liveReload}`}
           // [FS_IS_READY_PER_FILE] כמו בנגן הטלפון — מנותק.
           src={src}
           isLive={isLive}
@@ -2588,10 +2629,21 @@ export default function PlayerScreen({route, navigation}) {
             // [LIVE_FAILOVER] זה מה שמזין את שומר-הסף. ‎position‎ מתעלם
             // מהדגימה הראשונה בכוונה — ראה ההערה בראש liveFailover.js.
             liveWatchRef.current && liveWatchRef.current.position(pos);
+            // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] ‎errorCount = 0‎ של
+            // הספק: ברגע שהניגון באמת רץ, התקלות הקודמות היו חולפות
+            // ומכסת הניסיונות על המקור הזה מתחילה מחדש.
+            if (liveWatchRef.current && liveWatchRef.current.state.moved) {
+              liveRetryRef.current = 0;
+            }
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
           }}
           onEnd={() => {
+            // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] בשידור חי "נגמר" הוא
+            // סגירת תגובת ה-HTTP, לא סוף הצפייה. בונים נגן חדש על אותה
+            // כתובת — בדיוק ‎STATE_ENDED -> release(); play(url)‎ של
+            // הספק — במקום להוציא את הצופה מהערוץ.
+            if (isLive && liveReplay(false)) return;
             // [AVI_WAIT_FOR_THE_CUT] "נגמר" מוקדם מדי = נקטע. עוברים להמרה
             // במקום להוציא את הצופה מהסרט.
             if (rescueEarlyEnd()) return;

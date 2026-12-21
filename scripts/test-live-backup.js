@@ -382,7 +382,9 @@ t('בלי לחסום לחיצות', /liveSwitch: \{[\s\S]{0,120}zIndex: 95/.test
 t('שומר-הסף רץ כטיימר של המסך',
   /const id = setInterval\(\(\) => w\.tick\(\), LIVE_TICK_MS\);/.test(ps),
   'מקור מת לא קורא ל-onProgress אף פעם; בדיקה שנשענת רק על אירועים לא הייתה נדלקת');
-t('כל מקור מקבל שעון נקי', /\}, \[isLive, useNative, liveIdx\]\);/.test(ps));
+t('כל מקור מקבל שעון נקי',
+  /\}, \[isLive, useNative, liveIdx, liveReload\]\);/.test(ps),
+  '[THE_STREAM_ENDS_AND_THAT_IS_NORMAL] וגם כל בנייה-מחדש על אותה כתובת');
 t('נדרך לכל שידור חי, גם למקור יחיד',
   /if \(!isLive \|\| !useNative \|\| liveDoneRef\.current\) \{/.test(ps),
   'במקור יחיד אין לאן להחליף מקור — אבל יש לאן להחליף מנוע');
@@ -405,10 +407,11 @@ t('כשנגמרו הסיבובים השגיאה חוזרת למסלול הרגי
   /const liveGiveUp = useCallback\(reason => \{[\s\S]{0,600}setNativeFailed\(true\);/.test(ps),
   'ה-WebView עדיין מקבל הזדמנות אחרונה, ואז ההודעה שלו');
 t('ה-key של נגן הטלפון כולל את המקור',
-  /: nativeAudio \? 'native-ours-audiofix' : 'native-ours'\}:\$\{liveIdx\}`\}/.test(ps),
+  /: nativeAudio \? 'native-ours-audiofix' : 'native-ours'\}:\$\{liveIdx\}:\$\{liveReload\}`\}/
+    .test(ps),
   'בלי זה ExoPlayer ממשיך עם המקור הישן');
 t('וגם של נגן הטלוויזיה',
-  /: nativeAudio \? 'native-audiofix' : 'native'\}:\$\{liveIdx\}`\}/.test(ps));
+  /: nativeAudio \? 'native-audiofix' : 'native'\}:\$\{liveIdx\}:\$\{liveReload\}`\}/.test(ps));
 
 // ── 5. נגן ה-WebView ─────────────────────────────────────────────────────
 console.log('\n5. נגן ה-WebView — הבדיקה בתוך ה-HTML');
@@ -754,6 +757,65 @@ t('והשער שבתוך ה-HTML הוא שעון אחר לגמרי',
 // שלושת המנועים של הדפדפן), והוא לא השתנה.
 t('השער של שרשרת הדפדפן נשאר 12 שניות',
   /export const LIVE_ENGINE_MS = 12000;/.test(_lf));
+
+
+// ── [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] אותו מקור לפני מקור אחר ────────
+//
+// מקורו של החלק הזה בפירוק האפליקציה של הספק (ExoPlayer 2.18.6, אותו
+// מנוע שלנו). המדיניות שלה, שנקראה מהקוד המפוענח:
+//   STATE_ENDED -> release(); play(אותה כתובת);   ללא הגבלה, בלי הודעה
+//   STATE_READY -> errorCount = 0
+//   onPlayerError -> errorCount>3 ? "אין אות" : release(); play(אותה כתובת)
+// כלומר: לעולם לא מחליפים מקור, ו"הזרם נגמר" הוא מצב רגיל.
+console.log('\n10. אותו מקור שוב, לפני החלפת מקור');
+t('יש מכסת ניסיונות על אותה כתובת',
+  /export const LIVE_SAME_RETRIES = 4;/.test(_lf));
+t('ושומר-הסף מנסה אותה לפני שהוא מחליף מקור',
+  /if \(liveReplay\(true\)\) return;\n\s*liveReasonRef\.current = reason \|\| '';\n\s*if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/
+    .test(ps),
+  'מקור 2 בערוץ בלי גיבויים הוא ה-relay, שעל TS גולמי לא מתחיל');
+t('בנייה-מחדש מעלה את המונה שנמצא ב-key וגם בתלויות השעון',
+  /setLiveReload\(k => k \+ 1\);/.test(ps));
+// זה הלב: ‎onEnd‎ בשידור חי הגיע עד ‎navigation.goBack()‎ — הוצאת הצופה
+// מהערוץ בכל פעם שהשרת סגר את תגובת ה-HTTP, כלומר כל כמה שניות.
+t('"הזרם נגמר" בשידור חי כבר לא מוציא מהערוץ',
+  (ps.match(/if \(isLive && liveReplay\(false\)\) return;/g) || []).length === 2,
+  'בשני הנגנים — הטלפון והטלוויזיה');
+t('והוא נבדק לפני כל שאר מסלולי ה-onEnd',
+  ps.indexOf('if (isLive && liveReplay(false)) return;') <
+  ps.indexOf('if (rescueEarlyEnd()) return;'));
+t('ניגון אמיתי מאפס את מכסת הניסיונות',
+  (ps.match(/liveRetryRef\.current = 0;/g) || []).length === 2 &&
+  /if \(liveWatchRef\.current && liveWatchRef\.current\.state\.moved\) \{/.test(ps),
+  'ה-errorCount = 0 על STATE_READY של הספק');
+t('"נגמר" בלי שהניגון התחיל נספר כמו שגיאה',
+  /const played = !!\(liveWatchRef\.current && liveWatchRef\.current\.state\.moved\);\n\s*if \(hard \|\| !played\) \{/
+    .test(ps),
+  'אחרת מקור ריק היה לולאת בנייה-מחדש בלי תמונה');
+
+// והמדיניות עצמה, מורצת על התרחיש שצולם: ערוץ שמנגן, נגמר, מנגן, נגמר.
+{
+  const S = {idx: 0, retries: 0, moved: false, switches: 0, reloads: 0};
+  const replay = hard => {
+    if (hard || !S.moved) {
+      if (S.retries >= 4) return false;
+      S.retries += 1;
+    }
+    S.reloads += 1;
+    S.moved = false;
+    return true;
+  };
+  // שש סגירות של תגובת ה-HTTP, כשבין כל אחת הערוץ באמת ניגן.
+  for (let i = 0; i < 6; i++) { S.moved = true; S.retries = 0; replay(false); }
+  t('שש סגירות רצופות = שש בניות מחדש, אפס החלפות מקור',
+    S.reloads === 6 && S.switches === 0, `${S.reloads} בניות`);
+  // ועכשיו מקור שבאמת מת: לא ניגן אף פעם.
+  S.reloads = 0; S.retries = 0; S.moved = false;
+  let n = 0;
+  while (replay(false)) n++;
+  t('מקור שלא ניגן אף פעם נעצר אחרי המכסה', n === 4, `${n} ניסיונות`);
+  t('ואז, ורק אז, מותר להחליף מקור', !replay(true));
+}
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);
