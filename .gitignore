@@ -9,3 +9,8 @@ android/app/build/
 # קבצי קומפילציה של פייתון מהסקריפטים ב-scripts/
 __pycache__/
 *.pyc
+
+# ‎package-lock.json‎ נוצר מקומית כשמתקינים כדי להריץ את הבדיקות. הוא אינו
+# במעקב בכוונה: ה-CI מריץ ‎npm install‎ (ראה build-apk.yml), והוספת קובץ נעילה
+# הייתה משנה את פתרון התלויות של כל בנייה עתידית.
+package-lock.json

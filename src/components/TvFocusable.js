@@ -1,5 +1,5 @@
-import React, {useState} from 'react';
-import {Platform, TouchableOpacity, requireNativeComponent} from 'react-native';
+import React, {useRef, useState} from 'react';
+import {Animated, Easing, Pressable, requireNativeComponent} from 'react-native';
 
 // תחליף ישיר ל-TouchableOpacity שעובד גם עם שלט של טלוויזיה.
 //
@@ -10,10 +10,13 @@ import {Platform, TouchableOpacity, requireNativeComponent} from 'react-native';
 //
 // בטלוויזיה: רכיב נייטיב focusable שמדווח focus ומזהה את מקש האישור, ומקבל
 // הדגשה אוטומטית. בטלפון: TouchableOpacity רגיל, בלי שינוי התנהגות.
-const NativeTvFocusable =
-  Platform.isTV ? requireNativeComponent('TvFocusable') : null;
+import {IS_TV} from '../theme/isTv';
+export {IS_TV};
 
-export const IS_TV = Platform.isTV;
+// ‎IS_TV‎ ולא ‎Platform.isTV‎: במצב הבדיקה על טלפון צריך את אותו רכיב
+// נייטיב, אחרת אין למה לתת focus ולשלט שעל המסך אין על מה לפעול.
+// ה-ViewManager רשום תמיד (ראה PipPackage), ולכן זה עובד גם בטלפון.
+const NativeTvFocusable = IS_TV ? requireNativeComponent('TvFocusable') : null;
 
 export default function TvFocusable({
   style,
@@ -25,6 +28,11 @@ export default function TvFocusable({
   // הנייטיב. hasFocus פירושו "התחל כאן" ומוותר למחזיק קיים; focusNow
   // פירושו "קח", וזה מה שבורר שהמשתמש פתח עכשיו צריך.
   focusNow = false,
+  // [TV_BACK_OPENS_CATEGORIES] מונה: כל ערך חדש לוקח את ה-focus לכאן.
+  // ‎hasFocus‎ ו-‎focusNow‎ שתיהן חד-פעמיות לכל תצוגה (ראה
+  // ‎initialFocusDone‎ בצד הנייטיב), ולכן אף אחת מהן לא יכולה לשרת
+  // פעולה שהמשתמש חוזר עליה — כמו "אחורה" שמחזיר לתפריט הקטגוריות.
+  grabFocus = 0,
   // חוסם יציאה של החצים מקבוצת האחים — חובה בכל שכבה מודאלית, כי
   // חיפוש ה-focus של אנדרואיד גאומטרי ולא מתחשב ב-zIndex.
   trapFocus = false,
@@ -41,6 +49,9 @@ export default function TvFocusable({
   dimUnfocused = false,
   disabled = false,
   activeOpacity = 0.8,
+  // ברירת מחדל: כל דבר שנוגעים בו מגיב. כיבוי הוא למקרים שבהם כיווץ
+  // שגוי — למשל שכבה בגודל מסך מלא, שאין לה "גוף" להילחץ.
+  pressScale = true,
   children,
   ...rest
 }) {
@@ -65,6 +76,7 @@ export default function TvFocusable({
         style={[style, needsJs && focused && focusStyle]}
         hasFocus={hasFocus}
         focusNow={focusNow}
+        grabFocus={grabFocus}
         trapFocus={trapFocus}
         reportFocus={needsJs}
         dimUnfocused={dimUnfocused}
@@ -82,14 +94,70 @@ export default function TvFocusable({
   }
 
   return (
-    <TouchableOpacity
+    <PressFeedback
       style={style}
       onPress={onPress}
       disabled={disabled}
       activeOpacity={activeOpacity}
+      pressScale={pressScale}
       {...rest}>
       {children}
-    </TouchableOpacity>
+    </PressFeedback>
+  );
+}
+
+// ── תגובה ללחיצה ────────────────────────────────────────────────────────────
+//
+// קודם זה היה TouchableOpacity: האלמנט דהה ל-80% וזהו. דהייה לבדה היא
+// התגובה שאפליקציות נתנו ב-2015, והיא מה שגורם לממשק להרגיש "שטוח" בלי
+// שאפשר לנקוב בסיבה — כי אין בה שום תחושה של חומר. אצבע שנוגעת במשהו
+// אמיתי לוחצת אותו פנימה.
+//
+// לכן: כיווץ קטן פלוס דהייה, יחד. הכיווץ הוא 3% — מספיק כדי שהעין תקלוט
+// שהאובייקט הגיב, קטן מספיק כדי שטקסט לא יזוז ושזה לא ייראה כמו צעצוע.
+//
+// למה **לחיצה** מהירה והחזרה היא קפיץ: ללחיצה אין "אמצע" — האצבע נגעה,
+// והתגובה צריכה להיות מיידית (90ms, timing). לשחרור יש: היד עוזבת
+// והאובייקט חוזר למקומו, וקפיץ קל הוא מה שגורם לזה להרגיש פיזי ולא
+// מכני. זה ההבדל בין "נראה טוב" ל"מרגיש טוב".
+//
+// ‎useNativeDriver‎: הכול רץ ב-UI thread, ולכן התגובה לא מחכה ל-JS גם
+// כשהוא עסוק בגלילת קטלוג. זה בדיוק הרגע שבו לחיצה הרגישה איטית.
+//
+// Animated.Pressable ולא עטיפה חיצונית: ה-transform יושב על אותו צומת
+// שנשא את הסגנון קודם, ולכן הפריסה זהה לחלוטין למה שהייתה.
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+function PressFeedback({
+  style, onPress, disabled, activeOpacity = 0.8, pressScale = true, children, ...rest
+}) {
+  const a = useRef(new Animated.Value(0)).current;   // 0 = במנוחה, 1 = לחוץ
+
+  const to = (v, spring) =>
+    (spring
+      ? Animated.spring(a, {toValue: v, useNativeDriver: true,
+                            speed: 20, bounciness: 6})
+      : Animated.timing(a, {toValue: v, duration: 90, useNativeDriver: true,
+                            easing: Easing.out(Easing.quad)})
+    ).start();
+
+  const animated = pressScale && !disabled
+    ? {
+        opacity: a.interpolate({inputRange: [0, 1], outputRange: [1, activeOpacity]}),
+        transform: [{scale: a.interpolate({inputRange: [0, 1], outputRange: [1, 0.97]})}],
+      }
+    : null;
+
+  return (
+    <AnimatedPressable
+      style={[style, animated]}
+      onPress={onPress}
+      disabled={disabled}
+      onPressIn={() => to(1, false)}
+      onPressOut={() => to(0, true)}
+      {...rest}>
+      {children}
+    </AnimatedPressable>
   );
 }
 

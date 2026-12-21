@@ -104,7 +104,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     x.font='900 '+fontSize+'px "Arial Black","Arial Narrow",Arial,sans-serif';
     x.textBaseline='middle';x.textAlign='left';
     var g=x.createLinearGradient(0,wordBox.top,0,wordBox.top+wordBox.h);
-    g.addColorStop(0,'#ff5c3c');g.addColorStop(0.3,'#ff1f2e');g.addColorStop(0.62,'#e50914');g.addColorStop(1,'#8a0510');
+    g.addColorStop(0,'#ff5c3c');g.addColorStop(0.3,'#ff1f2e');g.addColorStop(0.62,'#E50924');g.addColorStop(1,'#8a0510');
     x.shadowColor='rgba(255,35,30,'+(0.55*glow)+')';x.shadowBlur=38*glow*DPR;
     x.fillStyle=g;x.fillText(WORD,wordBox.left,CY);x.shadowBlur=0;x.restore();
   }

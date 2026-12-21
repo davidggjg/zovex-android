@@ -1,7 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {View, StyleSheet, ActivityIndicator, Text} from 'react-native';
+import {tvStyles} from '../theme/tvScale';
 import Video from 'react-native-video';
+import {buildStreamSource, variantCount} from '../utils/liveSource';
+import {getPictureSize, PICTURE_DEFAULT} from '../utils/tvPicture';
 import {vtFallbackSrc} from './NativePlayer';
+import {srcTag, scrubUrls} from '../utils/srcTag';
 
 // נגן נייטיב (ExoPlayer) לטלוויזיה. בטלוויזיות ה-WebView חלש וקורס בפענוח
 // 1080p; ExoPlayer משתמש בשבב הפענוח של הטלוויזיה, מנגן חלק, ותומך בשלט
@@ -13,6 +17,9 @@ export default function TvNativePlayer({
   onProgress,
   onEnd,
   onError,
+  // מדווח הפעלה/עצירה. בטלוויזיה הפקדים הם המובנים של ExoPlayer, ולכן זו
+  // הדרך היחידה לדעת שהצופה עצר — ראה [LIVE_FAILOVER] במסך הנגן.
+  onPlayingChange,
   // מציג על המסך מה ExoPlayer באמת ראה: אילו רצועות, מה נבחר, ומה נכשל.
   // נדלק רק במסלול תיקון-הקול — שם אנחנו עדיין לא יודעים למה זה לא עובד,
   // ובלי המידע הזה כל תיקון הוא ניחוש.
@@ -27,15 +34,34 @@ export default function TvNativePlayer({
   // היה מוצג — וזה בדיוק המקרה שאנחנו מנסים לתפוס. עכשיו תמיד יש מה לראות.
   const [diag, setDiag] = useState(debug ? 'פותח את הקובץ…' : '');
   // שידור חי/HLS מול קובץ שלם — שני מקרים עם צרכי באפר הפוכים לגמרי.
+  // ‎isHls‎ כאן הוא רק שאלת הבאפר. קודם הוא שימש גם לקביעת ה-type, ואז
+  // כל שידור חי נשלח כ-HLS — מה ששבר ערוצי Xtream שמגישים MPEG-TS
+  // גולמי. סוג הזרם נקבע עכשיו ב-src/utils/liveSource.js.
   const isHls = isLive || /\.m3u8|Manifest\.ism/i.test(src || '');
+  // הדרך הנוכחית מתוך streamVariants; מתקדמת בכשל.
+  const [variant, setVariant] = useState(0);
+  // ── [TV_PICTURE_SIZE] ────────────────────────────────────────────────
+  // מסך שחותך את השוליים (overscan) בולע כתוביות צרובות בתחתית הפריים.
+  // ההקטנה היא של *תצוגת* הנגן בלבד — ‎resizeMode‎ נשאר contain, ולכן
+  // התמונה לא נחתכת ולא נמתחת, רק יושבת מעט פנימה. ברירת המחדל היא 1,
+  // כלומר בדיוק מה שהיה. ראה src/utils/tvPicture.js.
+  const [pic, setPic] = useState(PICTURE_DEFAULT);
+  useEffect(() => {
+    let alive = true;
+    getPictureSize().then(v => { if (alive) setPic(v); });
+    return () => { alive = false; };
+  }, []);
+  const curUrl = vtSrc || src;
+  useEffect(() => { setVariant(0); }, [curUrl]);
 
   // אם אחרי 15 שניות עוד לא נפתח כלום — אומרים את זה, במקום להשאיר
   // "פותח את הקובץ…" שנראה כמו טעינה תמימה.
   useEffect(() => {
     if (!debug) return;
     const t = setTimeout(() => {
+      // [LINKS_NEVER_REACH_THE_SCREEN] טביעת אצבע במקום הכתובת עצמה.
       setDiag(d => (d.startsWith('פותח') ? 'לא נפתח תוך 15 שניות — הנגן לא ' +
-        'הגיע ל-onLoad בכלל.\n' + String(src || '').slice(0, 120) : d));
+        'הגיע ל-onLoad בכלל.\n' + srcTag(src) : d));
     }, 15000);
     return () => clearTimeout(t);
   }, [debug, src]);
@@ -44,17 +70,19 @@ export default function TvNativePlayer({
     <View style={styles.wrap}>
       <Video
         ref={ref}
-        // type מפורש: הכתובות שלנו עוברות דרך ה-relay ולא תמיד נגמרות בסיומת
-        // שממנה ExoPlayer מסיק את הפורמט. בלי זה הוא עלול לנסות לנגן playlist
-        // כאילו היה קובץ רגיל ולהיתקע.
-        source={{
-          uri: vtSrc || src,
-          type: isHls ? 'm3u8' : undefined,
+        // ה-key חייב לכלול את ה-variant: בלי זה ExoPlayer ממשיך עם אותו
+        // MediaSource כשרק ה-type משתנה, והמעבר לא קורה בפועל.
+        key={`${curUrl}:${variant}`}
+        // סוג הזרם נגזר מהכתובת, עם רשימת נפילה-אחורה. הכתובות שלנו
+        // עוברות דרך ה-relay ולא תמיד נגמרות בסיומת, ולכן ניחוש יחיד
+        // לא מספיק — ראה src/utils/liveSource.js.
+        source={buildStreamSource(curUrl, variant, {
+          isLive,
           // הממסר איטי: נמדד 0.7–3s ל-playlist ועוד 1.6–3.7s למקטע של 6 שניות.
           // עם ברירת המחדל אין מרווח ביטחון וכל עיכוב מרוקן את הבאפר — זה מה
           // שנראה כ"מסתובב הרבה". כמה ניסיונות חוזרים מונעים נפילה על תקלה אחת.
-          minLoadRetryCount: 6,
-        }}
+          extra: {minLoadRetryCount: 6},
+        }) || {uri: curUrl, minLoadRetryCount: 6}}
         // הבאפר המוגדל שייך ל-HLS/שידור חי בלבד. בגרסה קודמת הוא הוחל על כל
         // ניגון נייטיבי, וזה שבר את הסרטים: 90 שניות של 1080p הן עשרות MB
         // שהטלוויזיה צריכה להחזיק ולמלא לפני שמתחילה — ולכן "שידורים חיים
@@ -66,7 +94,9 @@ export default function TvNativePlayer({
           bufferForPlaybackMs: 2500,
           bufferForPlaybackAfterRebufferMs: 5000,
         } : undefined}
-        style={StyleSheet.absoluteFill}
+        style={pic === 1
+          ? StyleSheet.absoluteFill
+          : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
         controls
         paused={false}
         resizeMode="contain"
@@ -82,6 +112,28 @@ export default function TvNativePlayer({
             setDiag(`אודיו[${a || 'אין'}]  וידאו[${v || 'אין'}]  ` +
                     `משך ${Math.round(d?.duration || 0)}ש`);
           }
+          // ── וידאו שקיים בקובץ ואין בטלוויזיה מה שיציג אותו ─────────────
+          //
+          // דווח: "יש דברים שכן שומעים אבל לא רואים את הווידאו". ExoPlayer
+          // לא בוחר רצועה שאין לה מפענח, ועל רצועת וידאו זה אומר קול בלי
+          // תמונה — בלי ‎onError‎ ובלי שום אירוע, ולכן אף מדרגה בסולם
+          // הנפילה-אחורה לא נדרכת. ‎videoTracks‎ מסונן לפי מה שהמכשיר
+          // יכול להציג (scripts/exoplayer-video-track-support.sh), ולכן
+          // רשימה ריקה כשהקול כן מתנגן פירושה בדיוק זה.
+          //
+          // הטלוויזיה נופלת לאותו ‎/vt‎ שהיא נופלת אליו על AVI — פשוט
+          // בלי לחכות לשגיאה שלא תבוא.
+          const at = d?.audioTracks || [];
+          if (!isLive && !(d?.videoTracks || []).length &&
+              at.some(t => t.selected) && !vtSrc) {
+            const alt = vtFallbackSrc(src);
+            if (alt) {
+              if (debug) setDiag(d2 => `${d2}\nאין רצועת וידאו שהמכשיר מציג — /vt`);
+              setReady(false);
+              setVtSrc(alt);
+              return;
+            }
+          }
           if (!isLive && startTime > 1 && ref.current) {
             try { ref.current.seek(startTime); } catch (_) {}
           }
@@ -93,24 +145,45 @@ export default function TvNativePlayer({
           }
         }}
         onEnd={() => { if (onEnd) onEnd(); }}
+        onPlaybackStateChanged={({isPlaying}) => {
+          onPlayingChange && onPlayingChange(!!isPlaying);
+        }}
         onError={e => {
+          // קודם כול: נשארה עוד דרך לנגן את אותה כתובת? (progressive מול
+          // HLS). זה חייב לקדום להמרה בשרת — אין טעם להמיר זרם שפשוט
+          // הוגש לנגן בסוג הלא נכון.
+          if (variant + 1 < variantCount(curUrl, isLive)) {
+            setVariant(v => v + 1);
+            return;
+          }
           // לפני שמציגים "לא ניתן לנגן" — ניסיון אחד דרך ההמרה בשרת.
           // זה מה שפותר AVI ומכולות שה-ExoPlayer לא פותח.
           if (!vtSrc) {
             const alt = vtFallbackSrc(src);
             if (alt) { setVtSrc(alt); return; }
           }
-          setFailed(true);
           if (debug) {
             const x = e?.error || {};
+            // [SCRUB_URLS_OUT_OF_ERRORS] גם ‎errorString‎ וגם ‎JSON.stringify‎
+            // של אובייקט השגיאה נושאים את הכתובת שהמנוע ניסה למשוך.
             setDiag(d => `${d}\nשגיאה: ${x.errorCode || ''} ` +
-              `${x.errorString || x.errorException || JSON.stringify(x).slice(0, 160)}`);
+              scrubUrls(x.errorString || x.errorException ||
+                JSON.stringify(x)).slice(0, 160));
           }
-          if (onError) onError(e);
+          // ── [LIVE_FAILOVER] מי מציג את ההודעה "לא ניתן לנגן" ───────────
+          //
+          // ערוץ שידור חי עם מקורות גיבוי: המסך עומד להחליף מקור, ולכן
+          // ההודעה הזאת שייכת לסוף השרשרת ולא לאמצעה. ‎onError‎ שמחזיר
+          // ‎true‎ פירושו "המסך מטפל בזה" — ואז הנגן נשאר על הספינר עד
+          // שהמקור הבא נטען, במקום להבהב שגיאה שכבר אינה נכונה.
+          //
+          // כל מי שלא מחזיר ‎true‎ (כלומר כל שאר התוכן) מתנהג כמו קודם.
+          if (onError && onError(e) === true) return;
+          setFailed(true);
         }}
       />
       {!ready && !failed && (
-        <ActivityIndicator style={styles.center} color="#e50914" size="large" />
+        <ActivityIndicator style={styles.center} color="#E50924" size="large" />
       )}
       {failed && (
         <View style={styles.center}>
@@ -126,11 +199,11 @@ export default function TvNativePlayer({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create(tvStyles({
   wrap: {flex: 1, backgroundColor: '#000'},
   center: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center', alignItems: 'center'},
   err: {color: '#ddd', fontSize: 16},
   diag: {position: 'absolute', top: 0, left: 0, right: 0,
     backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 8, paddingVertical: 6},
   diagTxt: {color: '#9ad', fontSize: 11, textAlign: 'left'},
-});
+}));

@@ -15,13 +15,20 @@ import {
   RefreshControl,
   Dimensions,
   Animated,
+  Easing,
   AppState,
   Platform,
   BackHandler,
   Share,
   PanResponder,
+  NativeModules,
+  Keyboard,
 } from 'react-native';
+import {tvStyles, ts, OVERSCAN_X, OVERSCAN_Y} from '../theme/tvScale';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
+import {setCurrentEmail} from '../api/access';
+import {setGoogleSub} from '../api/userStore';
+import {shareUrlFor} from '../utils/shareLink';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchMovies,
@@ -37,6 +44,7 @@ import {
   removeFavorite,
   clearCache,
   isCatalogStale,
+  lastLoadError,
 } from '../api/movies';
 import {WebView} from 'react-native-webview';
 import {catName, genreName, isRTL, pinLeft, pinRight, t} from '../i18n';
@@ -46,18 +54,29 @@ import {
   downloadItem,
   deleteDownload,
   preparePlayback,
+  purgeLegacyDownloads,
+  finalizePendingDownloads,
   downloadEntryToMovie,
   isItemDownloadable,
+  bgDownloads,
+  BG_EVENT,
+  bgStatus,
+  bgProgress,
+  cancelDownload,
 } from '../api/downloads';
 import {useIsFocused} from '@react-navigation/native';
 import {verifyPanelCode} from '../api/savedUpload';
 import TvFocusable from '../components/TvFocusable';
-import {colors, font, elevation, radius, UI_SCALE} from '../theme/tokens';
+import {colors, font, elevation, radius, topLight, UI_SCALE} from '../theme/tokens';
 import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/components';
 import LiveChannelModal from '../components/LiveChannelModal';
-import AdBanner from '../components/AdBanner';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
+import ProfilePanel from '../components/ProfilePanel';
+import EdgeSwipe from '../components/EdgeSwipe';
+import TvSidebar, {RAIL as TV_RAIL} from '../components/TvSidebar';
+import SupportPanel from '../components/SupportPanel';
+import HomeSkeleton from '../components/Skeleton';
 import {NAV_HOME, NAV_HOME_ON, NAV_SEARCH, NAV_SEARCH_ON, NAV_HEART, NAV_HEART_ON,
         NAV_USER, NAV_USER_ON} from '../components/navIcons';
 import {DISCORD_URL, TELEGRAM_URL} from '../config/links';
@@ -78,21 +97,108 @@ const YEAR_FILTERS = [
 // בטלוויזיה מודדים לפי המסך ולא לפי החלון: החלון עלול להימסר קטן יותר
 // (למשל אחרי חזרה מהנגן), וזה מה שהפך את הרשת ל"מסך של טלפון". המסך תמיד
 // מדווח את הרוחב המלא של הטלוויזיה.
+// ‎Platform.isTV‎ ולא ‎IS_TV‎: זו שאלה על החומרה. בטלוויזיה אמיתית אין
+// סרגלי מערכת ו-'window' מחזיר לפעמים 0; על טלפון במצב בדיקה 'window'
+// הוא הנכון, אחרת הפריסה מחושבת על שטח שאינו קיים.
 const {width: SW, height: SH} = Dimensions.get(Platform.isTV ? 'screen' : 'window');
 // בטלוויזיה המסך רחב וברירת המחדל של 3 עמודות ייצרה אריחים ענקיים שקשה
 // לנווט ביניהם. בטלוויזיה עוברים ל-6 עמודות (אריחים קטנים כמו בטלפון,
 // מותאמים למרחק צפייה) ובטלפון נשארים 3.
 const MAIN_SITE = 'https://zovex.duckdns.org';
-const IS_TV = Platform.isTV;
+import {IS_TV, IS_TV_EMULATED} from '../theme/isTv';
+import TvRemote from '../components/TvRemote';
+import {sha256hex} from '../utils/sha256';
+
+// ── מצב בדיקת טלוויזיה ───────────────────────────────────────────────────
+// הקוד נשמר כ-hash ולא כטקסט. טקסט גלוי בקוד נמצא בשנייה אחת ב-APK
+// (‎strings‎ על ה-bundle), ואז זה לא סוד אלא כתובת. hash אינו הופך את זה
+// להגנה אמיתית — מי שמפרק את האפליקציה רואה את המנגנון — אבל הוא מונע
+// את הדרך הקלה.
+// ── [ACTION_ROW_WRAP] רוחב מינימלי לכפתורי המשנה בחלון הסרט ─────────────
+//
+// דווח, עם צילום מסך: "תראי איך נראה הסרגל, תחשבי איך זה בטלפונים יותר
+// קטנים משלי — בכלל לא רואים". בצילום: ♡ | הס… | ↓ הורדה | שתף, ו"הסר
+// מהרשימה" נחתך ל"הס…".
+//
+// הסיבה: כל הכפתורים היו flexGrow:1 + flexBasis:0 **בלי רוחב מינימלי**,
+// ולכן ארבעה כפתורים נדחסו תמיד לשורה אחת — גם כשהטקסט לא נכנס. ככל
+// שהמסך צר יותר כך הם צרים יותר, בלי גבול תחתון.
+//
+// ‎actionsRow‎ כבר היה flexWrap:'wrap', אבל flexBasis:0 ביטל אותו:
+// כשהבסיס הוא 0 שום דבר לא "גדול מדי" ולכן שום דבר לא עובר שורה.
+// רוחב מינימלי הוא מה שמפעיל את הגלישה בפועל.
+//
+// 78: "הורדה" ו"שתף" נכנסים בנוחות, ו"הסר מהרשימה" נכנס בשתי שורות
+// קצרות. ארבעה כפתורים = 4×78 + 3×8 רווח = 336. על מסך 360dp עם שוליים
+// של 16 נשארים 328, כלומר הם עוברים לשתי שורות של שניים — וזה בדיוק
+// מה שצריך לקרות בטלפון קטן, במקום טקסט חתוך.
+const SEC_BTN_MIN = 78;
+
+const DEV_TV_HASH = '35527531dd7ae589e5ce3026ad0e80acc3c34b458f152bc29bee133203159644';
 const NUM_COLS = IS_TV ? 6 : 3;
 // בטלוויזיה שכבת רקע לוחצת היא יעד focus מיותר; בטלפון היא הדרך לסגור.
 const OverlayWrap = IS_TV
   ? ({style, children}) => <View style={style}>{children}</View>
   : TouchableOpacity;
-// לכל אריח 5px שוליים מכל צד (10) + לרשת 8px ריפוד מכל צד (16):
-// SW = N*CARD_W + N*10 + 16  →  CARD_W = (SW - 16 - N*10) / N
-const CARD_W = Math.floor((SW - 16 - NUM_COLS * 10) / NUM_COLS);
+// לכל אריח 5px שוליים מכל צד (10) + לרשת 8px ריפוד מכל צד (16), ובטלוויזיה
+// גם האזור הבטוח מ-overscan משני הצדדים:
+// SW = N*CARD_W + N*10 + 16 + 2*OVERSCAN_X
+//
+// ה-overscan **חייב** להיכנס לנוסחה הזו. בלעדיו שש העמודות מחושבות על
+// רוחב המסך המלא בעוד שהרשת מרופדת פנימה, כלומר השורה רחבה מהמקום שיש
+// לה — האריח השישי נדחף החוצה והרשת נשברת.
+const CARD_W = Math.floor((SW - 16 - 2 * OVERSCAN_X - NUM_COLS * 10) / NUM_COLS);
 const CARD_H = Math.floor(CARD_W * 1.48);
+
+// ── למה המידות האלה יושבות כאן ולא בתוך הסגנונות ────────────────────
+//
+// דוד: "בהמשך צפייה יש באג קטן, זה זז טיפה בצורה לא צפויה".
+//
+// שתי סיבות, ושתיהן אותו שורש — מקום אחד מחשב מידה ומקום אחר מניח
+// מידה אחרת:
+//
+// 1. ‎getItemLayout‎ של השורות האופקיות הצהיר שכל פריט תופס ‎CARD_W + 10‎,
+//    אבל ‎cardShadow‎ מוסיף ‎marginHorizontal: 3‎ בכל צד — כלומר הרוחב
+//    האמיתי הוא ‎CARD_W + 6‎. ההפרש הוא 4dp לפריט, והוא **מצטבר**: בפריט
+//    העשירי ה-FlatList חושב שהוא 40dp ימינה ממקום הימצאו. מכאן גם
+//    ההיעלמות וההופעה בטיימינג לא נכון (removeClippedSubviews עובד לפי
+//    אותו חישוב), וגם התזוזה הקטנה כשהרשימה מרנדרת אצווה חדשה.
+//    שורת "המשך צפייה" היא זו שבה זה בולט, כי היא היחידה שנבנית מחדש
+//    בכל חזרה מהנגן — ‎history‎ משתנה, וה-‎useMemo‎ מחזיר פריטים חדשים.
+//
+// 2. גובה הכרטיס לא היה קבוע: שם בשורה אחת מול שם בשתיים, ושורת meta
+//    שמופיעה רק למי שיש לו שנה או דירוג. גובה שורה אופקית הוא גובה
+//    הכרטיס הגבוה **שמחובר כרגע**, ולכן כרטיס גבוה שנגלל פנימה הגביה
+//    את השורה ודחף את כל מה שמתחתיה למטה. זה לא נראה כמו שינוי גובה —
+//    זה נראה כמו תזוזה.
+//
+// עכשיו המרווח הוא קבוע אחד שגם הסגנון וגם ‎getItemLayout‎ קוראים, וגוש
+// הטקסט של הכרטיס הוא בגובה קבוע.
+const CARD_MARGIN = 3;                                // בכל צד של cardShadow
+const CARD_STRIDE = CARD_W + 2 * ts(CARD_MARGIN);     // מה שפריט תופס באמת
+// ‎ts‎ ולא מספר חשוף: ‎height‎ אינו מוכפל ב-tvStyles (ראה ההסבר שם), ולכן
+// גוש בגובה קבוע היה נשאר קטן בטלוויזיה בעוד הגופן שבתוכו הוכפל.
+const CARD_TITLE_LH = Math.round(font.cardTitle * 1.26);   // 19 / 21
+// ── [TV_TEXT_WAS_CLIPPED] ───────────────────────────────────────────────
+// דווח מהטלוויזיה: "בבחירה הכיתוב מטה נעלם".
+//
+// כאן זה ישב: ‎16‎ חשוף. ‎height‎ אינו מוכפל ב-tvStyles (ראה ההסבר שם),
+// ולכן שורת המטא נשארה בגובה 16dp בזמן שהגופן שבתוכה הוכפל — על קופסה
+// שמדווחת 1920dp זה טקסט של 22dp בתוך שורה של 16, כלומר שורה שנחתכת
+// לגמרי. המקום שהוקצה לה בגוש (‎ts(CARD_META_H)‎) דווקא היה נכון, ולכן
+// נשאר שם חור ריק בדיוק בגודל שהטקסט היה צריך.
+const CARD_META_H = ts(16);
+// גובה השם נקבע לשתי שורות תמיד, ולא רק הגוש כולו: אחרת שורת ה-meta
+// הייתה נדבקת לשם בן שורה אחת ויורדת אצל שם בן שתיים, כלומר אותה שורה
+// בשני גבהים שונים בתוך אותה שורת כרטיסים.
+// ‎+3‎: גובה הגוש מעוגל פעם אחת (‎ts‎) והגופן שבתוכו מעוגל פעם שנייה
+// (tvStyles), ובמקדמים לא-שלמים שתי ההתעגלויות לא נופלות באותו כיוון —
+// במקדם 1.5 הגוש יצא 71 והטקסט דרש 72, והשורה השנייה של השם נחתכה.
+// שלושה פיקסלים הם הפרש שאי אפשר לראות וגם אי אפשר להיחתך בגללו.
+const CARD_TITLE_H = ts(5 + CARD_TITLE_LH * 2 + 3);
+// ‎CARD_META_H‎ כבר עבר ‎ts‎ בהגדרה שלו; הכפלה שנייה כאן הייתה מרחיקה
+// את שורת המטא מהשם בדיוק פי המקדם.
+const CARD_TEXT_H = CARD_TITLE_H + CARD_META_H;
 // באנר הראשי. בטלפון הפוסטרים לאורך (2:3), ולכן הגובה נגזר מהרוחב. בטלוויזיה
 // אותה נוסחה נתנה 1.25 × 1920 = 2400 פיקסלים על מסך שגובהו 1080 — באנר גבוה
 // פי שניים מהמסך, וזה מה שחרג. כאן הוא נחסם מול *גובה* המסך: בטלוויזיה 58%,
@@ -107,11 +213,24 @@ const HERO_H = IS_TV
 
 const USER_KEY = 'zovex_google_user';
 const SEEN_LOGIN_KEY = 'zovex_seen_login';
-const TG_TIP_KEY = 'zovex_hide_telegram_tip';
 // כל כמה זמן לשאול את השרת אם התוכן השתנה, בזמן שהמסך פתוח. השאלה עצמה היא
 // ~25 בתים (/content/version), והקטלוג נמשך רק כשהמספר זז — כלומר בפועל
 // אחרי עריכה בפאנל ולא כל דקה.
-const CATALOG_POLL_MS = 60 * 1000;
+// ── למה 180 ולא 60 ────────────────────────────────────────────────────────
+// zv-auth מגביל ל-120 משיכות קטלוג לשעה לסשן, ו-‎/content/version‎ נופל
+// תחת ‎/content*‎ כמו כל השאר. סקר כל 60 שניות הוא 60 בקשות בשעה —
+// **חצי מהתקציב**, רק כדי לשאול "השתנה משהו?", ואפליקציה שנשארת פתוחה
+// הייתה נחסמת אחרי שעתיים בלי שאיש נגע בה.
+//
+// 180 שניות הן 20 בקשות בשעה ומשאירות 100 לכל השאר. המחיר הוא שעריכה
+// בפאנל מופיעה תוך שלוש דקות במקום דקה — ובפועל אף אחד לא יושב מול
+// המסך ומחכה לזה.
+// כמה מהמסך תפוס תמיד בתחתית. היה 132 — באנר פרסומת (50) ועוד סרגל צף
+// שריחף מעליו. הבאנר הוסר והסרגל יושב עכשיו על הקצה, ולכן נשאר רק
+// גובהו: ריפוד 8+10 + אייקון 24 + תווית ~13 ≈ 56, ועוד אוויר.
+const BOTTOM_CHROME = 72;
+
+const CATALOG_POLL_MS = 180 * 1000;
 
 GoogleSignin.configure({
   scopes: ['profile', 'email'],
@@ -131,7 +250,7 @@ function fmtEta(sec) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-function DownloadControl({item, compact, downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload}) {
+function DownloadControl({item, compact, downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload, onCancelDownload}) {
   if (!item || !isItemDownloadable(item)) return null;
   const id = String(item.id);
   const isThisDownloading = downloadingId === id;
@@ -139,10 +258,22 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
 
   if (isThisDownloading) {
     const pct = Math.round((downloadProgress?.pct || 0) * 100);
-    // אין יותר שלב "מצפין" — הקובץ נשמר כמו שהוא והניגון מיידי. נשאר רק
-    // "מוריד", עם כמה סטטיסטיקות חיות: כמה מתוך כמה, מהירות, וזמן שנותר.
+    // שלב "מצפין" חזר, אבל הוא קצר: ההצפנה היא AES-256 בקוד נייטיב, כלומר
+    // שניות. הגרסה עם ה-XOR ב-JS לקחה ~30 דקות על קובץ של 1GB, ובדיוק לכן
+    // היא הוסרה בזמנו.
+    // בשלב ההורדה מוצגות סטטיסטיקות חיות: כמה מתוך כמה, מהירות, וזמן שנותר.
     // הקבצים גדולים (לרוב 1GB+) על קו איטי, ולכן האחוז לבדו יכול להיראות
     // תקוע — ספירת ה-MB והמהירות זזות תוך שנייה.
+    // ההצפנה כבר רצה על הקובץ המלא — ביטול כאן פירושו לזרוק הורדה שנגמרה,
+    // ולכן אין כאן כפתור. זה חלון של שניות.
+    if (downloadProgress?.phase === 'encrypting') {
+      return (
+        <View style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          {!compact && <Text style={mdStyles.dlBtnTxt}>מצפין…</Text>}
+        </View>
+      );
+    }
     const mb = downloadProgress?.contentLength
       ? `${Math.round((downloadProgress.bytesWritten || 0) / 1048576)}/${Math.round(downloadProgress.contentLength / 1048576)}MB`
       : null;
@@ -150,13 +281,23 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
       ? `${(downloadProgress.speed / 1048576).toFixed(1)}MB/s` : null;
     const eta = fmtEta(downloadProgress?.eta);
     const parts = [`מוריד ${pct}%`, mb, spd, eta ? `נותרו ${eta}` : null].filter(Boolean);
+    // דוד: "אין ביטול". הצ'יפ עצמו הוא הכפתור — לחיצה עליו עוצרת את
+    // ההורדה ומוחקת את מה שירד. ה-✕ שם כדי שזה לא ייראה כמו תווית.
     return (
-      <View style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}>
+      <TvFocusable
+        style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}
+        activeOpacity={0.8}
+        onPress={() => onCancelDownload?.(id)}>
         <ActivityIndicator size="small" color={colors.primary} />
-        {!compact && (
-          <Text style={mdStyles.dlBtnTxt}>{parts.join(' · ')}</Text>
+        {compact ? (
+          <Text style={[mdStyles.dlBtnTxt, mdStyles.dlCancelTxt]}>✕</Text>
+        ) : (
+          <>
+            <Text style={mdStyles.dlBtnTxt}>{parts.join(' · ')}</Text>
+            <Text style={[mdStyles.dlBtnTxt, mdStyles.dlCancelTxt]}>✕</Text>
+          </>
         )}
-      </View>
+      </TvFocusable>
     );
   }
   if (isDownloaded) {
@@ -182,6 +323,7 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
 function MovieDetailModal({
   item, allMovies, onClose, onPlayDirect,
   downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload,
+  onCancelDownload,
   isFavorite, onToggleFavorite,
   isInHistory, onRemoveFromHistory,
 }) {
@@ -263,13 +405,19 @@ function MovieDetailModal({
   // ב-lite מאותה סיבה (ראה _LITE_DROP בשרת).
   const [fetchedDesc, setFetchedDesc] = useState(null);
   const [fetchedCast, setFetchedCast] = useState(null);
+  // [SERIES_KEEPS_ITS_SLUG] רשת ביטחון: גם אם ‎/content/lite‎ יפסיק יום אחד
+  // לשלוח ‎custom_slug‎, הרשומה המלאה מ-‎/content/item/{id}‎ מחזיקה אותו.
+  const [fetchedSlug, setFetchedSlug] = useState(null);
   useEffect(() => {
     setFetchedDesc(null);
     setFetchedCast(null);
+    setFetchedSlug(null);
     if (!item) return;
     // דרוש fetch גם כשיש כבר description אבל אין עדיין cast (תוכן שנוסף
     // לפני התכונה) — ממשיכים רק אם *שניהם* כבר קיימים על הפריט עצמו.
-    if (item.description && item.cast) return;
+    // לסדרה בלי slug מושכים בכל מקרה: הקישור לשיתוף תלוי בו.
+    if (item.description && item.cast &&
+        (item.custom_slug || !item.series_name)) return;
     // לסדרה הפריט הוא פסאודו (id "series_..." בלי description); מושכים את
     // התיאור מהפרק הראשון האמיתי. לסרט — לפי ה-id של הפריט עצמו.
     let detailId = item.id;
@@ -283,6 +431,7 @@ function MovieDetailModal({
       if (!alive || !full) return;
       if (full.description) setFetchedDesc(full.description);
       if (Array.isArray(full.cast) && full.cast.length) setFetchedCast(full.cast);
+      if (full.custom_slug) setFetchedSlug(full.custom_slug);
     });
     return () => { alive = false; };
   }, [item, allMovies]);
@@ -331,14 +480,28 @@ function MovieDetailModal({
   // שמבלבלת את React ומייצרת התנהגות לא צפויה בדיוק במסך הזה.
   const onShare = useCallback(() => {
     if (!item) return;
-    const base = item.custom_slug
-      ? `${MAIN_SITE}/${item.custom_slug}/watch`
-      : `${MAIN_SITE}/watch?id=${encodeURIComponent(item.id || '')}`;
+    const base = shareUrlFor(
+      !item.custom_slug && fetchedSlug ? {...item, custom_slug: fetchedSlug} : item,
+    );
     Share.share({message: `${displayTitle}\n${base}`}).catch(() => {});
-  }, [item, displayTitle]);
+  }, [item, displayTitle, fetchedSlug]);
 
   if (!item) return null;
   const firstEp = visibleEpisodes.length > 0 ? visibleEpisodes[0] : null;
+  // ── [TRAILER_TAKES_THE_HERO] הטריילר במקום התמונה ────────────────────
+  //
+  // דוד: "סיכמנו שהטריילר זה יהיה למעלה מעל התמונה", ואחר כך: "להיות
+  // במקום התמונה למעלה, ואם לוחצים על איקס הוא נעלם".
+  //
+  // קודם הוא ישב עמוק בתוך הגוף — מתחת לתמונה **ומתחת** לתיאור — כלומר
+  // רק מי שגלל הגיע אליו. עכשיו הוא תופס את מקום תמונת ה-hero, ולחיצה
+  // על ה-✕ שעליו מחזירה את התמונה במקומו.
+  //
+  // הגובה הוא בדיוק הגובה של ‎thumbWrap‎ ולא ‎aspectRatio: 16/9‎: כך שום
+  // דבר במסך לא זז כשהטריילר נסגר, וגם נמנעת התקלה שבגללה המסגרת הייתה
+  // 40% ברוחב בטלוויזיה — טריילר ברוחב מלא ביחס 16:9 דחף את כפתורי
+  // הניגון אל מחוץ לתצוגה, ומנוע ה-focus הגאומטרי לא מצא אותם.
+  const showTrailer = !!trailerKey && !trailerOff;
 
   return (
     // Modal אמיתי ולא View: כשזה היה שכבה רגילה, הכרטיסים שמאחור נשארו
@@ -365,7 +528,56 @@ function MovieDetailModal({
           {/* תמונת hero עם gradient מאחורי הכותרת (SCREEN_BY_SCREEN §3) —
               רק כשיש תמונה: בלי גב, אין על מה לשים גרדיאנט, והכותרת חוזרת
               לשבת בראש הגוף הרגיל, בלי להעמיד טקסט על רקע ריק. */}
-          {item.thumbnail_url ? (
+          {showTrailer ? (
+            <View style={mdStyles.trailerHero}>
+              {/* WebView הוא רכיב נייטיב שיכול לתפוס את ה-focus ולכלוא את
+                  ה-D-pad בתוך עמוד היוטיוב. TvFocusable חוסם focus לילדים
+                  (descendantFocusability = FOCUS_BLOCK_DESCENDANTS), ולכן
+                  המסגרת היא עצירת focus אחת ומוגדרת במקום מלכודת. */}
+              <TvFocusable style={mdStyles.trailerFrame}>
+                <WebView
+                  style={mdStyles.trailerWeb}
+                  // HTML מקומי עם baseUrl ולא טעינת ה-embed ישירות.
+                  // WebView שטוען youtube.com/embed בכתובת מגיע בלי origin
+                  // תקין, ויוטיוב דוחה את ההטמעה עם "שגיאה 153". עם baseUrl
+                  // של הדומיין שלנו יש מקור חוקי וההטמעה מתקבלת.
+                  originWhitelist={['*']}
+                  source={{
+                    baseUrl: 'https://zovex.duckdns.org',
+                    html: `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
+<iframe src="https://www.youtube.com/embed/${trailerKey}?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1"
+ allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+ allowfullscreen></iframe></body></html>`,
+                  }}
+                  allowsInlineMediaPlayback
+                  allowsFullscreenVideo
+                  mediaPlaybackRequiresUserAction={false}
+                  javaScriptEnabled
+                  domStorageEnabled
+                  // נטרול גלילת ההורה: בלי זה ה-ScrollView בולע את הלחיצות
+                  // וכלום בתוך הנגן לא מגיב.
+                  nestedScrollEnabled
+                  scrollEnabled={false}
+                  // טריילר שלא נטען לא ישאיר מלבן שחור במקום התמונה:
+                  // ‎trailerOff‎ מחזיר את ה-hero הרגיל.
+                  onError={() => setTrailerOff(true)}
+                  onHttpError={() => setTrailerOff(true)}
+                />
+              </TvFocusable>
+              {/* ✕ ולא "סגור": זה מה שדוד ביקש, וזה גם מה שמופיע על
+                  הטריילר עצמו. מימין ולא משמאל — ה-✕ של החלון כולו יושב
+                  משמאל למעלה, ושני איקסים באותה פינה הם מלכודת.
+                  TvFocusable ולא TouchableOpacity: בשלט אי אפשר היה להגיע
+                  לכפתור הזה, כלומר מי שהטריילר הפריע לו נתקע איתו. */}
+              <TvFocusable style={mdStyles.trailerX} hitSlop={10}
+                onPress={() => setTrailerOff(true)}>
+                <Text style={mdStyles.trailerXTxt}>✕</Text>
+              </TvFocusable>
+            </View>
+          ) : item.thumbnail_url ? (
             <View style={mdStyles.thumbWrap}>
               <Image source={{uri: item.thumbnail_url}} style={mdStyles.thumb} />
               <DarkGradient />
@@ -386,7 +598,10 @@ function MovieDetailModal({
             </View>
           )}
           <View style={mdStyles.body}>
-            {!item.thumbnail_url && (
+            {/* [TRAILER_TAKES_THE_HERO] כשהטריילר תפס את מקום התמונה אין
+                יותר גרדיאנט לשים עליו כותרת, ולכן היא חוזרת לראש הגוף —
+                בדיוק המסלול שכבר היה קיים לפריט בלי תמונה. */}
+            {(!item.thumbnail_url || showTrailer) && (
               <>
                 {!!item.year && <Text style={mdStyles.year}>{item.year}</Text>}
                 <Text style={mdStyles.title}>{displayTitle}</Text>
@@ -400,56 +615,6 @@ function MovieDetailModal({
             )}
             {!!description && (
               <Text style={mdStyles.desc} numberOfLines={5}>{description}</Text>
-            )}
-            {trailerKey && !trailerOff && (
-              <View style={mdStyles.trailerBox}>
-                <View style={mdStyles.trailerHead}>
-                  <Text style={mdStyles.trailerTtl}>🎬 טריילר</Text>
-                  {/* TvFocusable ולא TouchableOpacity: בשלט אי אפשר היה
-                      להגיע לכפתור הזה, כלומר מי שהטריילר הפריע לו נתקע איתו. */}
-                  <TvFocusable onPress={() => setTrailerOff(true)} hitSlop={10}>
-                    <Text style={mdStyles.trailerClose}>סגור</Text>
-                  </TvFocusable>
-                </View>
-                {/* נגן יוטיוב מלא ולא תצוגה מקדימה: בלי autoplay ובלי השתקה
-                    כפויה, עם הפקדים המקוריים ועם מסך מלא. קודם זה היה סרטון
-                    מושתק שכיסה את הפוסטר ולא הגיב לשום לחיצה. */}
-                {/* WebView הוא רכיב נייטיב שיכול לתפוס את ה-focus ולכלוא את
-                    ה-D-pad בתוך עמוד היוטיוב. TvFocusable חוסם focus לילדים
-                    (descendantFocusability = FOCUS_BLOCK_DESCENDANTS), ולכן
-                    המסגרת היא עצירת focus אחת ומוגדרת במקום מלכודת. */}
-                <TvFocusable style={mdStyles.trailerFrame}>
-                  <WebView
-                    style={mdStyles.trailerWeb}
-                    // HTML מקומי עם baseUrl ולא טעינת ה-embed ישירות.
-                    // WebView שטוען youtube.com/embed בכתובת מגיע בלי origin
-                    // תקין, ויוטיוב דוחה את ההטמעה עם "שגיאה 153". עם baseUrl
-                    // של הדומיין שלנו יש מקור חוקי וההטמעה מתקבלת.
-                    originWhitelist={['*']}
-                    source={{
-                      baseUrl: 'https://zovex.duckdns.org',
-                      html: `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
-iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
-<iframe src="https://www.youtube.com/embed/${trailerKey}?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1"
- allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
- allowfullscreen></iframe></body></html>`,
-                    }}
-                    allowsInlineMediaPlayback
-                    allowsFullscreenVideo
-                    mediaPlaybackRequiresUserAction={false}
-                    javaScriptEnabled
-                    domStorageEnabled
-                    // נטרול גלילת ההורה: בלי זה ה-ScrollView בולע את הלחיצות
-                    // וכלום בתוך הנגן לא מגיב — בדיוק מה שדוד תיאר.
-                    nestedScrollEnabled
-                    scrollEnabled={false}
-                    onError={() => setTrailerOff(true)}
-                    onHttpError={() => setTrailerOff(true)}
-                  />
-                </TvFocusable>
-              </View>
             )}
 
             <View style={mdStyles.actionsRow}>
@@ -475,12 +640,29 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                   בלבד — התוכן נשאר בקטלוג, ואפשר לצפות בו שוב. כאן בתוך
                   חלון הפרטים, שכפתוריו כבר נגישים בשלט, ולא כ-overlay על
                   הכרטיס — שם קינון focusable בטלוויזיה אינו מובטח. */}
+              {/* ── למה יש כאן מילים ולא רק אייקון ────────────────────────
+                  דווח: "יש סתם כפתור פח, אני יודע שהוא מוחק מההיסטוריה,
+                  אבל אנשים צריכים לדעת שהוא מוחק מההיסטוריה — את לא יכולה
+                  לשים אייקון של פח וזה ייקח".
+
+                  צודק פעמיים. ראשית, פח לבדו אומר "מחק" ולא "מחק **מה**":
+                  בחלון של סרט, לצד כפתור הורדה, הקריאה המתבקשת היא שזה
+                  מוחק את הסרט או את ההורדה. שנית, 🗑 הוא אימוג'י — כל
+                  מכשיר מצייר אותו בצבע ובגודל שלו, בדיוק הבעיה שכבר
+                  תועדה על ה-⏩ בנגן. כאן הוא מצויר בטקסט של האפליקציה.
+
+                  והפעולה עצמה הייתה מיידית, בלי שאלה — מחיקה בלחיצה אחת
+                  על כפתור שאי אפשר לדעת מה הוא עושה. */}
               {isInHistory && onRemoveFromHistory && !item.is_live && (
                 <TvFocusable
                   style={mdStyles.rmBtn}
                   activeOpacity={0.8}
-                  onPress={() => { onRemoveFromHistory(item); onClose(); }}>
-                  <Text style={mdStyles.rmTxt}>🗑</Text>
+                  onPress={() => onRemoveFromHistory(item, onClose)}>
+                  {/* שתי שורות ולא אחת: "הסר מהרשימה" לא נכנס בשורה
+                      אחת בכפתור צר, והוא נחתך ל"הס…". ראה ACTION_ROW_WRAP. */}
+                  <Text style={mdStyles.rmTxt} numberOfLines={2}>
+                    הסר מהרשימה
+                  </Text>
                 </TvFocusable>
               )}
               <DownloadControl
@@ -490,6 +672,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                 downloadProgress={downloadProgress}
                 onDownload={onDownload}
                 onDeleteDownload={onDeleteDownload}
+                onCancelDownload={onCancelDownload}
               />
               {/* שיתוף — מוסתר בטלוויזיה: אין שם למי לשתף ואין מקלדת, והכפתור
                   רק גוזל תחנה בניווט עם השלט. */}
@@ -506,7 +689,10 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
             {cast.length > 0 && (
               <View style={mdStyles.castSection}>
                 <Text style={mdStyles.castHeader}>שחקנים</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                {/* ‎hScroll‎: ScrollView אופקי במיכל אנכי נמתח על השטח
+                    הפנוי במקום לתפוס את גובה השורה שלו. ראה LegalScreen. */}
+                <ScrollView horizontal style={styles.hScroll}
+                  showsHorizontalScrollIndicator={false}
                   contentContainerStyle={mdStyles.castRow}>
                   {cast.map((c, i) => (
                     <View key={i} style={mdStyles.castItem}>
@@ -582,6 +768,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                       downloadProgress={downloadProgress}
                       onDownload={onDownload}
                       onDeleteDownload={onDeleteDownload}
+                      onCancelDownload={onCancelDownload}
                     />
                     <Text style={mdStyles.epPlayIcon}>▶</Text>
                   </TvFocusable>
@@ -683,20 +870,23 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
   );
 }
 
-const mdStyles = StyleSheet.create({
+const mdStyles = StyleSheet.create(tvStyles({
   trailerWeb: {flex: 1, backgroundColor: '#000'},
-  trailerBox: {marginBottom: 16},
-  trailerHead: {flexDirection: 'row', alignItems: 'center',
-                justifyContent: 'space-between', marginBottom: 8},
-  trailerTtl: {color: '#fff', fontSize: 14, fontWeight: '800'},
-  trailerClose: {color: colors.textMuted, fontSize: 12, fontWeight: '600'},
-  // יחס 16:9 קבוע, כדי שהמסגרת לא תקפוץ בזמן הטעינה.
-  // ברוחב מלא על מסך 16:9 הטריילר תופס כמעט את כל הגובה, דוחף את כפתורי
-  // הניגון אל מחוץ לתצוגה, ומנוע ה-focus הגאומטרי מתקשה למצוא אותם. בטלוויזיה
-  // הוא יושב כפאנל צדדי במקום להשתלט על המסך.
-  trailerFrame: {width: IS_TV ? '40%' : '100%', alignSelf: 'flex-start',
-                 aspectRatio: 16 / 9, maxWidth: '100%',
-                 borderRadius: 12, overflow: 'hidden', backgroundColor: '#000'},
+  // [TRAILER_TAKES_THE_HERO] אותו גובה בדיוק של thumbWrap, ולא
+  // aspectRatio: 16/9. שתי סיבות: סגירת הטריילר מחליפה אותו בתמונה בלי
+  // ששום דבר במסך יזוז, וטריילר ברוחב מלא ביחס 16:9 היה דוחף את כפתורי
+  // הניגון אל מחוץ לתצוגה — בדיוק הסיבה שהמסגרת הייתה 40% בטלוויזיה.
+  // הסרטון עצמו מתאים את עצמו בתוך המסגרת.
+  trailerHero: {width: '100%', height: 260, backgroundColor: '#000'},
+  trailerFrame: {...StyleSheet.absoluteFillObject, backgroundColor: '#000'},
+  // מימין למעלה: ה-✕ של חלון הפרטים כולו יושב משמאל, ושני איקסים באותה
+  // פינה הם מלכודת — אחד סוגר טריילר ואחד סוגר את כל המסך.
+  trailerX: {
+    position: 'absolute', top: 12, right: 12, zIndex: 12,
+    backgroundColor: colors.overlay, borderRadius: 18,
+    width: 34, height: 34, justifyContent: 'center', alignItems: 'center',
+  },
+  trailerXTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.bg,
@@ -704,7 +894,8 @@ const mdStyles = StyleSheet.create({
   },
   sheet: {flex: 1, overflow: 'hidden', backgroundColor: colors.bg},
   closeBtn: {
-    position: 'absolute', top: 14, right: 14, zIndex: 10,
+    // שמאל, כמו בנגן ובהגדרות — ראה ההערה ב-LegalScreen.
+    position: 'absolute', top: 14, left: 14, zIndex: 10,
     backgroundColor: colors.overlay, borderRadius: 20,
     width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
   },
@@ -737,7 +928,7 @@ const mdStyles = StyleSheet.create({
   // בגדלים שונים בשורה אחת. flexWrap מעביר אותם לשורה השנייה אוטומטית, בלי
   // לשנות את מבנה ה-JSX. בטלוויזיה הכול נשאר שורה אחת בדיוק כמו קודם.
   actionsRow: IS_TV ? {flexDirection: 'row', gap: 10}
-                    : {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
+                    : {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   playBtn: IS_TV
     ? {flex: 1, backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 14, alignItems: 'center'}
     : {flexBasis: '100%', backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 15,
@@ -746,23 +937,28 @@ const mdStyles = StyleSheet.create({
   favBtn: IS_TV
     ? {width: 52, marginRight: 8, borderRadius: 12, paddingVertical: 14,
        alignItems: 'center', justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
-       justifyContent: 'center', backgroundColor: colors.glass,
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       alignItems: 'center', justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   favBtnOn: {backgroundColor: colors.focusTint},
   favTxt: {fontSize: 20, color: colors.text},
   favTxtOn: {color: colors.primaryHi},
   rmBtn: IS_TV
-    ? {width: 52, borderRadius: 12, paddingVertical: 14, alignItems: 'center',
+    // היה width: 52 — רוחב של אימוג'י בודד. עכשיו יש כאן מילים.
+    ? {borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18,
+       alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       paddingHorizontal: 4, alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  rmTxt: {fontSize: 18, color: colors.text},
+  rmTxt: {fontSize: 12.5, fontWeight: '700', color: colors.text,
+          textAlign: 'center', lineHeight: 15},
   shareBtn: IS_TV
     ? {backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14,
        paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center'}
-    : {flexGrow: 1, flexBasis: 0, minHeight: 48, borderRadius: 12, alignItems: 'center',
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+       alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   shareTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
@@ -783,7 +979,8 @@ const mdStyles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16,
     // טלפון: חולק את שורת הכפתורים המשניים שווה בשווה עם השאר (ראה actionsRow).
     // דחוס עם flexShrink כדי שטקסט התקדמות ארוך ("מוריד 40% · 3MB/s…") לא ידחוף החוצה.
-    ...(IS_TV ? {} : {flexGrow: 1.4, flexBasis: 0, minHeight: 48, flexShrink: 1,
+    ...(IS_TV ? {} : {flexGrow: 1.4, flexBasis: 0, minWidth: SEC_BTN_MIN + 12,
+                      minHeight: 48, flexShrink: 1,
                       backgroundColor: colors.glass, borderWidth: StyleSheet.hairlineWidth,
                       borderColor: colors.glassBorder}),
   },
@@ -795,6 +992,7 @@ const mdStyles = StyleSheet.create({
   // היה מתפרש כשגיאה/אזהרה, לא כהצלחה.
   dlBtnDone: {backgroundColor: 'rgba(60,191,138,0.16)'},
   dlBtnDoneTxt: {color: colors.success},
+  dlCancelTxt: {color: colors.textSecondary, fontSize: 14, fontWeight: '800'},
   epsSection: {paddingHorizontal: 16, paddingBottom: 24},
   seasonRow: {flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 4, borderTopWidth: 1, borderTopColor: colors.border},
   seasonBtn: {backgroundColor: colors.surfaceElevated, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8},
@@ -837,7 +1035,7 @@ const mdStyles = StyleSheet.create({
   epNum: {color: colors.primaryHi, fontSize: 11, fontWeight: '700', textAlign: 'right'},
   epTitle: {color: colors.text, fontSize: 13, fontWeight: '600', textAlign: 'right', marginTop: 3},
   epPlayIcon: {color: colors.primary, fontSize: 14},
-});
+}));
 
 // ── HeroBanner ────────────────────────────────────────────────────────────────
 
@@ -866,12 +1064,12 @@ function HomeFooter({navigation}) {
   );
 }
 
-const ftStyles = StyleSheet.create({
-  wrap: {borderTopWidth: 1, borderTopColor: '#1c1c1c', marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 220, paddingHorizontal: 16},
+const ftStyles = StyleSheet.create(tvStyles({
+  wrap: {borderTopWidth: 1, borderTopColor: '#1c1c1c', marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 24, paddingHorizontal: 16},
   row: {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 16, marginBottom: 10},
   link: {color: '#888', fontSize: 13},
   note: {color: '#555', fontSize: 11, textAlign: 'center', marginTop: 4},
-});
+}));
 
 // ── FreeBar ───────────────────────────────────────────────────────────────────
 
@@ -925,12 +1123,12 @@ const FreeBar = memo(function FreeBar({onSupport}) {
   );
 });
 
-const fbStyles = StyleSheet.create({
+const fbStyles = StyleSheet.create(tvStyles({
   wrap: {
     alignItems: 'center',
-    backgroundColor: 'rgba(229,9,20,0.10)',
+    backgroundColor: 'rgba(229,9,36,0.10)',
     borderTopWidth: 1, borderBottomWidth: 1,
-    borderColor: 'rgba(229,9,20,0.35)',
+    borderColor: 'rgba(229,9,36,0.35)',
     paddingHorizontal: 12, paddingVertical: 7,
   },
   main: {flex: 1, paddingVertical: 2, paddingHorizontal: 4},
@@ -939,7 +1137,7 @@ const fbStyles = StyleSheet.create({
   cta: {color: '#8ab4f8', fontWeight: '700'},
   x: {paddingHorizontal: 8, paddingVertical: 4},
   xTxt: {color: '#888', fontSize: 14, fontWeight: '700'},
-});
+}));
 
 // memo: הבאנר מחזיק טיימר ואנימציה משלו, ובלי memo הוא צויר מחדש בכל רינדור
 // של מסך הבית — כלומר בכל לחיצה, בכל מעבר focus ובכל שינוי חיפוש.
@@ -1125,6 +1323,19 @@ function buildSeriesMap(movies) {
       year: m.year,
       description: m.description,
       category: dominant,
+      // ── [SERIES_KEEPS_ITS_SLUG] ──────────────────────────────────────
+      // דוד השווה שני קישורים לאותה סדרה:
+      //
+      //     באתר        /TheFlowerGirl
+      //     באפליקציה  /%D7%A0%D7%A2%D7%A8%D7%AA-%D7%94%D7%A4%D7%A8%D7%97%D7%99%D7%9D
+      //
+      // השני הוא ‎/נערת-הפרחים‎ מקודד. שניהם נפתחים, אבל השני
+      // מכוער — והסיבה היא כאן. שורת הסדרה בקטלוג אינה פריט
+      // אמיתי אלא פריט פסאודו שנבנה כאן מפרק לדוגמה, והוא העתיק
+      // עשרה שדות ולא את ‎custom_slug‎. ‎shareUrlFor‎ מחפש אותו, לא מוצא,
+      // ונופל לשם הסדרה בעברית — שהוא מה שרואים מקודד בכתובת.
+      // האתר מחזיק את הרשומה המלאה, ולכן אצלו ה-slug קיים.
+      custom_slug: m.custom_slug,
     };
   });
   return map;
@@ -1151,6 +1362,25 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
   // פס "המשך צפייה" (מהתמונות שדוד הביא). רק כשיש שני המספרים ממש —
   // אין פה ברירת מחדל ל-0%, כי קו אדום בקצה כל כרטיס שאין לו נתון
   // אמיתי הוא בדיוק סוג המצג-שווא שהמפרט אוסר ("אל תמציא נתון").
+  // ── דירוג על הכרטיס ────────────────────────────────────────────────
+  // דוד העביר בקשה: "שיהיה דירוג מבחוץ, 5.3 עם כוכב".
+  //
+  // הדירוג **נקרא מהנתון ולא מומצא**. השרת מושך meta מ-TMDB (ראה
+  // ‎_series_tmdb‎), והשדה עשוי להגיע באחד משלושה שמות מקובלים; מי
+  // שאין לו דירוג פשוט לא מקבל תג. כלומר ברגע שהשרת יתחיל לשלוח את
+  // השדה, הוא יופיע מעצמו — בלי בנייה חדשה ובלי עדכון למשתמשים.
+  const rawRate = item.vote_average != null ? item.vote_average
+    : item.rating != null ? item.rating
+    : item.imdb_rating;
+  const rate = Number(rawRate);
+  const rateTxt = Number.isFinite(rate) && rate > 0 ? rate.toFixed(1) : '';
+
+  // סוג הפריט ושנה, בשורה אחת. שידור חי ופרק בודד כבר נושאים תווית
+  // משלהם על התמונה, ולכן להם אין מה להוסיף כאן.
+  const kind = isLive ? '' : item.isSeries ? 'סדרה' : epLabel ? '' : 'סרט';
+  const metaTxt = [kind, item.year ? String(item.year) : '']
+    .filter(Boolean).join('  ·  ');
+
   const dur = Number(item.duration) || 0;
   const pos = Number(item.position) || 0;
   const progressPct = (showProgress && dur > 0 && pos > 0)
@@ -1177,7 +1407,12 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
           ) : (
             <View style={styles.noThumb}><Text style={styles.thumbEmoji}>{isLive ? '📡' : '🎬'}</Text></View>
           )}
-          {item.isSeries && <View style={styles.badge}><Text style={styles.badgeText}>סדרה</Text></View>}
+          {/* ── למה אין כאן יותר תג "סדרה" ────────────────────────────
+              דוד: "שיהיה כתוב על כל אחד מהם סרט או סדרה רק למטה, לא גם
+              על התמונה". התג על הפוסטר והשורה מתחתיו אמרו את אותו דבר
+              פעמיים, והאחד מהם כיסה את התמונה.
+              ‎LIVE‎ נשאר: הוא לא סוג הפריט אלא מצב — "זה משודר עכשיו" —
+              והוא משנה מה קורה בלחיצה. */}
           {isLive && <View style={[styles.badge, styles.liveBadge]}><Text style={styles.badgeText}>🔴 LIVE</Text></View>}
           {/* פרק בודד — בהורדות, בהמשך צפייה ובמועדפים. השם שלו הוא שם הסדרה,
               ולכן בלי השורה הזו עשרה פרקים שהורדו נראו כעשרה כרטיסים זהים.
@@ -1190,7 +1425,26 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
             </View>
           )}
         </View>
-        <Text style={styles.cardTitle} numberOfLines={2}>{displayTitle}</Text>
+        {/* ── גובה קבוע ──────────────────────────────────────────────
+            שם בשורה אחת ושם בשתיים נתנו שני גבהים, ושורת ה-meta הופיעה
+            רק לחלק מהפריטים. בשורה אופקית זה מתרגם לתזוזה אנכית של כל
+            מה שמתחתיה בכל פעם שכרטיס גבוה נגלל פנימה. ראה CARD_TEXT_H. */}
+        <View style={styles.cardText}>
+          <Text style={styles.cardTitle} numberOfLines={2}>{displayTitle}</Text>
+        {/* ── מה זה, וכמה זה טוב ──────────────────────────────────────
+            הבקשה הייתה שיהיה רשום על כל פריט אם הוא סרט או סדרה, ושיהיה
+            דירוג "מבחוץ". הניסיון הראשון היה תג על הפוסטר — וזה הפך כל
+            כרטיס ברשת לכרטיס עם מדבקה, כלומר רעש שהעין מפסיקה לראות
+            (דוד: "החיפוש נראה לי לא יפה"). שורה אחת קטנה מתחת לשם אומרת
+            את אותו דבר בלי לגעת בתמונה, ויש בה מקום גם לשנה.
+            הדירוג נקרא מהנתון ולא מומצא: בלי שדה — אין כוכב. */}
+          <View style={styles.cardMetaRow}>
+            {rateTxt ? <Text style={styles.cardRate}>{`★ ${rateTxt}`}</Text> : null}
+            {metaTxt ? (
+              <Text style={styles.cardMetaTxt} numberOfLines={1}>{metaTxt}</Text>
+            ) : null}
+          </View>
+        </View>
       </TvFocusable>
     </View>
   );
@@ -1200,6 +1454,21 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
 
 const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, showProgress = false, firstRow = false}) {
   if (!items || items.length === 0) return null;
+  // ── מתי מותר ליישר את התוכן ───────────────────────────────────────────
+  //
+  // ב-1.0.101 נוסף ל**כל** השורות ‎flexGrow: 1‎ עם ‎justifyContent:
+  // 'flex-end'‎, כדי ש"המשך צפייה" (שורה קצרה) תפסיק לקפוץ. כתבתי שם
+  // ש"בשורה מלאה לשניהם אין שום השפעה". זה היה לא נכון, ודוד ראה את
+  // התוצאה: שורה עם כרטיס אחד והמון ריק מימינו.
+  //
+  // מה שקורה בשורה שגולשת מהמסך: המקום הפנוי הוא **שלילי**, ו-Yoga
+  // מיישר לפי הסוף — כלומר דוחף את הכרטיסים הראשונים אל מחוץ למיכל.
+  // הם נחתכים, ורוחב התוכן נשאר רוחב המסך, ולכן אי אפשר אפילו לגלול
+  // אליהם. הרשימה נראית ריקה.
+  //
+  // לכן היישור מופעל רק כששורה שלמה באמת נכנסת למסך — בדיוק המקרה
+  // שבשבילו הוא נכתב, והמקרה היחיד שבו יש מקום פנוי חיובי ליישר בתוכו.
+  const fits = items.length * CARD_STRIDE <= SW - 2 * (10 + OVERSCAN_X);
   return (
     <View style={styles.rowWrap}>
       <View style={styles.rowHeader}>
@@ -1211,7 +1480,7 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
         horizontal
         keyExtractor={item => String(item.id)}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.rowList}
+        contentContainerStyle={fits ? styles.rowListFit : styles.rowList}
         // ── למה הערכים שונים בטלוויזיה ──────────────────────────────────
         //
         // דווח: "הסמן לא רץ את כל הדרך בגלילה ימינה, מגיע רק למה שמופיע
@@ -1245,8 +1514,10 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
         // כל הכרטיסים ברוחב זהה, ולכן אפשר לומר ל-FlatList איפה כל אחד
         // יושב במקום שימדוד. חוסך מדידה אסינכרונית בכל אצווה, וזה בדיוק
         // העומס שמתחרה עם מקשי השלט על אותו thread.
-        getItemLayout={(d, i) => ({length: CARD_W + 10,
-                                   offset: (CARD_W + 10) * i, index: i})}
+        // ‎CARD_STRIDE‎ ולא מספר שנכתב כאן ביד: זה חייב להיות אותו רוחב
+        // שהכרטיס תופס בפועל, אחרת הסטייה מצטברת לכל אורך השורה.
+        getItemLayout={(d, i) => ({length: CARD_STRIDE,
+                                   offset: CARD_STRIDE * i, index: i})}
         renderItem={({item, index}) => (
           <MovieCard item={item} onPress={onPress}
             hasTVPreferredFocus={IS_TV && firstRow && index === 0}
@@ -1272,13 +1543,32 @@ export default function HomeScreen({navigation, route}) {
   const [category, setCategory] = useState('הכל');
   const [detailItem, setDetailItem] = useState(null);
   const [liveChannel, setLiveChannel] = useState(null);   // דף הערוץ החי הפתוח
+  // ── [TV_BACK_OPENS_CATEGORIES] ───────────────────────────────────────
+  // ‎tvMenuOpen‎ = הסמן נמצא ברצועת הקטגוריות. ‎tvMenuGrab‎ = מונה; כל
+  // העלאה שלו מושכת את ה-focus לרצועה. מונה ולא בוליאני כי הפעולה
+  // חוזרת — ראה grabFocusNow בצד הנייטיב.
+  const [tvMenuOpen, setTvMenuOpen] = useState(false);
+  const [tvMenuGrab, setTvMenuGrab] = useState(0);
   // חיפוש בטלוויזיה: המרובע נעצר על העטיפה, ולחיצה מרכזית מרימה את החסימה
   // ומעבירה focus לתיבה — כך המקלדת נפתחת דרך RN, שאמין יותר מפתיחה ידנית.
   const searchRef = useRef(null);
+  // שדה החיפוש של דף החיפוש בטלפון — ראה ההסבר ליד autoFocus שם.
+  const phoneSearchRef = useRef(null);
   const [searchTyping, setSearchTyping] = useState(false);
   // דף חיפוש ייעודי לטלפון בלבד (ראה showSearchScreen למטה, ליד PhoneSearchScreen).
   // בטלוויזיה הסרגל העליון נשאר כפי שהיה.
   const [showSearchScreen, setShowSearchScreen] = useState(false);
+  // עמוד הפרופיל (טלפון בלבד). ראה openAccount.
+  const [showProfile, setShowProfile] = useState(false);
+  // ‎closeSearchScreen‎ מוגדר הרבה אחרי openAccount בקובץ הזה; ref שומר
+  // הפניה אליו בלי להזיז את אחד מהם ובלי להעתיק את גוף הסגירה פעמיים.
+  const closeSearchScreenRef = useRef(null);
+  // אותה סיבה בדיוק כמו closeSearchScreenRef, ראה שם: goPage מוגדר לפני
+  // ה-return המוקדם (אחרת סדר ההוקים משתנה), אבל clearSearch מוגדר הרבה
+  // אחריו. ‎const‎ במצב TDZ אינו "עדיין לא מוגדר" אלא **זריקה**, ומערך
+  // התלויות נקרא בכל רינדור — ולכן ‎[..., clearSearch]‎ שם הפיל את מסך
+  // הבית מיד עם העלייה. ref נקרא רק כשלוחצים, וזה אחרי שהכול אותחל.
+  const clearSearchRef = useRef(null);
   // סינון "חיפוש חכם" בדף החיפוש הייעודי — ז'אנר ושנה, בנוסף לטקסט.
   // 'הכל'/'all' הם ברירת המחדל: בלי סינון, בדיוק כמו היום.
   const [searchFilterCat, setSearchFilterCat] = useState('הכל');
@@ -1314,19 +1604,33 @@ export default function HomeScreen({navigation, route}) {
   // מורידים מהמסך מיד, ואם השרת נכשל — מחזירים את הפריט ומודיעים, במקום
   // להעמיד פנים שנמחק. גם מנקים את ה-progress כדי שלא יישאר מיקום שמור
   // (best-effort; ההצלחה נקבעת לפי הסרה מההיסטוריה עצמה).
-  const handleRemoveFromHistory = useCallback(async item => {
+  const handleRemoveFromHistory = useCallback(async (item, after) => {
     const uid = user?.id;
     const id = item?.media_id != null ? String(item.media_id)
              : item?.id != null ? String(item.id) : '';
     if (!uid || !id) return;
-    let prev;
-    setHistory(cur => { prev = cur; return cur.filter(h => String(h.media_id) !== id); });
-    removeProgress(id, uid);       // best-effort, לא חוסם
-    const ok = await removeFromHistory(id, uid);
-    if (!ok && prev) {
-      setHistory(prev);            // החזרה למצב הקודם
-      Alert.alert('ההסרה נכשלה', 'לא הצלחנו להסיר את הפריט. נסה שוב.');
-    }
+    // ── שאלה לפני מחיקה ────────────────────────────────────────────────
+    // "ניקוי היסטוריה" (הכול) כבר שאל, ופריט בודד לא שאל — דווקא הפעולה
+    // שמגיעים אליה בטעות, מכפתור בחלון של סרט. עכשיו שתיהן שואלות, ושתיהן
+    // אומרות במפורש שהתוכן נשאר בקטלוג.
+    Alert.alert(
+      'הסרה מהרשימה',
+      `להסיר את "${item?.title || 'הפריט'}" מ"המשך צפייה" ומההיסטוריה?\n` +
+      'התוכן עצמו יישאר בקטלוג ואפשר לצפות בו שוב.',
+      [{text: 'ביטול', style: 'cancel'},
+       {text: 'הסר', style: 'destructive', onPress: async () => {
+          after && after();
+          let prev;
+          setHistory(cur => {
+            prev = cur; return cur.filter(h => String(h.media_id) !== id);
+          });
+          removeProgress(id, uid);       // best-effort, לא חוסם
+          const ok = await removeFromHistory(id, uid);
+          if (!ok && prev) {
+            setHistory(prev);            // החזרה למצב הקודם
+            Alert.alert('ההסרה נכשלה', 'לא הצלחנו להסיר את הפריט. נסה שוב.');
+          }
+       }}]);
   }, [user]);
 
   const handleClearHistory = useCallback(() => {
@@ -1347,8 +1651,7 @@ export default function HomeScreen({navigation, route}) {
   }, [user]);
   const [showSignIn, setShowSignIn] = useState(false);
   const [showCatModal, setShowCatModal] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  // סימון focus לפקדי הסרגל העליון בטלוויזיה (בטלפון נשאר תמיד false)
+    // סימון focus לפקדי הסרגל העליון בטלוויזיה (בטלפון נשאר תמיד false)
   // ארבעת מצבי ה-focus של פקדי הסרגל הוסרו. הם ישבו ב-state של מסך הבית
   // כולו, ולכן כל תזוזת חץ אל כפתור בסרגל או ממנו רינדרה מחדש את **כל**
   // המסך — כל השורות, כל הכרטיסים. הטבעת הלבנה מצוירת עכשיו בנייטיב,
@@ -1356,9 +1659,30 @@ export default function HomeScreen({navigation, route}) {
   const [showDonation, setShowDonation] = useState(false);
   // אישור יציאה — בטלוויזיה בלבד. ראה את המטפל ב-hardwareBackPress.
   const [showExit, setShowExit] = useState(false);
+  // ── המקלדת מסתירה את הסרגל התחתון ─────────────────────────────────
+  // דווח: פותחים חיפוש, המקלדת עולה, והסרגל הצף נשאר תלוי מעליה
+  // באמצע המסך. זה קורה כי הוא ממוקם מוחלט ב-bottom:56 — אנדרואיד
+  // דוחף אותו מעל המקלדת, והוא נראה כמו רכיב שהשתחרר מהמקום שלו.
+  //
+  // אין לו תפקיד בזמן הקלדה ממילא: המשתמש בתוך פעולה אחת, ולא מנווט.
+  // אותו נימוק חל על באנר הפרסומת שמתחתיו.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    // ב-Android ‎keyboardDidShow/Hide‎ הם האירועים שנורים בפועל;
+    // ‎keyboardWillShow‎ קיים ב-iOS בלבד ולא היה נורה כאן כלל.
+    const a = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  // סיבת כשל האימות, אם יש. נבדק רק כשהקטלוג ריק, כדי לא להריץ כלום
+  // בשגרה.
+  const [zvFail, setZvFail] = useState('');
   const donationCallback = useRef(null);
-  const [showTgTip, setShowTgTip] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
+  // עמוד התמיכה בטלפון. קודם זה היה מסך בערימת הניווט, והוא נפתח מעל
+  // הכול — כלומר הסרגל התחתון נעלם, והתמיכה הייתה הלשונית היחידה שבה
+  // פתאום אין ניווט. עכשיו הוא עמוד, בדיוק כמו הפרופיל.
+  const [showSupportPage, setShowSupportPage] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const [downloads, setDownloads] = useState([]);
   const [downloadingId, setDownloadingId] = useState(null);
@@ -1386,6 +1710,12 @@ export default function HomeScreen({navigation, route}) {
         picture: u.photo || u.photoUrl || '',
       };
       setUser(info);
+      // מדווחים ל-App כדי שבדיקת החסימה תרוץ מיד. בלי זה מי שנחסם היה
+      // נכנס לחשבון וממשיך לצפות עד ההפעלה הבאה.
+      setCurrentEmail(info.email);
+      // ה-sub של גוגל הוא המזהה המשותף עם האתר. בלעדיו מסכים שקוראים
+      // ל-getUserId() היו שומרים תחת מזהה מקומי אחר — ראה api/userStore.
+      setGoogleSub(info.id);
       setShowSignIn(false);
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(info)).catch(() => {});
       await AsyncStorage.setItem(SEEN_LOGIN_KEY, '1').catch(() => {});
@@ -1406,28 +1736,80 @@ export default function HomeScreen({navigation, route}) {
       AsyncStorage.getItem(USER_KEY),
       AsyncStorage.getItem(SEEN_LOGIN_KEY),
     ]).then(([saved, seen]) => {
-      if (saved) { setUser(JSON.parse(saved)); return; }
+      if (saved) {
+        const info = JSON.parse(saved);
+        setUser(info);
+        setCurrentEmail(info?.email || null);
+        setGoogleSub(info?.id || null);
+        return;
+      }
       if (!seen) setShowSignIn(true);
     }).catch(() => { setShowSignIn(true); });
   }, []);
 
   const signOut = useCallback(async () => {
     setUser(null);
+    setCurrentEmail(null);
+    setGoogleSub(null);
     setHistory([]);
     await AsyncStorage.removeItem(USER_KEY).catch(() => {});
     try { await GoogleSignin.signOut(); } catch {}
   }, []);
 
-  // Show Telegram tip unless user has dismissed it before
-  useEffect(() => {
-    AsyncStorage.getItem(TG_TIP_KEY).then(v => { if (!v) setShowTgTip(true); }).catch(() => {});
-  }, []);
 
   // ── Data loading ──
   // טעינה דו-שלבית: קודם fetchMoviesFast() מביא רק את 800 החדשים (payload קטן,
   // ציור מיידי), המשתמש רואה תוכן מיד; ואז ברקע fetchMovies() משלים את כל
   // הקטלוג. אם כבר יש cache חם — הולכים ישר למלא בלי הבהוב.
   const _hydratedRef = useRef(false);
+
+  // ── למה פעם נטען חלק מהקטלוג ופעם כולו  [FULL_CATALOG_RETRIES] ──
+  //
+  // דוד: "פעם אחת רק חלק מהקטלוג נטען ופעם אחת כולו".
+  //
+  // זה בדיוק מה שקורה כששלב 2 נכשל. שלב 1 מביא 800 פריטים
+  // ומצייר אותם מיד; שלב 2 מוריד כ-18MB של קטלוג מלא. אם ההורדה
+  // הזו נפלת באמצע — רשת שנופלת, מעבר בין סלולר ל-Wi-Fi, שרת
+  // איטי — ‎fetchMovies‎ מחזירה רשימה ריקה, התנאי כאן שומר על 800
+  // הפריטים שכבר מוצגים (נכון — עדיף ממסך ריק) — **וזה הסוף**.
+  //
+  // למה זה נשאר כך: ‎syncIfChanged‎, שרץ כל דקה, שואלת את ‎isCatalogStale‎,
+  // והיא מחזירה ‎false‎ כשאין גרסה שמורה — ואחרי כשל אין גרסה
+  // שמורה. כלומר הדבר היחיד שתיקן קטלוג חלקי היה יציאה מהאפליקציה
+  // וחזרה אליה. מי שנשאר במסך ראה קטלוג חלקי בלי גבול.
+  //
+  // עכשיו שלב 2 מנסה שוב בעצמו, והסקר של כל דקה משלים את מה
+  // שחסר כל עוד לא הושלם. שתי נסיונות בלבד בכל סבב, כדי שלא
+  // להוריד 18MB שוב ושוב על חבילת גלישה; כשאין רשת בכלל הבקשה
+  // נכשלת מיד ולא עולה כלום.
+  const FULL_TRIES = 2;
+  const FULL_RETRY_MS = 5000;
+  const fullTimer = useRef(null);
+  const hydratingRef = useRef(false);
+
+  const hydrateFull = useCallback(async () => {
+    if (hydratingRef.current) return;      // כבר בדרך — אין טעם בשתיים
+    hydratingRef.current = true;
+    try {
+      for (let i = 0; i < FULL_TRIES; i++) {
+        const full = await fetchMovies();
+        if (full && full.length) {
+          setMovies(full);
+          _hydratedRef.current = true;
+          return;
+        }
+        if (i + 1 >= FULL_TRIES) return;
+        await new Promise(r => {
+          fullTimer.current = setTimeout(r, FULL_RETRY_MS * (i + 1));
+        });
+      }
+    } catch {} finally { hydratingRef.current = false; }
+  }, []);                                  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => {
+    if (fullTimer.current) clearTimeout(fullTimer.current);
+  }, []);
+
   const load = useCallback(async (refresh = false, loggedInUser = null) => {
     if (refresh) { clearCache(); _hydratedRef.current = false; setRefreshing(true); }
     const histP = loggedInUser ? fetchHistory(loggedInUser.id) : Promise.resolve([]);
@@ -1439,10 +1821,8 @@ export default function HomeScreen({navigation, route}) {
         const fast = await fetchMoviesFast();
         if (fast && fast.length) setMovies(fast);
         setLoading(false);
-        // שלב 2 — קטלוג מלא ברקע
-        fetchMovies().then(full => {
-          if (full && full.length) { setMovies(full); _hydratedRef.current = true; }
-        }).catch(() => {});
+        // שלב 2 — קטלוג מלא ברקע, עם נסיון חוזר אם הוא נכשל
+        hydrateFull();
       } else {
         const full = await fetchMovies();
         if (full && full.length) setMovies(full);
@@ -1455,7 +1835,11 @@ export default function HomeScreen({navigation, route}) {
     setRefreshing(false);
   }, []);
 
-  useEffect(() => { load(false, user); }, [load, user]);
+  // ‎user‎ הוא אובייקט, ומזהה האובייקט משתנה בכל קריאה מהאחסון — ולכן תלות
+  // בו גררה טעינה נוספת של הקטלוג בכל פעם שהמשתמש נטען מחדש, גם כשמדובר
+  // באותו אדם בדיוק. התלות היא במזהה עצמו, שהוא מחרוזת.
+  const uid = user?.id || null;
+  useEffect(() => { load(false, user); }, [load, uid]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // The app process often stays alive in the background for a long time on
   // Android, and nothing was refetching movies.json in that case - once
@@ -1491,19 +1875,81 @@ export default function HomeScreen({navigation, route}) {
       if (state === 'active') { load(false, user); syncIfChanged(); }
     });
     return () => sub.remove();
-  }, [load, user, syncIfChanged]);
+  }, [load, uid, syncIfChanged]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const id = setInterval(() => {
-      if (AppState.currentState === 'active') syncIfChanged();
+      if (AppState.currentState !== 'active') return;
+      // קטלוג חלקי: שלב 2 עדיין לא הצליח, ולכן גם אין גרסת
+      // תוכן שמורה — ‎syncIfChanged‎ לא יכולה לתקן את זה בעצמה
+      // (ראה ‎[FULL_CATALOG_RETRIES]‎). משלימים קודם את מה שחסר.
+      if (!_hydratedRef.current) { hydrateFull(); return; }
+      syncIfChanged();
     }, CATALOG_POLL_MS);
     return () => clearInterval(id);
-  }, [syncIfChanged]);
+  }, [syncIfChanged, hydrateFull]);
+
+  // רק כשאין תוכן: אומרים למה. במצב תקין זה לא רץ.
+  //
+  // קודם נבדק כאן רק האימות, ולכן כשהסשן היה תקין והמשיכה עצמה נכשלה
+  // המסך נשאר ריק בלי מילה — וזה בדיוק המצב שדווח. שתי הסיבות נבדקות
+  // עכשיו, לפי הסדר: קודם אימות, ואם הוא תקין — הכשל האחרון של המשיכה.
+  useEffect(() => {
+    if (movies.length > 0) { setZvFail(''); return; }
+    const net = () => {
+      const e = lastLoadError();
+      setZvFail(e ? `לא הצלחנו למשוך את הקטלוג\n(${e})` : '');
+    };
+    const mod = NativeModules.ZvAuth?.status;
+    if (!mod) { net(); return; }
+    mod().then(st => {
+      if (!st || st.hasSession) { net(); return; }
+      const why = st.blocked ? 'הגישה נחסמה'
+        : (st.lastError || 'לא הצלחנו לאמת את האפליקציה מול השרת');
+      setZvFail(`${why}\n(${st.keyMode || '?'} · Integrity: ${st.integrity || '—'})`);
+    }).catch(net);
+  }, [movies.length]);
 
   const refreshDownloads = useCallback(() => {
     getDownloads().then(setDownloads).catch(() => {});
   }, []);
-  useEffect(() => { refreshDownloads(); }, [refreshDownloads]);
+  useEffect(() => {
+    // מנקה הורדות מדורות קודמים (XOR ישן, או וידאו שנשמר גלוי) לפני
+    // שמציגים את הרשימה, כדי שלא יוצג "הורד" על קובץ שאי אפשר לנגן
+    // ושאין סיבה שיישאר על המכשיר. ראה purgeLegacyDownloads.
+    // ובאותה הזדמנות: הורדה שהשירות סיים בזמן שהאפליקציה הייתה סגורה
+    // מחכה כקובץ ‎.done.json‎ ליד הווידאו המוצפן, ונכנסת לרשימה כאן.
+    purgeLegacyDownloads()
+      .catch(() => {})
+      .then(() => finalizePendingDownloads().catch(() => {}))
+      .then(refreshDownloads);
+  }, [refreshDownloads]);
+
+  // ── הורדה שרצה בשירות ברקע ─────────────────────────────────────────────
+  //
+  // ההורדה עצמה חיה בשירות חזית נייטיבי, לא כאן, ולכן היא ממשיכה כשיוצאים
+  // מהאפליקציה — וגם כשהמערכת הורגת את התהליך. מה שהיה חסר הוא שהמסך
+  // יזהה הורדה שכבר רצה כשחוזרים אליו, במקום להציג כפתור "הורדה" כאילו
+  // כלום לא קורה (וזו בדיוק הסיבה שההורדה *נראתה* מתבטלת ביציאה).
+  useEffect(() => {
+    if (!bgDownloads) return undefined;
+    const sub = bgDownloads.addListener(BG_EVENT, st => {
+      if (!st || st.phase === 'idle') {
+        setDownloadingId(null);
+        setDownloadProgress(null);
+        finalizePendingDownloads().catch(() => {}).then(refreshDownloads);
+        return;
+      }
+      setDownloadingId(String(st.id));
+      setDownloadProgress(bgProgress(st));
+    });
+    bgStatus().then(st => {
+      if (!st || !st.id || st.phase === 'idle') return;
+      setDownloadingId(String(st.id));
+      setDownloadProgress(bgProgress(st));
+    }).catch(() => {});
+    return () => sub.remove();
+  }, [refreshDownloads]);
   const downloadedIds = useMemo(() => new Set(downloads.map(d => d.id)), [downloads]);
 
   // חזרה מהנגן: לסרט בודד סוגרים את חלון הפרטים (אין לאן לחזור, וההשארה
@@ -1644,8 +2090,6 @@ export default function HomeScreen({navigation, route}) {
     // שאף אחד רואה אותן.
     if (qTokens.length) return [];
     const rows = [];
-    if (liveChannels.length > 0)
-      rows.push({title: t('common.live'), isLiveRow: true, items: liveChannels});
     // /api/history כבר מצרף position/duration לכל שורה (ראה fix_history_resume
     // בשרת) — אבל movies.find מחזיר את פריט ה**קטלוג** הנקי, בלי השדות האלה.
     // בלעדי המיזוג כאן פס ההתקדמות תמיד null, כי שום מקום אחר לא מחזיק את
@@ -1655,8 +2099,16 @@ export default function HomeScreen({navigation, route}) {
       const m = movies.find(x => x.id === h.media_id);
       return m ? {...m, position: h.position, duration: h.duration} : null;
     }).filter(Boolean);
+    // ── "המשך צפייה" ראשון ────────────────────────────────────────────
+    // מחקר על אפליקציות סטרימינג מצביע על גלילה מיותרת כדי למצוא את
+    // השורה הזו כאחת התסכולים הנפוצים. היא הייתה שנייה, אחרי השידורים
+    // החיים — כלומר מי שפתח את האפליקציה כדי להמשיך פרק נדרש לעבור את
+    // הבאנר הראשי **ועוד** שורה שלמה.
+    // זו הכוונה הנפוצה ביותר בפתיחת האפליקציה, ולכן היא ראשונה.
     if (histItems.length > 0)
       rows.push({title: t('home.continueWatching'), items: histItems, showProgress: true});
+    if (liveChannels.length > 0)
+      rows.push({title: t('common.live'), isLiveRow: true, items: liveChannels});
     const favItems = movies.filter(m => m && favIds.has(String(m.id)));
     if (favItems.length > 0) rows.push({title: t('home.myFavorites'), items: favItems});
     allCategories
@@ -1711,8 +2163,12 @@ export default function HomeScreen({navigation, route}) {
         setSearchFilterCat('הכל'); setSearchFilterYear('all');
         return true;
       }
+      // הפרופיל הוא עמוד ולא חלון, ולכן "אחורה" מחזיר ממנו הביתה —
+      // בדיוק כמו שהיה קורה אילו הוא היה מסך בערימת הניווט.
+      if (showProfile) { setShowProfile(false); return true; }
+      // אותו היגיון בדיוק: עמוד ולא חלון, ולכן "אחורה" מחזיר הביתה.
+      if (showSupportPage) { setShowSupportPage(false); return true; }
       if (showCatModal) { setShowCatModal(false); return true; }
-      if (showUserMenu) { setShowUserMenu(false); return true; }
       if (showSupport) { setShowSupport(false); return true; }
       // [tv_keyboard] יציאה ממצב הקלדה קודמת לניקוי החיפוש.
       // זהו הצעד שמחליף את ה-onBlur שהיה מכבה את מצב ההקלדה מעצמו (ראה
@@ -1720,20 +2176,72 @@ export default function HomeScreen({navigation, route}) {
       // ורק לחיצה נוספת מנקה את מה שהוקלד.
       if (searchTyping) { setSearchTyping(false); return true; }
       if (search) { clearSearch(); return true; }
+      // ── [TV_BACK_OPENS_CATEGORIES] אחורה = תפריט הקטגוריות ───────────
+      //
+      // זו הדרך להגיע לקטגוריות מכל מקום בתוכן. החץ ימינה לא יכול לעשות
+      // את זה — הרצועה בקצה הימני והשורות רצות שמאלה-ימינה, ולכן היעד
+      // הקרוב ימינה הוא תמיד הכרטיס הבא ולא התפריט (ההסבר המלא
+      // ב-TvSidebar). "אחורה" קיים על כל שלט וזו הדרך המקובלת בכל
+      // אפליקציית טלוויזיה.
+      //
+      // מה שירד כאן בטלוויזיה הוא איפוס הקטגוריה ל"הכל". הוא לא נעלם —
+      // "הכל" הוא הפריט הראשון בתפריט שנפתח עכשיו, כלומר לחיצה אחת
+      // משם — ובמקומו יש עכשיו תפריט שרואים בו איפה עומדים. איפוס שקט
+      // של הקטגוריה הוא ממילא לא מה שמצפים מ"אחורה".
+      //
+      // כשהסמן כבר ברצועה, "אחורה" הוא שאלת היציאה כמו קודם: אחרת
+      // הלחיצה השנייה לא עושה כלום ונראית כמו שלט תקוע. אנדרואיד סוגר
+      // את האפליקציה בלחיצה אחת בלי אזהרה, ולכן שואלים קודם.
+      if (IS_TV) {
+        if (!tvMenuOpen) { setTvMenuGrab(v => v + 1); return true; }
+        setShowExit(true);
+        return true;
+      }
       if (category !== 'הכל') { setCategory('הכל'); return true; }
-      // אין יותר מה לסגור — כאן אנדרואיד סוגר את האפליקציה. בטלוויזיה זה קורה
-      // בלחיצה אחת על השלט, בלי שום אזהרה, ולכן צופים נזרקו החוצה באמצע. שואלים
-      // קודם. בטלפון משאירים את התנהגות ה"אחורה" הרגילה שמשתמשים מצפים לה.
-      if (IS_TV) { setShowExit(true); return true; }
+      // אין יותר מה לסגור — בטלפון זו התנהגות ה"אחורה" הרגילה שמשתמשים
+      // מצפים לה, ולכן מחזירים את ההחלטה לאנדרואיד.
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showUserMenu, showSupport, search, searchTyping, category, showExit, showSearchScreen]);
+  }, [isFocused, showDonation, detailItem, liveChannel, showCatModal, showSupport, search, searchTyping, category, showExit, showSearchScreen, showProfile, showSupportPage, tvMenuOpen]);
 
   // יציב, כי FreeBar עטוף ב-memo: פונקציה חדשה בכל רינדור הייתה מבטלת
   // את ה-memo ומצייר את הסרגל מחדש בכל לחיצה ובכל שינוי חיפוש.
-  const openSupport = useCallback(() => setShowSupport(true), []);
+  // ── "פרופיל" הוא עמוד, לא תפריט ───────────────────────────────────
+  // תפריט קופץ הוא לבחירת פעולה מהירה, לא למקום שבו מנהלים חשבון.
+  // כמסך הוא נכנס להיסטוריית הניווט ("אחורה" עובד כצפוי), יש בו מקום
+  // לנשום, ואפשר להוסיף לו דברים בלי שייגמר הגובה.
+  // בטלפון: עמוד בתוך מסך הבית, כדי שסרגל הניווט התחתון יישאר מוצג
+  // ושלא יידרש ✕ כדי לצאת — פרופיל הוא לשונית, לא חלון שנפתח מעל.
+  // בטלוויזיה: מסך מלא כמקודם, כי שם אין סרגל תחתון בכלל.
+  const openAccount = useCallback(() => {
+    if (IS_TV) {
+      navigation.navigate('Account', {
+        user, historyCount: history.length, discordUrl: DISCORD_URL,
+      });
+      return;
+    }
+    closeSearchScreenRef.current?.();
+    setShowProfile(true);
+  }, [navigation, user, history.length]);
+
+  // ── תמיכה: עמוד בטלפון, חלונית בטלוויזיה ──────────────────────────
+  //
+  // בטלפון זה עמוד מלא (screens/SupportScreen) — שם יש ביקורות, דירוג
+  // ודיווח תקלה, ושלושת אלה לא נכנסים לחלונית שעולה מלמטה.
+  //
+  // בטלוויזיה החלונית נשארת כפי שהיא. שם אין מקלדת אמיתית, הניווט
+  // בחצים, והחומרה חלשה — והחלפת מה שעובד שם במסך חדש עם שלוש לשוניות
+  // ושני שדות טקסט היא סיכון בלי תמורה. אותו יעד בשרת בשני המקרים.
+  const openSupport = useCallback(() => {
+    // בטלוויזיה נשארת החלונית: אין שם מקלדת אמיתית, הניווט בחצים,
+    // והחלפת מסך שלם על קופסה חלשה היא בדיוק מה שמייצר מסך שחור.
+    if (IS_TV) { setShowSupport(true); return; }
+    closeSearchScreenRef.current?.();
+    setShowProfile(false);
+    setShowSupportPage(true);
+  }, []);
 
   const showDonationModal = useCallback(cb => {
     donationCallback.current = cb;
@@ -1745,6 +2253,25 @@ export default function HomeScreen({navigation, route}) {
     const cb = donationCallback.current;
     donationCallback.current = null;
     cb?.();
+  }, []);
+
+  // ── [X_MEANS_STAY] ה-✕ סוגר, ולא ממשיך ──────────────────────────────
+  //
+  // דוד: "אמרו לי, אמור במקום להיכנס להישאר איפה שאתה — למה
+  // איקס בכל זאת מכניס אותך לדף".
+  //
+  // כי ה-✕ קרא ל-‎handleDonationContinue‎, כלומר לאותה פונקציה בדיוק
+  // של "המשך לצפייה". שני כפתורים שנראים הפוכים ועושים אותו דבר.
+  //
+  // ב-✕ אין שום דו-משמעות — הוא סוגר את מה שנפתח ומשאיר אותך במקום.
+  // זו גם בדיוק מה ש"אחורה" עושה כאן (‎onRequestClose‎), ולכן עד עכשיו
+  // שתי הדרכים לסגור את אותו חלון נתנו שתי תוצאות שונות.
+  //
+  // "המשך לצפייה" לא נגע: מי שלא רוצה לתרום ממשיך דרכו, ובשלט
+  // ה-focus ממשיך לנחות עליו כדי שאף אחד לא ייתקע בחלון.
+  const cancelDonation = useCallback(() => {
+    setShowDonation(false);
+    donationCallback.current = null;
   }, []);
 
   // Downloaded items are a flat "what you have offline" list (unlike the
@@ -1781,12 +2308,37 @@ export default function HomeScreen({navigation, route}) {
       await downloadItem(item, p => setDownloadProgress(p));
       refreshDownloads();
     } catch (e) {
-      Alert.alert('שגיאת הורדה', e?.message || 'לא ניתן להוריד את התוכן הזה');
+      // ביטול הוא לא שגיאה. המשתמש לחץ על ✕ או על כפתור ההתראה, והוא
+      // יודע מצוין מה קרה — התראה שמודיעה לו על זה היא רק מעצבנת.
+      if (e?.unplayableContainer) {
+        // [DL_CANT_PLAY_AVI] זו לא תקלה אלא מגבלה ידועה, וההודעה כבר
+        // מסבירה אותה. כותרת "שגיאה" הייתה שולחת את הצופה לנסות שוב.
+        Alert.alert('אי אפשר להוריד את הסרט הזה', e.message);
+      } else if (!e?.cancelled) {
+        Alert.alert('שגיאת הורדה', e?.message || 'לא ניתן להוריד את התוכן הזה');
+      }
     } finally {
       setDownloadingId(null);
       setDownloadProgress(null);
     }
   }, [downloadingId, refreshDownloads]);
+
+  /**
+   * ביטול הורדה. ההורדה חיה בשירות, ולכן גם הביטול עובר דרכו — אותו
+   * מסלול בדיוק שכפתור "ביטול" שבהתראה מפעיל. המסך לא מנקה את המצב כאן
+   * אלא מחכה לאירוע ‎idle‎ מהשירות, כדי שלא יציג "אין הורדה" על הורדה
+   * שבפועל עוד נסגרת.
+   */
+  const handleCancelDownload = useCallback(() => {
+    Alert.alert('ביטול הורדה', 'לעצור את ההורדה ולמחוק את מה שירד?', [
+      {text: 'להמשיך להוריד', style: 'cancel'},
+      {
+        text: 'בטל הורדה',
+        style: 'destructive',
+        onPress: () => { cancelDownload().catch(() => {}); },
+      },
+    ]);
+  }, []);
 
   const handleDeleteDownload = useCallback(async id => {
     await deleteDownload(id);
@@ -1841,9 +2393,255 @@ export default function HomeScreen({navigation, route}) {
   // אחרת חזרה למסך הבית הייתה פותחת את התמיכה שוב ושוב.
   useEffect(() => {
     if (!route?.params?.openSupport) return;
-    setShowSupport(true);
+    // אותו שער בדיוק כמו הלשונית בסרגל: בטלפון עמוד, בטלוויזיה חלונית.
+    // קודם זה פתח כאן חלונית גם בטלפון, כלומר שתי חוויות שונות לאותה
+    // פעולה, לפי הדרך שבה הגעת אליה.
+    openSupport();
     navigation.setParams({openSupport: undefined});
-  }, [route?.params?.openSupport, navigation]);
+  }, [route?.params?.openSupport, navigation, openSupport]);
+
+  // ── החלקה בין העמודים ────────────────────────────────────────────────
+  // אותם עמודים ובאותו סדר כמו בסרגל התחתון, משמאל לימין. "חיפוש" ו"תמיכה"
+  // אינם כאן בכוונה: הראשון פותח מקלדת והשני חלון, ושניהם אינם מקום שמחליקים
+  // אליו בטעות ונתקעים בו.
+  //
+  // מוגדר כאן, לפני ה-return המוקדם של מסך הכניסה, ולא ליד הסרגל שאליו הוא
+  // שייך בתוכן: hook שיושב אחרי return מוקדם משנה את סדר ההוקים בין רינדורים
+  // ומפיל את המסך. השומר בבנייה תפס בדיוק את זה.
+  // סדר ההחלקה הוא סדר הסרגל, מימין לשמאל: בית → מועדפים → פרופיל →
+  // תמיכה. התמיכה נכנסה לשרשרת כשהיא הפכה מעמוד-בערימת-ניווט לעמוד
+  // רגיל: עכשיו יש לה לשונית פעילה בסרגל ו"אחורה" שמחזיר ממנה, כלומר
+  // היא ניתנת לביטול בדיוק כמו הפרופיל. החיפוש נשאר מחוץ לשרשרת — הוא
+  // שכבה עם סגירה משלו.
+  //
+  // ── חמישה עמודים, בדיוק כמו בסרגל ──────────────────────────────────
+  // דוד: "שיהיה אפשר לעבור עם האצבע בין פאנל לפאנל... בכל חמשת
+  // הפאנלים". החיפוש והתמיכה היו מחוץ לשרשרת, ולכן האצבע עצרה בשלושה
+  // עמודים בזמן שהסרגל מראה חמישה — כלומר שני מסלולים שונים לאותו
+  // ניווט. עכשיו הסדר כאן זהה לסדר בסרגל, מימין לשמאל.
+  const PAGES = ['home', 'search', 'favorites', 'profile', 'support'];
+  // שלושה מתוך החמישה הם שכבה שמצוירת *מעל* מסך הבית; "בית" ו"מועדפים"
+  // הם אותו מסך בסיס עם קטגוריה אחרת, ולכן הם אינם שכבה.
+  const OVERLAY_PAGE = {search: true, profile: true, support: true};
+  // הסדר כאן הוא סדר הבדיקה ולא סדר העמודים: החיפוש הוא שכבה שיכולה
+  // להיות פתוחה מעל כל קטגוריה, ולכן הוא נבדק לפני הקטגוריה.
+  const pageAt = useCallback(() => (
+    showSupportPage ? 4 : showProfile ? 3 : showSearchScreen ? 1
+      : category === 'מועדפים' ? 2 : 0
+  ), [showSupportPage, showProfile, showSearchScreen, category]);
+
+  const goPage = useCallback(dir => {
+    const next = PAGES[pageAt() + dir];
+    if (!next) return;
+    // יציאה מהחיפוש מנקה אותו — אותה סגירה בדיוק שהסרגל התחתון עושה,
+    // ולא ניקוי חדש: שתי דרכים לצאת שמשאירות שני מצבים שונים הן בדיוק
+    // איך שמגיעים למסך חיפוש ריק עם צ'יפ שנשאר דלוק.
+    if (next !== 'search') closeSearchScreenRef.current?.();
+    if (next === 'support') { setShowProfile(false); setShowSupportPage(true); return; }
+    setShowSupportPage(false);
+    if (next === 'profile') {
+      if (!user) { startSignIn(); return; }
+      setShowProfile(true); return;
+    }
+    setShowProfile(false);
+    if (next === 'search') {
+      setShowSearchScreen(true);
+      // הדף כבר מצויר (תצוגה מקדימה של הגרירה), ולכן ‎autoFocus‎ לא ירוץ
+      // שוב — המיקוד מועמד כאן, אחרי שהמעבר הושלם.
+      setTimeout(() => phoneSearchRef.current?.focus(), 60);
+      return;
+    }
+    setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
+    clearSearchRef.current?.();
+  }, [pageAt, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── העמוד נגרר עם האצבע ─────────────────────────────────────────────
+  //
+  // דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
+  // השנייה אלא שממש יזוז עם האצבע".
+  //
+  // ## מי זז
+  //
+  // חמשת העמודים אינם חמישה מסכים שיושבים זה לצד זה: "בית" ו"מועדפים"
+  // הם מסך הבסיס עם קטגוריה אחרת, ו"חיפוש", "פרופיל" ו"תמיכה" הן שכבות
+  // שמצוירות מעליו. לכן אי אפשר להזיז רצועה אחת של חמישה עמודים — מה
+  // שזז הוא תמיד **השכבה**:
+  //
+  //   • אם העמוד שאליו הולכים הוא שכבה — היא נכנסת מהצד שממנו האצבע
+  //     מושכת, ומכסה את מה שהיה.
+  //   • אם הוא מסך הבסיס — השכבה הנוכחית יוצאת לכיוון האצבע ומגלה אותו.
+  //
+  // בשני המקרים התרגום הוא ‎startX + dx‎, כלומר העמוד צמוד לאצבע לאורך
+  // כל הדרך. בעזיבה הוא ממשיך לאותה נקודה שאליה האצבע כבר הגיעה (170ms)
+  // ורק אז המצב מתחלף — ולכן אין קפיצה בין מה שרואים למה שקרה.
+  //
+  // ## למה zIndex 200
+  //
+  // סדר הציור בין השכבות קבוע בעץ (פרופיל לפני תמיכה), ובמעבר אחד —
+  // מהתמיכה חזרה לפרופיל — דווקא הפרופיל צריך להיות מעל. הרמה זמנית של
+  // מי שזז פותרת את זה בלי לגעת בסדר העץ. 200 ולא יותר: הסרגל התחתון
+  // (999) חייב להישאר מעל הכל, כמו בכל שאר האפליקציה.
+  //
+  // ## למה ההכנה קורית בנגיעה ולא בתזוזה  [SWIPE_PREPARES_ON_TOUCH]
+  //
+  // דוד: "ההחלקה בין העמודים היא מאוד מאוד לאגית תתקן את זה".
+  //
+  // התנועה עצמה זולה: ‎translateX‎ אחד לפריים, והוא מגיע לנייטיב.
+  // מה שהיה יקר זה מה שקרה **בפריים הראשון** שלה: שם נקרא
+  // ‎setDrag‎, ואיתו רינדור מלא של מסך הבית **פלוס** העלאה לעץ של
+  // כל העמוד הנכנס על כל מה שבתוכו (עמוד התמיכה לבדו הוא 901 שורות
+  // ושתי קריאות רשת). זה נפל בדיוק ברגע שהאצבע התחילה לזוז —
+  // האצבע כבר זזה והמסך עוד לא, וזו בדיוק התחושה של "לאגי".
+  //
+  // הנגיעה מקדימה את התזוזה, והצד שבו היא התחילה מספיק כדי לדעת מי
+  // עומד להיכנס (ראה ‎touchDirection‎). לכן כל העבודה עברה לשם,
+  // ובתנועה עצמה לא נשאר אף ‎setState‎ — רק ‎dragX.setValue‎.
+  //
+  // נגיעה שלא הפכה להחלקה (הקשה, גלילה אנכית) לא מקבלת אירוע סיום,
+  // כי מעולם לא תפסנו אותה; לכן ההכנה פגה לבד אחרי ‎WARM_MS‎. העמוד
+  // המוכן יושב כל הזמן הזה מחוץ למסך (‎startX‎) ובלי לקבל מגע — כלומר
+  // הוא אינו נראה ואינו משנה כלום, גם אם בסוף לא היתה החלקה.
+  const WARM_MS = 700;
+  const dragX = useRef(new Animated.Value(0)).current;
+  const [drag, setDrag] = useState(null);
+  const dragRef = useRef(null);
+  const warmTimer = useRef(null);
+
+  const clearDrag = useCallback(() => {
+    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
+    dragRef.current = null;
+    setDrag(null);
+    dragX.setValue(0);
+  }, [dragX]);
+
+  useEffect(() => () => {
+    if (warmTimer.current) clearTimeout(warmTimer.current);
+  }, []);
+
+  // מעמידה את השכבה שתזוז במקום ההתחלתי שלה. מחזירה ‎null‎ כשאין
+  // לאן לזוז — קצה השרשרת, או מעבר שאין בו שכבה כלל.
+  const beginDrag = useCallback(dir => {
+    if (!dir) return null;
+    const from = pageAt();
+    const next = PAGES[from + dir];
+    const key = next && (OVERLAY_PAGE[next] ? next : PAGES[from]);
+    if (!key || !OVERLAY_PAGE[key]) return null;
+    const enter = !!OVERLAY_PAGE[next];
+    const d = {dir, key, enter, moved: false, startX: enter ? -dir * SW : 0};
+    dragRef.current = d;
+    dragX.setValue(d.startX);
+    setDrag(d);
+    return d;
+  }, [pageAt, dragX]);       // eslint-disable-line react-hooks/exhaustive-deps
+
+  const warmDrag = useCallback(dir => {
+    if (!dir) return;
+    const cur = dragRef.current;
+    if (cur && cur.moved) return;          // מחווה אמיתית באמצע — לא נוגעים
+    if (!cur || cur.dir !== dir) {
+      if (!beginDrag(dir)) { if (cur) clearDrag(); return; }
+    }
+    if (warmTimer.current) clearTimeout(warmTimer.current);
+    warmTimer.current = setTimeout(() => {
+      warmTimer.current = null;
+      if (dragRef.current && !dragRef.current.moved) clearDrag();
+    }, WARM_MS);
+  }, [beginDrag, clearDrag]);              // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onDragMove = useCallback(x => {
+    const dir = x > 0 ? 1 : x < 0 ? -1 : 0;
+    if (!dir) return;
+    let d = dragRef.current;
+    // ההכנה פגה (אצבע ששהתה במקום), או שילד תפס את הנגיעה
+    // ולכן לא ראינו אותה: נופלים בדיוק למסלול הישן — מקימים עכשיו.
+    if (!d || (d.dir !== dir && !d.moved)) {
+      d = beginDrag(dir);
+      if (!d) return;
+    }
+    d.moved = true;
+    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
+    // התנועה מוגבלת לכיוון שממנו היא יצאה. מהקצה אי אפשר
+    // ללכת הפוך יותר מ-32 פיקסלים בכל מקרה, וזה רחוק מ-‎MIN_SWIPE‎;
+    // בלי החסימה העמוד היה נגרר רגע לכיוון שאליו הוא לא ילך.
+    const v = d.dir > 0 ? Math.max(0, x) : Math.min(0, x);
+    dragX.setValue(d.startX + v);
+  }, [beginDrag, dragX]);
+
+  const settleDrag = useCallback((commit, dir) => {
+    const d = dragRef.current;
+    if (!d) { if (commit && dir) goPage(dir); clearDrag(); return; }
+    dragRef.current = null;
+    Animated.timing(dragX, {
+      toValue: commit ? (d.enter ? 0 : d.dir * SW) : d.startX,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      if (commit) goPage(d.dir);
+      setDrag(null);
+      dragX.setValue(0);
+    });
+  }, [goPage, dragX, clearDrag]);
+
+  // שתי עטיפות קבועות במקום פונקציות חדשות בכל רינדור: ‎EdgeSwipe‎
+  // בונה ‎PanResponder‎ מחדש כל פעם שאחת מהפונקציות האלה מתחלפת,
+  // ומסך הבית מתרענן הרבה.
+  const cancelDrag = useCallback(() => settleDrag(false), [settleDrag]);
+  const commitDrag = useCallback(dir => settleDrag(true, dir), [settleDrag]);
+
+  // ‎transform‎ רק למי שזז כרגע; לכל השאר אין סגנון נוסף בכלל, ולכן אין
+  // שום מצב שבו ערך ישן נשאר תקוע על עמוד שכבר במקומו.
+  const dragStyle = useCallback(k => (
+    drag && drag.key === k
+      ? {zIndex: 200, transform: [{translateX: dragX}]}
+      : null
+  ), [drag, dragX]);
+
+  // מה שאינו סגנון: שתי תכונות שנדלקות רק לאורך הגרירה.
+  //   • ‎renderToHardwareTextureAndroid‎ — השכבה מצטיירת פעם אחת
+  //     לתוך מרקם בכרטיס המסך, ובכל פריים זז המרקם בלבד במקום
+  //     לצייר מחדש עשרות ‎View‎-ים שקופים זה מעל זה. זו ההמלצה
+  //     של React Native לאנימציית ‎transform‎, והיא מכובה בסוף כדי
+  //     שלא להחזיק מרקם בזיכרון ללא צורך.
+  //   • ‎pointerEvents="none"‎ — רק לעמוד שנכנס: כל עוד הוא תצוגה
+  //     מקדימה (וגם בזמן ההכנה, כשהוא מחוץ למסך) אין לו עסק עם מגע.
+  //     העמוד היוצא (‎enter=false‎) הוא העמוד החי עצמו ולכן נשאר כרגיל.
+  const dragFlags = useCallback(k => (
+    drag && drag.key === k
+      ? {renderToHardwareTextureAndroid: true,
+         pointerEvents: drag.enter ? 'none' : 'auto'}
+      : {}
+  ), [drag]);
+
+  // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
+  // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
+  // הפעולות האלה כבר קיימות ונבדקו. כך אין עותק שני של אותה לוגיקה.
+  // הפרמטר מנוקה מיד, אחרת חזרה למסך הבית הייתה מריצה אותו שוב.
+  //
+  // בטלפון הפרופיל הוא עמוד כאן ולא מסך נפרד, ולכן הוא קורא לפונקציה
+  // הזו ישירות; בטלוויזיה הוא עדיין מסך, ולכן הוא חוזר דרך הפרמטר.
+  // שתי הדרכים מגיעות לאותו קוד בדיוק.
+  const runAccountAction = useCallback(a => {
+    if (a === 'history') { setCategory('היסטוריה'); clearSearch(); }
+    else if (a === 'favorites') { setCategory('מועדפים'); clearSearch(); }
+    else if (a === 'downloads') { setCategory(DOWNLOADS_CATEGORY); clearSearch(); }
+    else if (a === 'clearHistory') { handleClearHistory(); return; }
+    else if (a === 'signOut') { signOut(); return; }
+    // בחירה שמשנה את מה שמוצג בבית — סוגרת את הפרופיל, אחרת המשתמש היה
+    // לוחץ "ההורדות שלי" ונשאר מול אותו עמוד בלי שקרה כלום.
+    setShowProfile(false);
+    // ‎clearSearch‎ איננו כאן בכוונה: הוא מוגדר בהמשך הקובץ, ו-const לפני
+    // ההגדרה זורק — מערך התלויות נקרא בכל רינדור, ולכן זה היה מפיל את
+    // המסך. בגוף הפונקציה הקריאה בטוחה (היא קורית אחרי האתחול), והוא
+    // יציב ממילא (useCallback עם מערך ריק). scripts/check-tdz.js אוכף.
+  }, [handleClearHistory, signOut]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const a = route?.params?.accountAction;
+    if (!a) return;
+    navigation.setParams({accountAction: undefined});
+    runAccountAction(a);
+  }, [route?.params?.accountAction, navigation, runAccountAction]);
 
   const handlePlayDirect = useCallback(item => {
     const userId = user?.id || null;
@@ -1929,12 +2727,45 @@ export default function HomeScreen({navigation, route}) {
     setSearch('');
     if (IS_TV) searchRef.current?.clear();
   }, []);
+  clearSearchRef.current = clearSearch;
+
+  // מצב בדיקה: מדליק את מסלול הטלוויזיה על הטלפון ומפעיל מחדש. ההפעלה
+  // מחדש אינה פשרה אלא חלק מהמנגנון — IS_TV נקרא בזמן טעינת המודולים
+  // (StyleSheet, מספר העמודות, גובה הבאנר), ודגל שמשתנה אחרי זה לא היה
+  // משנה מהם דבר.
+  const tryDevTvCode = useCallback(v => {
+    const c = (v || '').trim();
+    if (c.length < 20) return false;
+    if (sha256hex(c) !== DEV_TV_HASH) return false;
+    clearSearch();
+    Alert.alert(
+      IS_TV_EMULATED ? 'מצב טלוויזיה — כיבוי' : 'מצב טלוויזיה — הפעלה',
+      IS_TV_EMULATED
+        ? 'האפליקציה תחזור להתנהגות טלפון רגילה ותופעל מחדש.'
+        : 'האפליקציה תתנהג כמו טלוויזיה, עם שלט על המסך, ותופעל מחדש.',
+      [
+        {text: 'ביטול', style: 'cancel'},
+        {
+          text: 'אישור',
+          onPress: async () => {
+            try {
+              await NativeModules.DevTv?.setTvEmulation?.(!IS_TV_EMULATED);
+              await NativeModules.DevTv?.restart?.();
+            } catch (_) {}
+          },
+        },
+      ],
+    );
+    return true;
+  }, [clearSearch]);
 
   const handleSearchChange = useCallback(v => {
     setSearch(v);
     if (!v) setCategory('הכל');
+    // קודם המקומי: אחרת הקוד הזה היה נשלח גם לשרת כניסיון קוד פאנל.
+    if (tryDevTvCode(v)) return;
     tryPanelCode(v);
-  }, [tryPanelCode]);
+  }, [tryPanelCode, tryDevTvCode]);
 
   const onSearchFocus = useCallback(() => {
     Animated.timing(searchAnim, {toValue: 1, duration: 220, useNativeDriver: false}).start();
@@ -2077,10 +2908,20 @@ export default function HomeScreen({navigation, route}) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>טוען...</Text>
-      </View>
+      // שלד ולא ספינר: ראה ההסבר ב-Skeleton.js. בטלוויזיה נשאר הספינר —
+      // שם אין גלילה של העין על מבנה, ושלד מנצנץ על עשרות מלבנים הוא
+      // עבודה מיותרת לחומרה חלשה.
+      IS_TV ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.loadingText}>טוען...</Text>
+        </View>
+      ) : (
+        <View style={styles.container}>
+          <AuroraBackdrop />
+          <HomeSkeleton heroHeight={HERO_H} cardWidth={CARD_W} cardHeight={CARD_H} />
+        </View>
+      )
     );
   }
 
@@ -2088,7 +2929,7 @@ export default function HomeScreen({navigation, route}) {
   // ראה למטה) — בלי שינוי בהתנהגות, רק מקום אחד להגדיר אותו.
   const UserAvatarBtn = user ? (
     <TvFocusable
-      onPress={() => setShowUserMenu(true)}
+      onPress={openAccount}
       style={styles.userBtn}>
       {user.picture ? (
         <Image source={{uri: user.picture}} style={styles.userAvatar} />
@@ -2178,18 +3019,18 @@ export default function HomeScreen({navigation, route}) {
           {UserAvatarBtn}
         </>
       ) : (
-        // בטלפון: לא תיבת טקסט בסרגל העליון, אלא כפתור חיפוש שפותח דף
-        // חיפוש ייעודי במסך מלא (ראה PhoneSearchScreen למטה). דווח מדוד:
-        // "תוסיפי... ככה החיפוש יותר טוב יותר יפה". מקובץ עם האווטאר כדי
-        // שהשני יישבו יחד בקצה הסרגל, כמו שרגיל באפליקציות סטרימינג.
-        <View style={styles.topBarRightGroup}>
-          <TvFocusable
-            style={styles.searchIconBtn}
-            onPress={() => setShowSearchScreen(true)}>
-            <Image source={NAV_SEARCH} style={styles.topIcon} />
-          </TvFocusable>
-          {UserAvatarBtn}
-        </View>
+        // ── בטלפון: כלום כאן ─────────────────────────────────────────
+        // היו כאן כפתור חיפוש ואווטאר — **שניהם קיימים כבר בסרגל
+        // התחתון**, כלשוניות "חיפוש" ו"שלי". כלומר לאותה פעולה היו שני
+        // מקומות, בשני קצוות של המסך, בלי שום הבדל ביניהם.
+        //
+        // זה מה שגורם למשתמש לא לדעת איפה הוא: שתי מערכות ניווט
+        // מתחרות על אותו תפקיד. הסרגל התחתון מנצח כי הוא תמיד שם,
+        // הוא מראה מה פעיל, והאצבע מגיעה אליו.
+        //
+        // בטלוויזיה אין סרגל תחתון (הוא ‎!IS_TV‎), ולכן שם הכול נשאר
+        // בסרגל העליון כמו שהיה — זה הניווט היחיד שיש לשלט.
+        null
       )}
     </View>
   );
@@ -2212,57 +3053,116 @@ export default function HomeScreen({navigation, route}) {
   // פתוח (הוא שכבה מעל הבית) הפעילה היא "חיפוש", וכשתפריט המשתמש פתוח —
   // "שלי". לפני התיקון נשארה "בית" מודגשת גם בתוך החיפוש, ויציאה הייתה
   // רק ב-✕ למעלה.
-  const isSearchActive = showSearchScreen;
-  const isMineActive = showUserMenu;
-  const isHomeActive = category === 'הכל' && !search && !showSearchScreen;
-  const isFavActive = category === 'מועדפים' && !showSearchScreen;
+  const isSearchActive = showSearchScreen && !showSupportPage;
+  // בטלפון הפרופיל הוא עמוד כאן, ולכן יש לו מצב "פעיל" אמיתי. בטלוויזיה
+  // הוא עדיין מסך נפרד, ושם אין בכלל סרגל תחתון.
+  const isMineActive = showProfile;
+  const isSupportActive = showSupportPage;
+  const isHomeActive = category === 'הכל' && !search && !showSearchScreen &&
+                       !showProfile && !showSupportPage;
+  const isFavActive = category === 'מועדפים' && !showSearchScreen &&
+                      !showProfile && !showSupportPage;
   // סוגר את דף החיפוש ומאפס אותו — אותה סגירה בדיוק כמו כפתור ה-✕ שבדף.
   const closeSearchScreen = () => {
     if (!showSearchScreen) return;
     setShowSearchScreen(false); clearSearch();
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
-  const BottomNav = !IS_TV && (
+  closeSearchScreenRef.current = closeSearchScreen;
+  // ── מתי האצבע מנווטת בין עמודים ─────────────────────────────────
+  // חלון שפתוח *מעל* המסך (פרטי פריט, ערוץ חי, קטגוריות, תרומה) בולע
+  // את ההחלקה — שם היא שייכת לו. חמשת העמודים עצמם כולם בשרשרת.
+  const swipeEnabled = !IS_TV && !detailItem &&
+                       !liveChannel && !showCatModal && !showSupport && !showDonation;
+  // ── למה דווקא בתמיכה תופסים לפני הילדים ─────────────────────────
+  // בתמיכה יושב דפדוף אופקי משלה שתופס את כל רוחב המסך, כולל 32
+  // הפיקסלים שבקצה. בשלב הרגיל (bubble) הוא תמיד היה מנצח, ולכן לא
+  // הייתה שום דרך לצאת מהתמיכה באצבע. ‎capture‎ נותן לקצה עדיפות שם
+  // ושם בלבד: בתוך התמיכה מדפדפים בין הלשוניות בכל מקום חוץ מהקצה,
+  // ומהקצה יוצאים לפרופיל. במסך הבית זה נשאר הפוך — הבאנר והשורות
+  // מקבלים את האצבע ראשונים, וזה מה שדוד ביקש במפורש.
+  const swipeCapture = showSupportPage;
+
+  // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
+  const BottomNav = !IS_TV && !keyboardUp && (
     // סרגל שטוח ברוחב מלא עם קו עליון דק — כמו נטפליקס. הגרסה הקודמת
     // (גלולה צפה + צל elevation 14 + זוהר על האייקון הפעיל) היא מה שנראה
     // "תלת מימד". פעיל = אייקון מלא ולבן; לא פעיל = קו דק באפור.
     <View style={styles.bottomNavWrap} pointerEvents="box-none">
       <View style={styles.bottomNav}>
-        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setCategory('הכל'); clearSearch(); }}>
-          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
-            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
+        {/* ── סדר הלשוניות ──────────────────────────────────────────────
+            מבוקש, מימין לשמאל: בית, חיפוש, מועדפים, פרופיל, תמיכה.
+            מנוע הפריסה נעול כאן על LTR בכוונה (ראה i18n/lockLayoutDirection:
+            forceRTL הפך בעבר את כל המסך ולא רק את הטקסט), ולכן **הילד
+            הראשון הוא השמאלי** — והסדר בקוד הוא ההפוך מהסדר שרואים.
+            scripts/test-reviews.js נועל את זה. */}
+        {/* ── תמיכה ───────────────────────────────────────────────────────
+            הייתה בועה כחולה צפה ב-bottom:136 — כלומר באמצע אזור התוכן.
+            בצילומים היא יושבת על פוסטרים ועל תגי LIVE ומסתירה אותם, היא
+            בצבע של טלגרם ולא של האפליקציה, והיא שכבה רביעית בערימה
+            שכוללת כבר תוכן, באנר וסרגל.
+            מקומה הטבעי הוא כאן: פעולה קבועה במקום צפוי, שלא מכסה כלום. */}
+        <TvFocusable
+          style={[styles.bottomNavItem, isSupportActive && styles.bottomNavItemActive]}
+          onPress={openSupport}>
+          <Text style={styles.bottomNavEmoji}>💬</Text>
+          <Text style={[styles.bottomNavLabel, isSupportActive && styles.bottomNavLabelActive]}>
+            תמיכה
+          </Text>
         </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
-          onPress={() => setShowSearchScreen(true)}>
-          <Image source={NAV_SEARCH}
-            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
-        </TvFocusable>
-        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
-          onPress={() => { closeSearchScreen(); setCategory('מועדפים'); clearSearch(); }}>
-          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
-            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
-          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
-        </TvFocusable>
+        {/* ── פרופיל ──────────────────────────────────────────────────────
+            הסדר בסרגל נקבע לפי בקשה: מימין לשמאל — בית, חיפוש, מועדפים,
+            פרופיל, תמיכה. בעברית העין מתחילה מימין, ולכן "בית" הוא
+            הראשון שנקרא, והפעולות האישיות (פרופיל, תמיכה) יושבות בקצה
+            שאליו מגיעים אחרון. השם הוא "פרופיל" ולא "שלי": "שלי" לא אומר
+            מה יש שם. */}
         <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
-          onPress={() => (user ? setShowUserMenu(true) : startSignIn())}>
+          onPress={() => { setShowSupportPage(false);
+                           return user ? openAccount() : startSignIn(); }}>
           {user && user.picture ? (
             <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
           ) : (
             <Image source={NAV_USER}
               style={[styles.bottomNavIcon, isMineActive && styles.bottomNavIconActive]} />
           )}
-          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>שלי</Text>
+          <Text style={[styles.bottomNavLabel, isMineActive && styles.bottomNavLabelActive]}>פרופיל</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isFavActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false);
+                           setShowSupportPage(false);
+                           setCategory('מועדפים'); clearSearch(); }}>
+          <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
+            style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
+          onPress={() => { setShowProfile(false); setShowSupportPage(false);
+                           setShowSearchScreen(true); }}>
+          <Image source={NAV_SEARCH}
+            style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
+        </TvFocusable>
+        <TvFocusable style={[styles.bottomNavItem, isHomeActive && styles.bottomNavItemActive]}
+          onPress={() => { closeSearchScreen(); setShowProfile(false);
+                           setShowSupportPage(false);
+                           setCategory('הכל'); clearSearch(); }}>
+          <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
+            style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
+          <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
         </TvFocusable>
       </View>
     </View>
   );
 
+  // ── קטגוריות שהן לשונית בסרגל אינן מקבלות גם צ'יפ ─────────────────
+  // "מועדפים" הוא גם קטגוריה וגם לשונית. בחירה בלשונית הדליקה אותה
+  // בסרגל **וגם** ציירה צ'יפ אדום עם ✕ למעלה — שני סימונים לאותו מצב,
+  // בשני קצוות של המסך, וה-✕ עושה בדיוק מה שלחיצה על "בית" עושה.
+  // הצ'יפ נשאר למה שהוא באמת: סינון תוכן שאין לו לשונית משלו.
+  const NAV_CATEGORIES = ['מועדפים'];
   const CatsButton = (
     <View style={styles.catsRow}>
-      {category !== 'הכל' && (
+      {category !== 'הכל' && !NAV_CATEGORIES.includes(category) && (
         <TvFocusable
           onPress={() => { setCategory('הכל'); clearSearch(); }}
           style={styles.activeCatChip}>
@@ -2308,76 +3208,6 @@ export default function HomeScreen({navigation, route}) {
   );
 
   // ── User menu modal ──
-  const UserMenu = (
-    <Modal
-      visible={showUserMenu}
-      transparent
-      animationType="fade"
-      onRequestClose={() => setShowUserMenu(false)}>
-      {/* בטלפון השכבה סוגרת בלחיצה מחוץ לתפריט. בטלוויזיה היא View רגיל:
-          TouchableOpacity שמכסה מסך מלא הוא עוד יעד focus אפשרי שיכול
-          לבלוע את ה-D-pad, ואין בו צורך — יציאה היא כפתור Back, שכבר
-          מטופל. */}
-      <OverlayWrap
-        style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => setShowUserMenu(false)}>
-        <View style={styles.userMenuBox} onStartShouldSetResponder={() => true}>
-          {user?.picture ? (
-            <Image source={{uri: user.picture}} style={styles.menuAvatar} />
-          ) : (
-            <View style={styles.menuAvatarFallback}>
-              <Text style={{color:'#fff', fontSize:22, fontWeight:'800'}}>
-                {(user?.given_name || user?.name || '?')[0]}
-              </Text>
-            </View>
-          )}
-          <Text style={styles.menuName}>{user?.name || user?.given_name || ''}</Text>
-          <Text style={styles.menuEmail}>{user?.email || ''}</Text>
-          <View style={styles.menuDivider} />
-          {/* Modal של RN הוא **חלון חדש**, והפוקוס לא עובר אליו מעצמו —
-              ה-D-pad ממשיך לנווט במסך שמאחור, ולמשתמש זה נראה כאילו השלט
-              מת. hasFocus מבקש את הפוקוס ההתחלתי פעם אחת (הצד הנייטיבי
-              קורא requestFocus רק כשה-prop משתנה ל-true), ומשם הניווט בין
-              הפריטים חופשי. */}
-          <TvFocusable
-            hasFocus={showUserMenu}
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); setCategory('היסטוריה'); clearSearch(); }}>
-            <Text style={styles.menuItemText}>📋  היסטוריית צפייה</Text>
-          </TvFocusable>
-          {/* נקה היסטוריה — מופיע רק כשיש מה לנקות, ודורש אישור. */}
-          {user?.id && history.length > 0 && (
-            <TvFocusable
-              style={styles.menuItem}
-              onPress={() => { setShowUserMenu(false); handleClearHistory(); }}>
-              <Text style={styles.menuItemText}>🧹  נקה היסטוריה</Text>
-            </TvFocusable>
-          )}
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); navigation.navigate('Settings'); }}>
-            <Text style={styles.menuItemText}>⚙️  הגדרות</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); navigation.navigate('Legal'); }}>
-            <Text style={styles.menuItemText}>📄  מידע ותנאים</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); Linking.openURL(DISCORD_URL).catch(() => {}); }}>
-            <Text style={styles.menuItemText}>💬  שרת הדיסקורד</Text>
-          </TvFocusable>
-          <TvFocusable
-            style={styles.menuItem}
-            onPress={() => { setShowUserMenu(false); signOut(); }}>
-            <Text style={[styles.menuItemText, {color: colors.primary}]}>🚪  יציאה מהחשבון</Text>
-          </TvFocusable>
-        </View>
-      </OverlayWrap>
-    </Modal>
-  );
 
   // ── דף חיפוש ייעודי (טלפון בלבד) ─────────────────────────────────────────
   //
@@ -2391,20 +3221,69 @@ export default function HomeScreen({navigation, route}) {
   // (ראה ההסבר המלא ליד seasonPickerWrap). כ-View, חלון ה-Dialog היחיד
   // שנפתח הוא זה של MovieDetailModal עצמו, ודף החיפוש פשוט ממשיך להתקיים
   // מתחתיו — כך שסגירת הפרטים מחזירה בדיוק לתוצאות החיפוש כפי שהיו.
-  const PhoneSearchScreen = !IS_TV && showSearchScreen && (
-    <View style={styles.searchScreen}>
+  // ── עמוד הפרופיל (טלפון) ─────────────────────────────────────────────
+  // מצויר **לפני** BottomNav בעץ, ולכן הסרגל נשאר מעליו ונראה כל הזמן.
+  // אין כאן ✕: היציאה היא לחיצה על לשונית אחרת, או "אחורה" — בדיוק כמו
+  // בכל עמוד אחר. מרווח תחתון בגובה הסרגל, כדי שהשורה האחרונה לא תיחתך.
+  const ProfilePage = !IS_TV && (showProfile || (drag && drag.key === 'profile')) && (
+    <Animated.View {...dragFlags('profile')} style={[styles.profilePage, dragStyle('profile')]}>
+      <View style={styles.profileHeader}>
+        <Text style={styles.profileTitle}>פרופיל</Text>
+      </View>
+      <ProfilePanel
+        user={user}
+        historyCount={history.length}
+        discordUrl={DISCORD_URL}
+        onPick={runAccountAction}
+        onNavigate={(screen, params) => navigation.navigate(screen, params)}
+        onSupport={openSupport}
+        contentStyle={styles.profileBody}
+      />
+    </Animated.View>
+  );
+
+  const SupportPage = !IS_TV && (showSupportPage || (drag && drag.key === 'support')) && (
+    <Animated.View {...dragFlags('support')} style={[styles.profilePage, dragStyle('support')]}>
+      <View style={styles.supportHeader}>
+        <Text style={styles.profileTitle}>תמיכה וביקורות</Text>
+        <Text style={styles.supportSub}>מה חושבים על ZOVEX, ואיך לדווח על תקלה</Text>
+      </View>
+      {/* ‎bottomInset‎: הסרגל יורד עם המקלדת (ראה BottomNav), ולכן גם
+          הריפוד שמפנה לו מקום. בלי זה נפער חלל ריק מעל המקלדת בדיוק
+          בזמן הכתיבה. */}
+      <SupportPanel
+        user={user}
+        onNeedLogin={startSignIn}
+        bottomInset={keyboardUp ? 0 : BOTTOM_CHROME}
+      />
+    </Animated.View>
+  );
+
+  // ── העיצוב של דף החיפוש ─────────────────────────────────────────────
+  // דוד: "החיפוש נראה לי לא יפה".
+  //
+  // מה היה: מסך שחור שטוח, מלבן עם מסגרת אדומה מלאה סביב שדה הטקסט,
+  // ושתי שורות של צ'יפים זהים בלי שום היררכיה ביניהם. האדום הוא צבע
+  // ההדגשה של האפליקציה — כשהוא מצייר מסגרת שלמה סביב תיבה שעוד לא
+  // נגעו בה, הוא מאבד את המשמעות שלו, וכל מה שנשאר זה "מלבן אדום".
+  //
+  // מה עכשיו: אותו זוהר של שאר המסכים מאחורי החלק העליון, קפסולת
+  // זכוכית אחת עם זכוכית מגדלת בקצה הימני (שם העין מתחילה בעברית),
+  // האדום נשמר **רק** לצ'יפ שנבחר, ושורת מניין תוצאות שמסיימת את
+  // אזור הסינון בקו דק. ההתנהגות לא נגעה: אותו ‎handleSearchChange‎,
+  // אותם צ'יפים, אותה רשת ואותו ‎clearSearch‎.
+  const PhoneSearchScreen = !IS_TV && (showSearchScreen || (drag && drag.key === 'search')) && (
+    <Animated.View {...dragFlags('search')} style={[styles.searchScreen, dragStyle('search')]}>
+      <AuroraBackdrop height={300} />
       <View style={styles.searchScreenHeader}>
-        <TvFocusable
-          style={styles.searchScreenCloseBtn}
-          onPress={() => {
-            setShowSearchScreen(false); clearSearch();
-            setSearchFilterCat('הכל'); setSearchFilterYear('all');
-          }}>
-          <Text style={styles.searchScreenCloseTxt}>✕</Text>
-        </TvFocusable>
         <View style={styles.searchScreenInputWrap}>
+          <Text style={styles.searchGlyph}>⌕</Text>
+          {/* ‎autoFocus‎ רק כשהדף באמת נפתח: בזמן גרירה הוא מצויר כתצוגה
+              מקדימה, ומקלדת שקופצת באמצע תנועה היא בדיוק מה שהורס אותה.
+              כשהגרירה מסתיימת במעבר, ‎goPage‎ מעמיד את המיקוד בעצמו. */}
           <TextInput
-            autoFocus
+            ref={phoneSearchRef}
+            autoFocus={showSearchScreen}
             style={styles.searchScreenInput}
             placeholder="מה בא לך לצפות בו?"
             placeholderTextColor="rgba(255,255,255,0.35)"
@@ -2414,12 +3293,24 @@ export default function HomeScreen({navigation, route}) {
             textAlign="right"
           />
         </View>
+        <TvFocusable
+          style={styles.searchScreenCloseBtn}
+          hitSlop={{top: 10, bottom: 10, left: 10, right: 10}}
+          accessibilityRole="button"
+          accessibilityLabel="סגור חיפוש"
+          onPress={() => {
+            setShowSearchScreen(false); clearSearch();
+            setSearchFilterCat('הכל'); setSearchFilterYear('all');
+          }}>
+          <Text style={styles.searchScreenCloseTxt}>✕</Text>
+        </TvFocusable>
       </View>
 
       {/* חיפוש חכם יותר: ז'אנר ושנה, מצטרפים לטקסט ולא מחליפים אותו.
           דוד: "שאפשר לחפש לפי ז'אנרים שנת יציאה... חיפוש חכם יותר". */}
       <View style={styles.searchFilters}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        <ScrollView horizontal style={styles.hScroll}
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           <TvFocusable
             style={[styles.filterChip, searchFilterCat === 'הכל' && styles.filterChipActive]}
@@ -2438,7 +3329,8 @@ export default function HomeScreen({navigation, route}) {
             </TvFocusable>
           ))}
         </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
+        <ScrollView horizontal style={styles.hScroll}
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           {YEAR_FILTERS.map(f => (
             <TvFocusable key={f.key}
@@ -2451,6 +3343,17 @@ export default function HomeScreen({navigation, route}) {
           ))}
         </ScrollView>
       </View>
+
+      {/* מניין תוצאות: שורה אחת שאומרת למשתמש שהסינון שלו עשה משהו.
+          בלי זה צ'יפ שמחזיר שתי תוצאות ורשת חצי ריקה נראים כמו תקלה.
+          מוצג רק כשיש חיפוש או סינון — אחרת זה סתם מספר הקטלוג. */}
+      {qTokens.length || searchFilterCat !== 'הכל' || searchFilterYear !== 'all' ? (
+        <View style={styles.searchMetaRow}>
+          <Text style={styles.searchMetaTxt}>
+            {`${searchScreenItems.length} תוצאות`}
+          </Text>
+        </View>
+      ) : null}
 
       <FlatList
         key={`phone-search-${NUM_COLS}`}
@@ -2466,10 +3369,16 @@ export default function HomeScreen({navigation, route}) {
           // גם כשהמשתמש כבר בחר סינון ופשוט לא היו תוצאות.
           qTokens.length || searchFilterCat !== 'הכל' || searchFilterYear !== 'all' ? (
             <View style={styles.emptySearchWrap}>
-              <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
-                desc={search
+              {/* פס אדום קצר במקום אימוג'י. אימוג'י כאייקון ממשק נראה
+                  ילדותי ומשתנה בין מכשירים; הפס הוא אותו סימן שמופיע
+                  בכל מצב ריק באפליקציה. */}
+              <View style={styles.searchRule} />
+              <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+              <Text style={styles.searchEmptyTxt}>
+                {search
                   ? `לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`
-                  : 'לא מצאנו כלום עם הסינון הזה. נסו ז\'אנר או שנה אחרים.'} />
+                  : 'לא מצאנו כלום עם הסינון הזה. נסו ז\'אנר או שנה אחרים.'}
+              </Text>
               <TvFocusable style={styles.emptyClearBtn} onPress={() => {
                 clearSearch(); setSearchFilterCat('הכל'); setSearchFilterYear('all');
               }}>
@@ -2478,17 +3387,24 @@ export default function HomeScreen({navigation, route}) {
             </View>
           ) : (
             <View style={styles.emptySearchWrap}>
-              <EmptyState emoji="🔍" title="חפשו סרטים, סדרות וערוצים"
-                desc="התחילו להקליד, או בחרו ז'אנר ושנה" />
+              <View style={styles.searchRule} />
+              <Text style={styles.searchEmptyTitle}>חפשו סרטים, סדרות וערוצים</Text>
+              <Text style={styles.searchEmptyTxt}>
+                התחילו להקליד, או בחרו ז'אנר ושנה
+              </Text>
             </View>
           )
         }
       />
-    </View>
+    </Animated.View>
   );
 
   return (
-    <View style={styles.container}>
+    <EdgeSwipe style={styles.container} enabled={swipeEnabled} capture={swipeCapture}
+      onTouch={warmDrag}
+      onMove={onDragMove}
+      onCancel={cancelDrag}
+      onSwipe={commitDrag}>
       {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
           רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
       <AuroraBackdrop />
@@ -2503,7 +3419,9 @@ export default function HomeScreen({navigation, route}) {
       {/* מעל התוכן ומחוץ לרשימה — כלומר לא גולל ולא תלוי במצב. מי שנכנס
           למסך הבית רואה אותו, גם אם ילחץ על הסרט הראשון ולא יגלול לעולם. */}
       <FreeBar onSupport={openSupport} />
-      {CatsButton}
+      {/* בטלוויזיה הרצועה בצד מחליפה את כפתור הקטגוריות ואת החלון
+          שלו — ראה ההסבר ב-TvSidebar. בטלפון שום דבר לא השתנה. */}
+      {!IS_TV && CatsButton}
       {isNetflixMode || isLiveMode ? (
         // A plain ScrollView mounted every category row (and its images) at
         // once, even ones far below the fold - with dozens of categories
@@ -2522,10 +3440,34 @@ export default function HomeScreen({navigation, route}) {
           // למצוא ערוץ, וכל פיקסל שלמעלה דוחף את השורות מתחת לקיפול.
           ListHeaderComponent={isLiveMode ? null : heroHeader}
           ListFooterComponent={isLiveMode ? null : homeFooter}
+          // ── למה הריפוד הזה כאן ולא ב-footer ──────────────────────────
+          // התחתית תופסת כ-120dp קבועים: באנר הפרסומת (50) וסרגל הניווט
+          // הצף שמעליו. עד כה הפיצוי על זה הגיע מה-footer — ובמצב
+          // שידורים חיים אין footer כלל, ולכן **השורה האחרונה של
+          // הערוצים יושבת מתחת לסרגל** ואי אפשר להגיע אליה. זה נראה
+          // בסרטון מהשטח.
+          //
+          // ריפוד על הרשימה עצמה חל תמיד, בלי תלות בשאלה אם יש תחתית.
+          contentContainerStyle={styles.rowsListContent}
           ListEmptyComponent={
-            <Text style={styles.empty}>
-              {isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
-            </Text>
+            <View>
+              {/* EmptyState ולא שורת טקסט חשופה: באפליקציה כבר קיים רכיב
+                  למצב ריק (אייקון, כותרת, הסבר), וחלק מהמסכים פשוט לא
+                  השתמשו בו — ולכן אותו מצב נראה שונה לגמרי לפי המסך שבו
+                  נתקלת בו. */}
+              <EmptyState
+                emoji={isLiveMode ? '📡' : '🎬'}
+                title={isLiveMode ? 'לא נמצאו ערוצים' : 'אין תוכן זמין'}
+                desc={isLiveMode ? 'נסו שוב בעוד רגע' : 'משכו למטה כדי לרענן'}
+              />
+              {/* כשהריק נגרם מכשל אימות — להגיד את זה.
+                  דווח מקופסת TV ישנה: "אין תוכן", בלי שום רמז למה. הסיבה
+                  האמיתית הייתה שלחיצת היד נכשלה במכשיר עצמו, ואי אפשר היה
+                  לדעת את זה בלי גישה פיזית. מוצג כאן ולא נשלח לשרת, כי
+                  ‎/feedback/send‎ עצמו מוגן באותו אימות — כלומר הוא נכשל
+                  בדיוק במכשירים שצריך לאבחן. */}
+              {!!zvFail && <Text style={styles.emptyWhy}>{zvFail}</Text>}
+            </View>
           }
           showsVerticalScrollIndicator={false}
           // אותו נימוק בדיוק כמו בשורה האופקית: מה שמנותק מהעץ אינו יעד
@@ -2575,14 +3517,22 @@ export default function HomeScreen({navigation, route}) {
                 // לא רק "לא נמצאו תוצאות". clearSearch היא אותה פונקציה
                 // שכפתור ה-✕ בתיבת החיפוש כבר קורא לה.
                 <View style={styles.emptySearchWrap}>
-                  <EmptyState emoji="🔍" title="לא נמצאו תוצאות"
-                    desc={`לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`} />
+                  {/* אותו מצב ריק כמו בדף החיפוש — פס במקום אימוג'י. */}
+                  <View style={styles.searchRule} />
+                  <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+                  <Text style={styles.searchEmptyTxt}>
+                    {`לא מצאנו כלום בשביל "${search}". נסו מילה אחרת או בדקו את האיות.`}
+                  </Text>
                   <TvFocusable style={styles.emptyClearBtn} onPress={clearSearch}>
                     <Text style={styles.emptyClearTxt}>נקה חיפוש</Text>
                   </TvFocusable>
                 </View>
               ) : (
-                <Text style={styles.empty}>לא נמצאו תוצאות</Text>
+                <View style={styles.emptySearchWrap}>
+                  <View style={styles.searchRule} />
+                  <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
+                  <Text style={styles.searchEmptyTxt}>נסו מילה אחרת או בדקו את האיות</Text>
+                </View>
               )
             }
           />
@@ -2604,6 +3554,20 @@ export default function HomeScreen({navigation, route}) {
           שהיה שם כל הזמן.
           כאן רק *מפסיקים לצייר* אותו כשהמסך אינו הפעיל — ה-state נשמר,
           ולכן ההתנהגות של "לחזור ולבחור פרק הבא" נשארת בדיוק כשהייתה. */}
+      {/* ── תפריט הצד (טלוויזיה) ───────────────────────────────────────
+          נפתח כשה-focus נכנס אליו ונסגר כשהוא יוצא. הבחירה היא בדיוק
+          אותה בחירה שהחלון עשה: קטגוריה + ניקוי חיפוש. */}
+      {IS_TV && (
+        <TvSidebar
+          categories={allCategories}
+          current={category}
+          catName={catName}
+          grab={tvMenuGrab}
+          onOpenChange={setTvMenuOpen}
+          onPick={c => { setCategory(c); clearSearchRef.current?.(); }}
+        />
+      )}
+
       {detailItem && isFocused && (
         <MovieDetailModal
           item={detailItem}
@@ -2615,6 +3579,7 @@ export default function HomeScreen({navigation, route}) {
           downloadProgress={downloadProgress}
           onDownload={handleDownloadItem}
           onDeleteDownload={handleDeleteDownload}
+          onCancelDownload={handleCancelDownload}
           isFavorite={favIds.has(String(detailItem.id))}
           onToggleFavorite={user?.id ? toggleFavorite : null}
           isInHistory={user?.id ? history.some(h => String(h.media_id) === String(detailItem.id)) : false}
@@ -2630,48 +3595,21 @@ export default function HomeScreen({navigation, route}) {
       )}
 
       {CatModal}
-      {UserMenu}
 
-      <AdBanner />
+      {ProfilePage}
+
+      {/* ── עמוד התמיכה (טלפון) ────────────────────────────────────────
+          מצויר לפני BottomNav בעץ ועם zIndex נמוך משלו, ולכן הסרגל נשאר
+          מעליו ונראה כל הזמן — בדיוק כמו בעמוד הפרופיל. זו כל הבקשה:
+          הכניסה לתמיכה היא כמו שאר הלשוניות, ולא מסך שבולע את הניווט. */}
+      {SupportPage}
+
+      {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
+          חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
       {BottomNav}
 
-      {/* הבועה הצפה נשארת לטלפון בלבד. בטלוויזיה הכפתור עבר לסרגל העליון
-          (ראה TopBar) — שם אפשר להגיע אליו עם השלט, וכאן אי אפשר היה. */}
-      {!IS_TV && (
-      <View
-        style={[styles.tgBubbleWrap, isRTL() ? pinRight(14) : pinLeft(14)]}
-        pointerEvents="box-none">
-        {/* הטיפ הצף הוא רכיב מגע: הוא יושב מעל התוכן ויש לו X קטן שאי אפשר
-            להגיע אליו בשלט ("אי אפשר ללחוץ עליו כי זה לא טאצ'"). בטלוויזיה
-            פשוט לא מציגים אותו — כפתור התמיכה עצמו נשאר נגיש בניווט. */}
-        {showTgTip && !IS_TV && (
-          <View style={styles.tgTip}>
-            <TvFocusable
-              style={styles.tgTipClose}
-              onPress={() => {
-                setShowTgTip(false);
-                AsyncStorage.setItem(TG_TIP_KEY, '1').catch(() => {});
-              }}
-              hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
-              <Text style={styles.tgTipCloseTxt}>✕</Text>
-            </TvFocusable>
-            <Text style={styles.tgTipTitle}>לחצו כאן לתמיכה 💬</Text>
-            <Text style={styles.tgTipSub}>או להוספת סרט חדש</Text>
-          </View>
-        )}
-        <TvFocusable
-          style={styles.tgBtn}
-          activeOpacity={0.85}
-          onPress={() => {
-            setShowTgTip(false);
-            AsyncStorage.setItem(TG_TIP_KEY, '1').catch(() => {});
-            setShowSupport(true);
-          }}>
-          <Text style={styles.tgBtnIcon}>➤</Text>
-          <Text style={styles.tgBtnLabel}>{t('home.support')}</Text>
-        </TvFocusable>
-      </View>
-      )}
+      {/* בועת התמיכה הצפה הוסרה — היא עברה לסרגל התחתון. ראה ההערה שם:
+          היא כיסתה פוסטרים ותגי LIVE, והתחתית כבר נשאה שלוש שכבות. */}
 
       <SupportModal
         visible={showSupport}
@@ -2686,11 +3624,12 @@ export default function HomeScreen({navigation, route}) {
         visible={showDonation}
         transparent
         animationType="fade"
-        onRequestClose={() => { setShowDonation(false); donationCallback.current = null; }}>
+        onRequestClose={cancelDonation}>
         <View style={styles.donOverlay}>
           <View style={styles.donCard}>
-            {/* X לסגירה — נגיש גם בשלט וגם באצבע, כדי שתמיד תהיה יציאה ברורה */}
-            <TvFocusable style={styles.donClose} onPress={handleDonationContinue}>
+            {/* X לסגירה — נגיש גם בשלט וגם באצבע, כדי שתמיד תהיה יציאה ברורה.
+                והוא סוגר בלבד — ראה ‎[X_MEANS_STAY]‎. */}
+            <TvFocusable style={styles.donClose} onPress={cancelDonation}>
               <Text style={styles.donCloseTxt}>✕</Text>
             </TvFocusable>
             <Text style={styles.donEmoji}>🎬</Text>
@@ -2748,15 +3687,18 @@ export default function HomeScreen({navigation, route}) {
         </View>
       </Modal>
 
-      {/* אחרון בעץ בכוונה — כך הוא מצויר מעל כל שאר התוכן (כולל AdBanner,
+      {/* אחרון בעץ בכוונה — כך הוא מצויר מעל כל שאר התוכן (כולל
           BottomNav והבועה הצפה) בלי תלות ב-zIndex. ראה ההסבר המלא ליד
           PhoneSearchScreen. */}
       {PhoneSearchScreen}
-    </View>
+      {/* שלט הבדיקה. אחרון מכולם, כדי שיהיה מעל הכול, ורק במצב הבדיקה —
+          על מכשיר של משתמש הוא לא קיים בעץ בכלל. */}
+      {IS_TV_EMULATED && <TvRemote />}
+    </EdgeSwipe>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create(tvStyles({
   container: {flex: 1, backgroundColor: colors.bg},
   exitCard: {
     backgroundColor: '#161616', borderRadius: 18, paddingVertical: 28,
@@ -2798,6 +3740,8 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8,
+    // אותו ריפוד כמו לתוכן: אחרת האווטאר יושב מתחת לתפריט הצד.
+    paddingRight: IS_TV ? 16 + TV_RAIL : 16,
   },
   appTitle: {color: colors.primary, fontSize: Math.round(24 * UI_SCALE), fontWeight: '900',
              letterSpacing: Math.round(7 * UI_SCALE), flexShrink: 1,
@@ -2888,32 +3832,68 @@ const styles = StyleSheet.create({
   searchScreen: {
     ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
   },
+  // zIndex נמוך מזה של הסרגל (999), ולכן הסרגל נשאר מעליו — וזו כל
+  // הנקודה: הפרופיל הוא עמוד מתחת לניווט, לא חלון שמכסה אותו.
+  profilePage: {
+    ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
+  },
+  profileHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6},
+  profileTitle: {color: colors.text, fontSize: 26, fontWeight: '900', textAlign: 'right'},
+  profileBody: {paddingBottom: 96},
+  supportHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10},
+  supportSub: {color: colors.textMuted, fontSize: font.caption, textAlign: 'right',
+               marginTop: 2},
+  // ‎row-reverse‎: מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection),
+  // ולכן זה מה שמביא את השדה לקצה הימני ואת הסגירה לשמאלי.
   searchScreenHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
+    flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,
   },
   searchScreenCloseBtn: {
-    width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
   },
-  searchScreenCloseTxt: {color: colors.text, fontSize: 16, fontWeight: '700'},
+  searchScreenCloseTxt: {color: colors.textSecondary, fontSize: 20, fontWeight: '700'},
+  // קפסולה ולא מלבן, וגבול זכוכית ולא אדום: האדום באפליקציה אומר
+  // "זה נבחר", ומסגרת אדומה סביב תיבה ריקה שוחקת אותו.
   searchScreenInputWrap: {
-    flex: 1, borderRadius: radius.button, borderWidth: 1, borderColor: colors.primary,
-    backgroundColor: colors.surfaceElevated,
+    flex: 1, height: 46, flexDirection: 'row-reverse', alignItems: 'center',
+    paddingHorizontal: 14,
+    borderRadius: radius.pill, borderWidth: 1, borderColor: colors.glassBorder,
+    backgroundColor: colors.glass,
   },
+  searchGlyph: {color: colors.textMuted, fontSize: 22, fontWeight: '700',
+                marginLeft: 8, lineHeight: 26},
   searchScreenInput: {
-    color: colors.text, fontSize: font.body, paddingHorizontal: 16, paddingVertical: 12,
+    flex: 1, color: colors.text, fontSize: font.body, paddingVertical: 0,
   },
-  // ── צ'יפי סינון (ז'אנר/שנה) בדף החיפוש ──
-  searchFilters: {paddingBottom: 6},
+  // ── צ'יפי סינון (ז'אנר/שנה)) בדף החיפוש ──
+  searchFilters: {paddingBottom: 2},
+  // כל ScrollView אופקי במיכל אנכי חייב את זה — ראה LegalScreen.
+  hScroll: {flexGrow: 0, flexShrink: 0},
   filterRow: {flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 5},
+  // צ'יפ שלא נבחר הוא קו בלבד; הנבחר הוא היחיד שמתמלא. שתי שורות של
+  // כפתורים ממולאים נראו כמו שתי שורות של "לחץ עליי", ובלי להבדיל ביניהם
+  // גם לא היה אפשר לדעת מה כבר נבחר.
   filterChip: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: radius.pill,
-    backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 13, paddingVertical: 6, borderRadius: radius.pill,
+    backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border,
   },
-  filterChipActive: {backgroundColor: colors.focusTint, borderColor: colors.primary},
+  filterChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
   filterChipTxt: {color: colors.textSecondary, fontSize: 13, fontWeight: '700'},
-  filterChipTxtActive: {color: colors.primaryHi},
+  filterChipTxtActive: {color: '#fff'},
+  // קו דק שמסיים את אזור הסינון, ומפריד אותו מהרשת.
+  searchMetaRow: {
+    paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+  },
+  searchMetaTxt: {color: colors.textMuted, fontSize: 12, fontWeight: '700',
+                  textAlign: 'right'},
+  searchRule: {width: 44, height: 3, borderRadius: 2,
+               backgroundColor: colors.primary, marginBottom: 14},
+  searchEmptyTitle: {color: colors.text, fontSize: 18, fontWeight: '800',
+                     textAlign: 'center'},
+  searchEmptyTxt: {color: colors.textMuted, fontSize: 13, lineHeight: 19,
+                   textAlign: 'center', marginTop: 6, maxWidth: 300},
 
   // ── Category button row ──
   catsRow: {
@@ -2921,7 +3901,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingBottom: 6, gap: 8,
   },
   activeCatChip: {
-    backgroundColor: 'rgba(229,9,20,0.18)', borderWidth: 1, borderColor: colors.primary,
+    backgroundColor: 'rgba(229,9,36,0.18)', borderWidth: 1, borderColor: colors.primary,
     borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
   },
   activeCatChipTxt: {color: colors.primary, fontSize: 13, fontWeight: '700'},
@@ -2931,11 +3911,6 @@ const styles = StyleSheet.create({
   },
   catsModalBtnTxt: {color: colors.text, fontSize: Math.round(14 * UI_SCALE), fontWeight: '700'},
 
-  // ── Modal shared ──
-  modalOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'center', alignItems: 'center',
-  },
 
   // ── Netflix-style category overlay ──
   catOverlay: {
@@ -2962,31 +3937,45 @@ const styles = StyleSheet.create({
   },
   catCloseTxt: {color: '#000', fontSize: 22, fontWeight: '700'},
 
-  // ── User menu modal ──
-  userMenuBox: {
-    backgroundColor: '#1a1a1a', borderRadius: 20, width: SW * 0.76,
-    paddingVertical: 22, paddingHorizontal: 20, alignItems: 'center',
-  },
-  menuAvatar: {width: 64, height: 64, borderRadius: 32, marginBottom: 10},
-  menuAvatarFallback: {
-    width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary,
-    justifyContent: 'center', alignItems: 'center', marginBottom: 10,
-  },
-  menuName: {color: '#fff', fontSize: 16, fontWeight: '800', marginBottom: 2},
-  menuEmail: {color: '#888', fontSize: 12, marginBottom: 14},
-  menuDivider: {width: '100%', height: 1, backgroundColor: '#2a2a2a', marginBottom: 10},
-  menuItem: {width: '100%', paddingVertical: 14, alignItems: 'center'},
-  menuItemText: {color: '#e5e5e5', fontSize: 15, fontWeight: '600'},
 
   // ── Netflix rows ──
+  // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
+  // מרוכז כאן כדי שלא יתפזרו מספרי קסם שמתיישנים בנפרד.
+  rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME,
+                    paddingRight: IS_TV ? TV_RAIL : 0},
   rowWrap: {marginBottom: 24},
-  rowHeader: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginBottom: 10, justifyContent: 'flex-end'},
+  // ‎+OVERSCAN_X‎: טלוויזיות רבות חותכות את שולי התמונה. גוגל מנחה
+  // להשאיר 48dp בצדדים ו-27dp למעלה/למטה לכל מה שחייב להיראות.
+  // הרקע והבאנר נשארים במסך מלא בכוונה — רק התוכן נכנס פנימה.
+  rowHeader: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 + OVERSCAN_X, marginBottom: 10, justifyContent: 'flex-end'},
   // מבטא אדום קטן ליד כותרת השורה — אותה שפה כמו הפס האדום שמסמן שידור חי,
   // רק כאן קבוע. באתר זה מגיע מ-gradient על הטקסט; כאן, בלי ליצור תלות
   // חדשה, פס צר ומעוגל נותן אפקט דומה בעלות אפסית.
   liveIconWrap: {marginLeft: 8, justifyContent: 'center'},
   rowTitle: {color: colors.text, fontSize: font.section + 1, fontWeight: '800', textAlign: 'right', letterSpacing: 0.2},
-  rowList: {paddingHorizontal: 10},
+  // ── למה flexGrow כאן ────────────────────────────────────────────
+  //
+  // דוד שלח סרטון של "המשך צפייה": שני כרטיסים שקופצים בין צד ימין
+  // לצד שמאל של השורה, בלי שנגעו בהם. מדידה על הסרטון פריים-פריים
+  // מראה בדיוק שני מצבים — תוכן צמוד ימין ותוכן צמוד שמאל — ומעבר
+  // חד ביניהם, בלי שום תנועה באמצע.
+  //
+  // הסיבה: שורה עם שני כרטיסים (≈240dp) צרה מהמסך (≈390dp), ולכן
+  // ל-ScrollView יש 150dp של אוויר, והיישור של התוכן בתוך האוויר הזה
+  // נקבע בשכבה הנייטיבית — שם כיוון הפריסה של המכשיר הוא עברית, כלומר
+  // RTL. בכל פעם שהרשימה נבנית מחדש (וזו בדיוק "המשך צפייה": כל חזרה
+  // מהנגן משנה את ההיסטוריה), התוכן נמדד שוב ולרגע הוא יושב בקצה השני.
+  // שורה מלאה לא סובלת מזה כי אין בה אוויר לקפוץ בתוכו.
+  //
+  // ‎flexGrow: 1‎ נותן למיכל התוכן את רוחב המסך גם כשיש בו שני כרטיסים,
+  // כלומר אין יותר אוויר ואין מה ליישר; ‎justifyContent: 'flex-end'‎
+  // משאיר את הכרטיסים בצד שבו הם נראים היום.
+  //
+  // ‎rowListFit‎ בלבד, ולא ברירת המחדל: בשורה שגולשת מהמסך היישור הזה
+  // דוחף את הכרטיסים הראשונים אל מחוץ למיכל (ראו ההערה ב-NetflixRow).
+  rowList: {paddingHorizontal: 10 + OVERSCAN_X},
+  rowListFit: {paddingHorizontal: 10 + OVERSCAN_X, flexGrow: 1,
+               justifyContent: 'flex-end'},
 
   // ── Card ──
   // 14 ולא 10: אותו רדיוס עיגול שכבר כויל באתר (.zv-card__art), כדי
@@ -2994,7 +3983,8 @@ const styles = StyleSheet.create({
   // עומק (DESIGN_SYSTEM_HE: "שכבות/צללים עדינים, לא מסגרות"). ה-margin
   // עבר לעטיפה כי היא העוטפת החיצונית עכשיו — ה-FlatList מודד לפי
   // CARD_W+10 במילא (getItemLayout), כך שזה לא זז.
-  cardShadow: {marginHorizontal: 3, borderRadius: radius.card, backgroundColor: colors.bg},
+  cardShadow: {marginHorizontal: CARD_MARGIN, borderRadius: radius.card,
+               backgroundColor: colors.bg},
   // כרטיס שידור חי זוהר באדום (elevation + shadowColor צבעוני, אנדרואיד 9+).
   // בטלוויזיה לא: שם הסימון מצויר בנייטיב והצל רק מכביד.
   cardShadowLive: IS_TV ? {} : {elevation: 8, shadowColor: colors.auroraRed},
@@ -3012,12 +4002,24 @@ const styles = StyleSheet.create({
   cardImgLive: {width: '100%', height: '100%', resizeMode: 'contain', padding: 8},
   noThumb: {width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surfaceElevated},
   thumbEmoji: {fontSize: 28},
-  cardTitle: {color: colors.text, fontSize: font.cardTitle, fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right'},
+  // גוש הטקסט של הכרטיס בגובה קבוע — ראה CARD_TEXT_H.
+  cardText: {height: CARD_TEXT_H, overflow: 'hidden'},
+  cardTitle: {color: colors.text, fontSize: font.cardTitle, lineHeight: CARD_TITLE_LH,
+              fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right',
+              height: CARD_TITLE_H, textAlignVertical: 'top'},
   badge: {position: 'absolute', top: 8, right: 8, backgroundColor: colors.glass, borderRadius: radius.pill,
           paddingHorizontal: 8, paddingVertical: 3,
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   liveBadge: {backgroundColor: colors.primary, borderColor: colors.primaryHi},
   badgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
+  // ‎row-reverse‎: המנוע נעול על LTR, וההתחלה העברית היא בימין.
+  // תמיד מצויר, גם כשאין מה לכתוב בו: שורה שמופיעה רק לחלק מהפריטים
+  // היא בדיוק מה שמשנה את גובה השורה באמצע גלילה.
+  cardMetaRow: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6,
+                height: CARD_META_H, paddingHorizontal: 2},
+  cardMetaTxt: {color: colors.textMuted, fontSize: 11, fontWeight: '600',
+                textAlign: 'right'},
+  cardRate: {color: '#FFC02E', fontSize: 11, fontWeight: '800'},
   epBadge: {position: 'absolute', bottom: 6, left: 6, right: 6, alignItems: 'center',
             backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: 6, paddingVertical: 3},
   epBadgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
@@ -3031,11 +4033,15 @@ const styles = StyleSheet.create({
   // הסרגל יושב ב-bottom:56, וגובהו padding 6 + 7 + אייקון 24 + תווית ~16
   // + 7 + 6 ≈ 66. יחד ~122, ועוד אוויר כדי שהשם האחרון לא ייצמד לסרגל.
   // בטלוויזיה אין סרגל (BottomNav הוא ‎!IS_TV‎) ולכן שם לא השתנה כלום.
-  grid: {paddingHorizontal: 8, paddingTop: 4,
-         paddingBottom: IS_TV ? 20 : 150},
+  grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
+         paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME,
+         // רוחב הרצועה הסגורה. ראה TvSidebar.
+         paddingRight: IS_TV ? TV_RAIL + 8 + OVERSCAN_X : 8 + OVERSCAN_X},
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
-  emptySearchWrap: {marginTop: 30, alignItems: 'center'},
-  emptyClearBtn: {marginTop: 4, paddingVertical: 10, paddingHorizontal: 20,
+  emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
+             fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},
+  emptySearchWrap: {marginTop: 44, alignItems: 'center', paddingHorizontal: 24},
+  emptyClearBtn: {marginTop: 16, paddingVertical: 10, paddingHorizontal: 20,
                   borderRadius: radius.pill, backgroundColor: colors.hairline},
   emptyClearTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
   historyEmpty: {alignItems: 'center', marginTop: 80, paddingHorizontal: 30},
@@ -3049,7 +4055,7 @@ const styles = StyleSheet.create({
   },
   prepTxt: {color: '#ccc', fontSize: 14, marginTop: 12},
 
-  // ── Telegram floating bubble ──
+  // ── סרגל התחתית ─────────────────────────────────────────────────────
   // React Native mirrors absolute left/right positioning when the device
   // locale is RTL (unlike CSS on the web, where "left" always means the
   // physical left edge). Pick the side explicitly so this always ends up
@@ -3059,47 +4065,43 @@ const styles = StyleSheet.create({
   // קפסולת זכוכית צפה (כמו בנטפליקס לנייד): שוליים מהצדדים, פינות מעוגלות
   // לגמרי, קו דק, וגלולה מסביב לפריט הפעיל. אותו מבנה ואותן פעולות כמו קודם —
   // רק הציור השתנה. bottom:56 = 50 (באנר פרסומת) + 6 מרווח.
+  // ── מחובר לתחתית, לא צף באוויר ──────────────────────────────────────
+  // היה גלולה צפה עם שוליים מכל הצדדים ב-bottom:56 (מעל באנר שכבר לא
+  // קיים). גלולה שמרחפת באמצע שום מקום היא מה שגרם לתחושה שהסרגל
+  // "לא שייך למסך": היא לא נוגעת בכלום, התוכן נראה מתחתיה, והיא זזה
+  // עם המקלדת.
+  //
+  // עכשיו הוא יושב על הקצה התחתון לרוחב מלא, עם קו דק מעליו שמפריד
+  // אותו מהתוכן. זה גם מה שנטפליקס, יוטיוב וכל אפליקציה אחרת עושות —
+  // שורת הניווט היא הרצפה של המסך, לא עצם שמרחף מעליו.
   bottomNavWrap: {
-    position: 'absolute', left: 14, right: 14, bottom: 56, zIndex: 999,
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 999,
   },
   bottomNav: {
     flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
-    backgroundColor: colors.glass, borderRadius: 34, padding: 6,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
-    elevation: 12, shadowColor: '#000',
+    backgroundColor: 'rgba(10,11,16,0.98)',
+    paddingTop: 8, paddingBottom: 10, paddingHorizontal: 6,
+    // קו אור במקום קו גבול אפור: אותו תפקיד — להפריד מהתוכן — אבל הוא
+    // נקרא כאור שנופל מלמעלה ולא כקו שמישהו צייר. ראה topLight.
+    ...topLight(0.09),
   },
+  // ── הפריט הפעיל ────────────────────────────────────────────────────
+  // קודם הסימון היחיד היה "אייקון לבן מול אייקון אפור". זה עובד, אבל
+  // צריך להסתכל כדי לראות את זה, ומבט חטוף לא מספיק כדי לדעת איפה אתה.
+  //
+  // עכשיו יש גלולה אדומה עדינה מאחורי הפריט הפעיל. צבע הוא מה שהעין
+  // קולטת לפני צורה, ולכן זה נקרא במבט אחד. הגלולה שקופה ברובה כדי
+  // שהיא תסמן ולא תצעק — סרגל ניווט הוא לא המקום שאליו רוצים למשוך
+  // את העין, אלא המקום שבו רוצים שתמצא את עצמך מיד.
   bottomNavItem: {flex: 1, alignItems: 'center', justifyContent: 'center',
-                  paddingVertical: 7, borderRadius: 28},
-  bottomNavItemActive: {backgroundColor: colors.glassActive},
+                  paddingVertical: 7, borderRadius: 16, marginHorizontal: 2},
+  bottomNavItemActive: {backgroundColor: colors.focusTint},
   bottomNavIcon: {width: 24, height: 24, tintColor: colors.textMuted},
-  bottomNavIconActive: {tintColor: colors.text},
+  bottomNavIconActive: {tintColor: colors.primaryHi},
+  bottomNavEmoji: {fontSize: 20, lineHeight: 24, textAlign: 'center'},
   bottomNavLabel: {color: colors.textMuted, fontSize: Math.round(10 * UI_SCALE), fontWeight: '600', marginTop: 3},
   bottomNavLabelActive: {color: colors.text, fontWeight: '800'},
   bottomNavAvatar: {width: 24, height: 24, borderRadius: 12},
-  tgBubbleWrap: {
-    // bottom מוגבה כדי לא להיחסם ע"י באנר הפרסומת (50) וכעת גם ע"י
-    // הסרגל הצף (עוד ~64, ראה bottomNavWrap) — אותו נימוק בדיוק, שכבה
-    // שלישית על אותה ערימה.
-    position: 'absolute', bottom: 136, zIndex: 1000,
-    flexDirection: 'row', alignItems: 'flex-end', gap: 8,
-    // הצד נקבע בזמן הציור — ראה tgBubbleWrap ב-render.
-  },
-  tgTip: {
-    position: 'relative', backgroundColor: 'rgba(26,26,26,0.92)',
-    borderRadius: 14, borderBottomLeftRadius: 4,
-    padding: 8, paddingRight: 24, maxWidth: 150,
-  },
-  tgTipClose: {position: 'absolute', top: 3, right: 4, padding: 2},
-  tgTipCloseTxt: {color: '#777', fontSize: 10, fontWeight: '700'},
-  tgTipTitle: {color: '#eee', fontSize: 11, fontWeight: '700', marginBottom: 2},
-  tgTipSub: {color: '#888', fontSize: 10, lineHeight: 14},
-  tgBtn: {
-    height: 42, paddingHorizontal: 14, borderRadius: 21,
-    backgroundColor: '#229ED9',
-    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
-  },
-  tgBtnIcon: {color: '#fff', fontSize: 16},
-  tgBtnLabel: {color: '#fff', fontSize: 12, fontWeight: '700'},
 
   // ── Donation modal ──
   donOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.88)', justifyContent: 'center', alignItems: 'center', padding: 20},
@@ -3118,4 +4120,4 @@ const styles = StyleSheet.create({
   donBitTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
   donContinueBtn: {width: '100%', backgroundColor: '#1e1e1e', borderRadius: 14, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333'},
   donContinueTxt: {color: '#888', fontSize: 14},
-});
+}));

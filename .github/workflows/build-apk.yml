@@ -17,12 +17,21 @@ on:
         default: 'false'
         type: choice
         options: ['false', 'true']
+      # ברירת המחדל כאן היא 'true', בניגוד לשני הערוצים שמעל, ובכוונה:
+      # ערוץ הבודקים הוא היעד הרגיל של בנייה ידנית — מתקינים, בודקים
+      # שהכול עובד, ורק אז מפרסמים הלאה. היא הייתה 'false', ולכן בנייה
+      # הסתיימה בלי שום APK להתקין ממנו וצריך היה לזכור לסמן תיבה.
+      #
+      # זה לא נוגע באף משתמש: ה-release הזה תמיד --prerelease (ראה למטה),
+      # אין אליו כפתור באתר, ו-/app/version בשרת לא מצביע אליו. הערוץ
+      # הציבורי (latest) מתפרסם רק מ-main או בבחירה מפורשת, ולכן ברירת
+      # המחדל הזאת לא יכולה להוציא גרסה לאיש.
       publish_test:
         description: 'לפרסם לערוץ בודקים (test/zovex-test.apk)? קישור ישיר לבודק, לא נוגע ב-latest ולא ב-Tv'
         required: false
-        default: 'false'
+        default: 'true'
         type: choice
-        options: ['false', 'true']
+        options: ['true', 'false']
 
 permissions:
   contents: write
@@ -81,10 +90,171 @@ jobs:
             || npm install --no-save @babel/parser
           node scripts/check-hooks.js src
 
+      # הקוד שרץ ב-WebView נכתב בתוך template literal, ולכן ‎check-syntax‎
+      # רואה אותו כמחרוזת חוקית ולא בודק אותו בכלל. ב-1.0.114 נכנס לשם
+      # ‎'\n'‎ בודד — ה-template פיענח אותו לירידת שורה אמיתית בתוך
+      # מחרוזת, הדף לא נותח, **שום שורה של הנגן לא רצה**, והצופה ראה
+      # ספינר לנצח בלי שום הודעה. הבדיקה הזאת מקמפלת כל ‎<script>‎ שהדף
+      # באמת מקבל.
+      - name: Check player HTML (inline scripts must parse)
+        run: |
+          node -e "require.resolve('@babel/generator')" 2>/dev/null \
+            || npm install --no-save @babel/generator
+          node scripts/check-player-html.js
+
+      # חסימת גישה: שלושת הכללים (אורח עובר, כשל רשת עובר, אין כפתור
+      # במסך החסימה) אפשר לשבור בלי לשים לב, ושני כיווני השבירה גרועים —
+      # "נחסם ממשיך לצפות" מצד אחד, ו"משתמש תקין נעול" מצד שני. בדיקה
+      # ידנית מול הפרודקשן לא מכסה את השני בכלל.
+      - name: Check email access blocking
+        run: node scripts/test-ban.js
+
+      # סוג הזרם: ערוץ Xtream (‎/user/pass/id‎) נשלח פעם כ-HLS והפרסר נפל
+      # על הבית הראשון, כלומר הערוץ לא התנגן בכלל. נסיגה כזו שקטה —
+      # הבנייה עוברת, הערוץ פשוט מת — ולכן היא נבדקת כאן.
+      - name: Check live stream type detection
+        run: node scripts/test-stream-source.js
+
+      # הפרופורציות בטלוויזיה. רגרסיה כאן נוגעת בכל מסך בבת אחת, ובטלפון
+      # היא בלתי נראית לגמרי — ולכן היא נבדקת ולא נבחנת בעין.
+      - name: Check TV proportional scaling
+        run: node scripts/test-tv-scale.js
+
+      # מצב בדיקת הטלוויזיה. שתי סכנות שקטות: שהקוד הסודי ידלוף כטקסט
+      # גלוי לתוך ה-APK, ושהמצב יידלק אצל משתמש רגיל.
+      - name: Check TV emulation mode
+        run: node scripts/test-dev-tv.js
+
+      # zv-auth: קידוד, נתיבים מוגנים, ערפול הסוד, ותקציב המשיכות. טעות
+      # באחד מהם נראית מהמכשיר כמו "השרת דוחה אותנו", בלי דרך לדעת מי טועה.
+      - name: Check zv-auth protocol
+        run: node scripts/test-zv-auth.js
+
+      # עקביות ויזואלית. אף אחת מהתקלות שם אינה שבורה בפני עצמה, ולכן
+      # אף אחת לא נתפסת בעין — הן מצטברות לתחושת "לא נוח" שאי אפשר
+      # לנקוב בשמה.
+      - name: Check design consistency
+        run: node scripts/test-design.js
+
+      - name: בדיקת קישורי שיתוף
+        run: node scripts/test-share-link.js
+
+      - name: בדיקת מסך העדכון
+        run: node scripts/test-update-screen.js
+
+      - name: בדיקת טעינת הקטלוג
+        run: node scripts/test-catalog-load.js
+
+      - name: בדיקת החלקה בין עמודים
+        run: node scripts/test-swipe.js
+
+      - name: בדיקת תחושת הממשק
+        run: node scripts/test-feel.js
+
+      - name: בדיקת מערכת הביקורות
+        run: node scripts/test-reviews.js
+
+      - name: תפריט הצד של הטלוויזיה
+        run: node scripts/test-tv-sidebar.js
+
+      - name: בדיקת מסך העדכון
+        run: node scripts/test-bg-download.js
+
+      - name: בדיקת הורדת סרט ברקע
+        run: node scripts/test-movie-download-bg.js
+
+      - name: בדיקת "שומעים ולא רואים"
+        run: node scripts/test-no-video.js
+
+      - name: ניתוב קבצי AVI
+        run: node scripts/test-avi-route.js
+
+      - name: ממשק הנגן וכפתור ההסרה
+        run: node scripts/test-player-ui.js
+
+      - name: גיבוי אוטומטי לשידורים חיים
+        run: node scripts/test-live-backup.js
+
+      # קטגוריה ידנית לשידורים חיים: הבורר שבפאנל הניהול. הסיכון השקט כאן
+      # הוא שקטגוריה חדשה שהמנהל הקליד תיעלם מהמסך במקום לקבל שורה — הסדר
+      # הקבוע סינן כל שם שאינו ברשימה הפנימית.
+      - name: קטגוריה ידנית לשידורים חיים
+        run: node scripts/test-live-group.js
+
+      # שלוש תקלות של נגן הסרטים בטלפון שדווחו יחד: סרט שנקטע לטובת המרה
+      # בשרת, מצב ניגון שלא מסתנכרן עם ההתראה/האוזניות/החלון הצף, וחלון
+      # צף בלי כפתורים אמיתיים. כולן שקטות — אין שגיאה, רק התנהגות לא
+      # נכונה — ולכן אין שום דרך אחרת לשמור עליהן.
+      - name: Player sync / PiP / AVI routing
+        run: node scripts/test-player-sync.js
+
+      # [SEEK_WITHOUT_DURATION] נגיעה בסרגל ההתקדמות כשהאורך אינו ידוע
+      # החזירה את הסרט להתחלה. הסכנה אינה בחישוב אלא בברירת המחדל:
+      # dur || 0 הופך "לא יודע" ל-"אפס", וזה שני דברים שונים לגמרי.
+      - name: סרגל ההתקדמות ואבחון הנגן
+        run: node scripts/test-seek-bar.js
+
+      # [PIP_HIDES_OUR_CONTROLS] / [LIVE_HAS_NO_NOTIFICATION] שלוש תקלות
+      # שדווחו יחד על החלון הצף: בערוץ חי כפתור ההשהיה לא הגיב (המאזין
+      # היחיד ישב בנגן שלא רץ שם), לא הייתה שום התראה בשידור חי, ובסרטים
+      # כל ה-overlay נדחס לתוך החלון הצף מתחת לכפתורי המערכת. השלוש חולקות
+      # מסלול broadcast אחד, ולכן שינוי בשם אירוע אחד שובר את כולן בשקט.
+      - name: החלון הצף, ההתראה ופקדי השידור החי
+        run: node scripts/test-pip-controls.js
+
+      # [TRAILER_TAKES_THE_HERO] הטריילר עבר למקום תמונת ה-hero. המלכודת
+      # השקטה: הכותרת הייתה מצוירת על הגרדיאנט של התמונה, ובלי החזרתה
+      # לגוף שם הסרט פשוט נעלם מהמסך כשיש טריילר.
+      - name: הטריילר במקום תמונת הפוסטר
+        run: node scripts/test-trailer-hero.js
+
+      # [UNIVERSAL_APK_CARRIED_FOUR_ABIS] ה-APK האוניברסלי נשא ארבע
+      # ארכיטקטורות — 27.9MB מתוך 68.6 היו x86 ו-x86_64. שורת abiFilters
+      # אחת היא כל מה שמפריד בין 41MB ל-69MB, ומחיקה שלה לא נראית בשום
+      # בדיקה אחרת.
+      - name: משקל ה-APK וארכיטקטורות
+        run: node scripts/test-apk-weight.js
+
+      - name: קודי שגיאה של הנגן והמעבר בין הנגנים
+        run: node scripts/test-error-codes.js
+
+      - name: דליפת קישורים וסדר ההתאוששות בזרם TS
+        run: node scripts/test-link-leak.js
+
+      # ראשונה מבין בדיקות הקוד: קובץ שאינו מתקמפל מפיל את כל השאר
+      # בשקט — בדיקת הרינדור פשוט לא טוענת אותו.
+      - name: כל קובץ מתקמפל
+        run: node scripts/check-syntax.js src
+
+      # שתי הבדיקות האלה נולדו מקריסה אמיתית בפתיחת האפליקציה, בבנייה
+      # שכל שאר הבדיקות שלה עברו. שאר הבדיקות קוראות קוד כטקסט; אלה
+      # בודקות שהמסכים בכלל עולים.
+      - name: תלות שנקראת לפני שהוגדרה (TDZ)
+        run: node scripts/check-tdz.js src
+
+      # הבאג: ‎<View>        {/* הערה */}‎ — רווחים שאינם מכילים ירידת
+      # שורה שורדים את המהדר והופכים לילד-מחרוזת. בלתי נראה בעין.
+      - name: רווחים ששורדים את המהדר
+        run: node scripts/check-jsx-space.js src
+
+      - name: רינדור כל המסכים
+        run: node scripts/render-check.js
+
+      # הראוטר רץ אצל דוד על ה-VPS ולא כאן, אבל שגיאת תחביר בו מתגלה רק
+      # בהתקנה — ואז היא נראית כמו "השרת נפל". קומפילציה היא שנייה אחת.
+      - name: בדיקת תחביר של ראוטר הביקורות (שרת)
+        run: python3 -m py_compile server/reviews_router.py
+
       # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
       # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
       - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)
         run: bash scripts/enable-ffmpeg-decoder.sh
+
+      # "יש דברים שכן שומעים אבל לא רואים את הווידאו" — ExoPlayer מדלג על
+      # רצועת וידאו שאין לה מפענח במכשיר, בלי לזרוק שגיאה. הטלאי מצמיד את
+      # רשימת הרצועות שה-JS רואה לפסק של ExoPlayer עצמו. ראו הסבר בראש הסקריפט.
+      - name: Report only playable video tracks (sound-but-no-picture fix)
+        run: bash scripts/exoplayer-video-track-support.sh
 
       # שידורי IPTV חיים עם keyframes שאינם IDR: בלי זה ExoPlayer נתקע על
       # ספינר לנצח ו-VLC מנגן. ראו הסבר בראש הסקריפט.
@@ -97,6 +267,12 @@ jobs:
       # מעולם לא נדרכה. ראו הסבר בראש הסקריפט.
       - name: Give ExoPlayer real HTTP timeouts (endless-spinner fix)
         run: bash scripts/exoplayer-http-timeouts.sh
+
+      # זרמי MPEG-TS של ספקי IPTV מגיעים בלי AUD ובלי IDR keyframe בנקודת
+      # ההצטרפות, ואז ExoPlayer "נתקע בטעינה" — מתועד אצל גוגל. שני
+      # הדגלים האלה הם מה שהתיעוד מורה לעשות. ראו הסבר בראש הסקריפט.
+      - name: Let ExoPlayer open IPTV MPEG-TS streams (AUD / non-IDR flags)
+        run: bash scripts/exoplayer-ts-flags.sh
 
       # גם זה חייב לרוץ אחרי npm install. בלעדיו האפליקציה קורסת בלחיצה על
       # פליי: החבילה קוראת src.getBoolean("autoplay") על מפתח שלא קיים.
@@ -256,7 +432,18 @@ jobs:
           fi
 
       - name: Build Release APK
+        env:
+          # zv-auth. הסוד לעולם לא בגיט — הוא מגיע מכאן ומוזרק ל-BuildConfig
+          # (ראה android/app/build.gradle). בנייה בלי הסוד עוברת ומייצרת
+          # אפליקציה שעובדת; היא פשוט לא תשלח app_proof ותסתמך על
+          # Play Integrity בלבד.
+          ZV_APP_SECRET: ${{ secrets.ZV_APP_SECRET }}
         run: |
+          if [ -z "$ZV_APP_SECRET" ]; then
+            echo "::warning::ZV_APP_SECRET לא מוגדר — האפליקציה תיבנה בלי app_proof"
+          else
+            echo "ZV_APP_SECRET מוגדר (${#ZV_APP_SECRET} תווים)"
+          fi
           cd android
           ./gradlew assembleRelease --no-daemon --no-configuration-cache --stacktrace
 
@@ -352,4 +539,17 @@ jobs:
               --notes "APK לבדיקה בלבד. הכתובת קבועה ומתעדכנת בכל בנייה עם publish_test. אינו מגיע למשתמשים."
           fi
           gh release edit test --repo "$GITHUB_REPOSITORY" --prerelease
-          echo "Tester download URL: https://github.com/$GITHUB_REPOSITORY/releases/download/test/zovex-test.apk"
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/test/zovex-test.apk"
+          echo "Tester download URL: $URL"
+          # גם לסיכום הריצה, כדי שהקישור יהיה מול העיניים כשהבנייה נגמרת
+          # במקום להיות קבור בלוג של שלב אחד מתוך עשרים.
+          {
+            echo "## 📦 גרסת בדיקה מוכנה"
+            echo ""
+            echo "ענף: \`${GITHUB_REF_NAME}\` · commit \`${GITHUB_SHA:0:7}\`"
+            echo ""
+            echo "**קישור ההורדה:** $URL"
+            echo ""
+            echo "הקישור קבוע ונדרס בכל בנייה. זהו ערוץ בדיקות בלבד —"
+            echo "הוא אינו מגיע למשתמשים ואינו משנה את גרסת האפליקציה הציבורית."
+          } >> "$GITHUB_STEP_SUMMARY"
