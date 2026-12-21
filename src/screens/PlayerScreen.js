@@ -19,8 +19,9 @@ import HLS_JS_SOURCE from '../assets/hlsJsSource';
 import {TG_PROXY, TG_CHANNELS, cleanVideoRef} from '../utils/videoSource';
 import {nextEpLead, NEXT_EP_MIN_LEAD, NEXT_EP_MAX_LEAD, NEXT_EP_LEAD_RATIO} from '../utils/nextEpLead';
 import {IS_TV} from '../theme/isTv';
-import {channelSources} from '../utils/liveSource';
+import {browserCantOpen, channelSources} from '../utils/liveSource';
 import {SITE_ORIGIN} from '../config/links';
+import {scrubUrls} from '../utils/srcTag';
 import {
   createLiveWatch, switchMessage, maxSwitches,
   LIVE_ENGINE_MS, LIVE_START_MS, LIVE_STALL_MS, LIVE_ERR_MS, LIVE_TICK_MS,
@@ -407,9 +408,12 @@ function errBrief(e) {
   // קוד, ולכן ‎23003‎ שעל המסך הוא ‎3003‎ של media3. מציגים את הקוד
   // האמיתי כדי שמה שכתוב יתאים למה שמחפשים בתיעוד.
   const code = e.zvCode || x.errorCode;
-  return [where && `[${where}]`, code,
+  // [SCRUB_URLS_OUT_OF_ERRORS] ‎ExoPlayer‎ שותל את הכתובת בטקסט השגיאה
+  // שלו ("Response code: 403, URL: http://…"), וההודעה הזו מוצגת על
+  // הסרט. מחליפים כל כתובת בטביעת אצבע.
+  return scrubUrls([where && `[${where}]`, code,
           x.errorString || x.errorException || x.message]
-    .filter(Boolean).join(' ').slice(0, 120);
+    .filter(Boolean).join(' ')).slice(0, 120);
 }
 
 function isHlsUrl(src) {
@@ -662,6 +666,23 @@ var ENGINE_MS = ${LIVE_ENGINE_MS};
 var STREAM_BACKEND_URL = 'https://zovex.duckdns.org';
 
 function postMsg(m){try{window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m));}catch{}}
+
+// [LINKS_NEVER_REACH_THE_SCREEN] חייב להישאר זהה ל-srcTag שב-utils/srcTag.js,
+// אחרת אותו קישור יקבל שני מספרים שונים ואי אפשר יהיה להשוות דיווחים.
+function srcTag(u){
+  u=String(u||'');if(!u)return 'ללא מקור';
+  var r=u.indexOf('/vt/')>=0?'vt':u.indexOf('/vh/')>=0?'vh':
+        u.indexOf('/fs/')>=0?'fs':u.indexOf('/stream/')>=0?'stream':
+        (u.indexOf('127.0.0.1')>=0||u.indexOf('localhost')>=0)?'הורדה':'חיצוני';
+  var pa=u.split('?')[0].split('#')[0];
+  var m=pa.match(/\\.([a-z0-9]{2,5})$/i), ex=m?m[1].toLowerCase():'';
+  var h=5381;for(var i=0;i<u.length;i++){h=((h*33)^u.charCodeAt(i))>>>0;}
+  return r+(ex?' '+ex:'')+' #'+('000'+(h%65536).toString(16)).slice(-4);
+}
+function scrubUrls(x){
+  return String(x||'').replace(/\\b(?:https?|rtmp|rtsp):\\/\\/[^\\s"'<>)\\]]+/gi,
+    function(m){return '<'+srcTag(m)+'>';});
+}
 
 // ── MediaSession (lock-screen controls) ──────────────────────
 function setupMediaSession(videoEl){
@@ -1070,14 +1091,14 @@ function playFailed(detail){
   // ממנה לא תחליף מקור, כי כל תזוזה של זמן הנגינה סוגרת את החלון.
   try{if(window._lfErr)window._lfErr();}catch(e){}
   if(_errShown)return;_errShown=true;
-  var full=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\\n':'')+String(detail||'')+
-    '\\n'+String(SRC||'').slice(-72);
+  var full=(NATIVE_ERR?'exo: '+NATIVE_ERR+'\\n':'')+scrubUrls(detail)+
+    '\\n'+srcTag(SRC);
   try{
     loader.style.display='none';
     document.getElementById('playerrd').textContent=full.slice(0,420);
     document.getElementById('playerr').style.display='flex';
   }catch{}
-  postMsg({type:'play_error',detail:String(detail||'').slice(0,240)});
+  postMsg({type:'play_error',detail:scrubUrls(detail).slice(0,240)});
 }
 
 // שומר-סף: התקלה שדווחה היא *תקיעה*, לא שגיאה — שום אירוע error לא נורה,
@@ -1103,7 +1124,7 @@ setTimeout(function(){
     ' ready='+(vid?vid.readyState:'-')+' net='+(vid?vid.networkState:'-')+
     ' buf='+b+' aud='+(vid?vid.webkitAudioDecodedByteCount:'-')+
     (_shakaErr?' | '+_shakaErr:'')+
-    '\\n'+String(SRC||'').slice(-72);
+    '\\n'+srcTag(SRC);
   _errShown=true;
   try{
     document.getElementById('playerrd').textContent=d;
@@ -1998,7 +2019,10 @@ export default function PlayerScreen({route, navigation}) {
   // בטלוויזיה לא נגעתי: שם ה-WebView חלש וקורס על 1080p, ו-ExoPlayer
   // הוא הנגן הנכון — ראה ‎[ENGINE_BEFORE_SOURCE]‎.
   const [liveBrowserFailed, setLiveBrowserFailed] = useState(false);
-  const browserFirstLive = isLive && !isTv && !liveBrowserFailed;
+  // [BROWSER_CANT_OPEN_RAW_TS] זרם MPEG-TS גולמי מדלג על הדפדפן לגמרי
+  // ועובר ישר לנגן הנייטיבי — ראה ההערה ב-utils/liveSource.js.
+  const browserFirstLive =
+    isLive && !isTv && !liveBrowserFailed && !browserCantOpen(src);
   const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;
   // הורדה שנכשלה מקבלת מסך שגיאה משלה במקום ה-WebView.
   const downloadFailed = isDownload && nativeFailed;

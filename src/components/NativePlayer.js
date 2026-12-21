@@ -48,6 +48,7 @@ import Video from 'react-native-video';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
+import {srcTag} from '../utils/srcTag';
 
 // נגן נייטיב עם הפקדים **שלנו**.
 //
@@ -224,8 +225,26 @@ export default function NativePlayer({
   // ‎2003‎ (סוג תוכן שגוי) ו-‎2007‎ (cleartext) אינם חולפים — אותה בקשה
   // תיכשל שוב בדיוק אותו דבר, והניסיון החוזר רק מוסיף המתנה.
   const HARD_IO = [2003, 2006, 2007];
-  const isTransient = code =>
-    (code === 1003 || (code >= 2000 && code < 3000)) && HARD_IO.indexOf(code) < 0;
+  // ── [A_404_NEVER_HEALS] סטטוס ה-HTTP שבתוך הודעת השגיאה ───────────────
+  //
+  // ‎2004‎ הוא ‎IO_BAD_HTTP_STATUS‎, והוא מכסה גם ‎404‎ וגם ‎503‎ — שני
+  // דברים הפוכים. ‎503‎ יחלוף; ‎404‎ לא יחלוף לעולם, וניסיון חוזר עליו
+  // הוא שלוש המתנות מיותרות מול הצופה. ‎ExoPlayer‎ כותב את המספר בתוך
+  // ‎InvalidResponseCodeException: Response code: NNN‎, ומשם לוקחים אותו.
+  // ‎408‎ (timeout) ו-‎429‎ (יותר מדי בקשות) הם 4xx שכן חולפים.
+  const httpStatus = e => {
+    const x = (e && (e.error || e)) || {};
+    const m = String(x.errorString || x.errorException || '')
+      .match(/Response code:\s*(\d{3})/i);
+    return m ? Number(m[1]) : 0;
+  };
+  const isTransient = (code, e) => {
+    if (!(code === 1003 || (code >= 2000 && code < 3000))) return false;
+    if (HARD_IO.indexOf(code) >= 0) return false;
+    const st = httpStatus(e);
+    if (st >= 400 && st < 500 && st !== 408 && st !== 429) return false;
+    return true;
+  };
   const liveRetried = useRef(false);
   // כשהניגון הישיר נכשל, עוברים פעם אחת למסלול ההמרה בשרת.
   const [vtSrc, setVtSrc] = useState(null);
@@ -391,8 +410,11 @@ export default function NativePlayer({
   useEffect(() => {
     if (!debug) return;
     const t = setTimeout(() => {
+      // [LINKS_NEVER_REACH_THE_SCREEN] פה ישבה הכתובת המלאה, 120 תווים
+      // ראשונים — כלומר המארח והנתיב. טביעת אצבע עונה על אותה שאלה
+      // ("איזה מסלול נתקע") בלי למסור קישור עובד למי שמצלם מסך.
       setDiag(d => (d.startsWith('פותח')
-        ? 'לא נפתח תוך 15 שניות.\n' + String(src || '').slice(0, 120) : d));
+        ? 'לא נפתח תוך 15 שניות.\n' + srcTag(src) : d));
     }, 15000);
     return () => clearTimeout(t);
   }, [debug, src]);
@@ -827,9 +849,42 @@ export default function NativePlayer({
             resumeFromRef.current =
               Math.max(resumeFromRef.current || 0, posRef.current || 0);
           }
+          // ── [IO_IS_NOT_A_VERDICT_ON_THE_FILE] תקלת רשת קודמת לכול ─────
+          //
+          // דווח על ערוץ Xtream בזרם ‎MPEG-TS‎ גולמי
+          // (‎…/<id>.ts‎): "אחרי כמה שניות זה נתקע וטוען מחדש".
+          //
+          // הסיבה היא סדר הענפים שהיה כאן. ל-‎.ts‎ יש שתי דרכים ברשימה
+          // (progressive, ואז HLS), ולכן ‎srcVariant + 1 < 2‎ היה אמת —
+          // והענף הזה רץ **ראשון, על כל שגיאה שהיא**. כלומר גמגום רשת
+          // אחד על זרם חי תקין הפיל את הנגן אל הדרך השנייה, שעל זרם TS
+          // גולמי לא יכולה לעבוד בהגדרה. משם השרשרת התפרקה: נגן נבנה
+          // מחדש, נכשל, ועוד אחד. וזרם חי אינסופי מגמגם כדבר שבשגרה.
+          //
+          // ההיגיון שהיה כתוב כאן נכון כשלעצמו — "אין טעם בניסיון חוזר
+          // כשהזרם הוגש בסוג הלא נכון" — אבל הוא חל על **שגיאת ניתוח**
+          // (‎3xxx‎), לא על שגיאת קלט/פלט. ‎2xxx‎ לא אומר כלום על המיכל;
+          // הוא אומר שהבתים לא הגיעו. לכן קודם מנסים שוב את אותו הדבר,
+          // ורק אם זה חוזר שלוש פעמים מסיקים שאולי הסוג שגוי.
+          //
+          // זו אותה משפחת באגים של ‎[RNV_PREFIXES_EVERY_CODE_WITH_2]‎:
+          // שם ‎isTransient‎ לא התאים לאף שגיאה, וכאן הוא כן מתאים אבל
+          // לא מגיעים אליו. תוקן הקוד, לא הגיעו לקוד.
+          const _code = errCode(e);
+          if (isTransient(_code, e) && ioRetries.current < MAX_IO_RETRIES) {
+            ioRetries.current += 1;
+            lastErrPos.current = posRef.current || 0;
+            // בשידור חי אין לאן לחזור, ו-‎seekTo‎ על זרם חי אינסופי
+            // מזיק: ‎onLoad‎ היה קופץ אל המיקום הישן שכבר לא קיים.
+            if (!isLive) resumeFromRef.current = posRef.current || 0;
+            note(`תקלת רשת (${_code}) — ניסיון ` +
+                 `${ioRetries.current}/${MAX_IO_RETRIES}` +
+                 (isLive ? '' : ` מ-${Math.floor(resumeFromRef.current)}ש'`));
+            setReady(false);
+            setRetryKey(k => k + 1);
+            return;
+          }
           // נשארה עוד דרך לנגן את אותה כתובת? (progressive מול HLS).
-          // קודם לכל השאר: אין טעם בניסיון חוזר, בהחלפת מפענח או בהמרה
-          // בשרת כשהזרם פשוט הוגש לנגן בסוג הלא נכון.
           if (srcVariant + 1 < variantCount(curSrc, isLive)) {
             note(`מחליף סוג זרם (${srcVariant + 1}) — ${variantLabel(curSrc, srcVariant + 1, isLive)}`);
             setReady(false);
@@ -839,23 +894,6 @@ export default function NativePlayer({
           if (isLive && !liveRetried.current) {
             liveRetried.current = true;
             note('שידור חי: ניסיון חוזר');
-            setReady(false);
-            setRetryKey(k => k + 1);
-            return;
-          }
-          // [transientError] תקלה חולפת — אותו מקור, אותו מיקום.
-          //
-          // זה הכשל שנראה כמו "מתנגן ואז קופץ להתחלה": timeout או חיבור
-          // שנקטע באמצע סרט תקין הפעילו החלפת מפענח, כאילו הקובץ עצמו
-          // פגום. כאן מנסים שוב את אותו הדבר לפני שמסיקים משהו על הקובץ.
-          const _code = errCode(e);
-          if (isTransient(_code) && ioRetries.current < MAX_IO_RETRIES) {
-            ioRetries.current += 1;
-            lastErrPos.current = posRef.current || 0;
-            resumeFromRef.current = posRef.current || 0;
-            note(`תקלת רשת (${_code}) — ניסיון ` +
-                 `${ioRetries.current}/${MAX_IO_RETRIES} מ-` +
-                 `${Math.floor(resumeFromRef.current)}ש'`);
             setReady(false);
             setRetryKey(k => k + 1);
             return;

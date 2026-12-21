@@ -552,7 +552,9 @@ t('קוד + טקסט של ExoPlayer',
 t('והקוד הוא המפוענח', /e\.zvCode \|\| x\.errorCode/.test(ps));
 t('e.error נפתח', /const x = e\.error \|\| e;/.test(ps),
   'react-native-video עוטף את השגיאה בתוך error');
-t('הודעה חתוכה', /\.join\(' '\)\.slice\(0, 120\)/.test(ps));
+// [SCRUB_URLS_OUT_OF_ERRORS] החיתוך עבר אחרי הניקוי: טביעת אצבע קצרה
+// מהכתובת שהחליפה, ולכן החיתוך חייב לחול על התוצאה הסופית.
+t('הודעה חתוכה', /\)\.slice\(0, 120\)/.test(ps));
 
 t('ה-HTML מקבל את השגיאה הנייטיבית',
   /nextEpTitle,\n\s*liveMulti, nativeErr\)/.test(ps));
@@ -564,9 +566,16 @@ t('nativeErr בתלויות של ה-HTML',
 t('מסך השגיאה פותח ב-exo', /\(NATIVE_ERR\?'exo: '\+NATIVE_ERR\+'\\\\n':''\)/.test(ps));
 t('גם מסך ה"נתקע" מציג אותה',
   (ps.match(/NATIVE_ERR\?'exo: '/g) || []).length === 2);
-t('הכתובת שמתנגנת בפועל מוצגת',
-  (ps.match(/String\(SRC\|\|''\)\.slice\(-72\)/g) || []).length === 2,
-  'צילום מסך אחד עונה אם האפליקציה בכלל מקבלת את הכתובת מהפאנל');
+// ── [LINKS_NEVER_REACH_THE_SCREEN] הטענה הזו התהפכה ──────────────────
+// כאן נדרש קודם שהכתובת **תוצג**, בנימוק "צילום מסך אחד עונה אם
+// האפליקציה בכלל מקבלת את הכתובת מהפאנל". הנימוק נכון, המחיר לא היה
+// מחושב: דוד צילם מסך שגיאה שהציג את כתובת הפאנל המלאה עם המפתח
+// שבתוכה. טביעת האצבע עונה על אותה שאלה בדיוק — איזה מסלול, איזה
+// מיכל, ואותו קישור או אחר — בלי למסור קישור עובד.
+t('המקור מזוהה בלי לחשוף את הכתובת',
+  (ps.match(/srcTag\(SRC\)/g) || []).length === 2
+  && !/String\(SRC\|\|''\)\.slice/.test(ps),
+  'שני מסכי השגיאה מראים טביעת אצבע, לא כתובת');
 t('מקום להודעה הארוכה', /textContent=full\.slice\(0,420\)/.test(ps));
 
 t('טלפון: האירוע נכנס ל-onError', /onError=\{e => \{\n\s*\/\/ \[LIVE_FAILOVER\]/.test(ps));
@@ -645,9 +654,14 @@ t('שער של 12 שניות, כמו באתר',
 // 22ש' נגן אחר לגמרי, ובו הערוץ עולה תוך כ-5 שניות. כלומר שתי
 // ההזדמנויות של הנגן הנייטיבי נכשלו והדפדפן הצליח מיד — וזה גם
 // מה שקורה באתר, שהוא hls.js בלבד. לכן הסדר התהפך בטלפון.
+// [BROWSER_CANT_OPEN_RAW_TS] נוסף תנאי חמישי: זרם MPEG-TS גולמי מדלג
+// על הדפדפן, כי שלושת המנועים שם לא יכולים לפתוח אותו בהגדרה.
 t('בטלפון שידור חי מתחיל במנוע הדפדפן',
-  /const browserFirstLive = isLive && !isTv && !liveBrowserFailed;/.test(ps)
+  /const browserFirstLive =\n\s*isLive && !isTv && !liveBrowserFailed && !browserCantOpen\(src\);/.test(ps)
   && /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps));
+t('אבל לא על זרם שהדפדפן לא יודע לפתוח',
+  /!browserCantOpen\(src\)/.test(ps)
+  && /export function browserCantOpen/.test(read('src/utils/liveSource.js')));
 t('והנגן הנייטיבי הוא הנפילה-אחורה, לא ההפך',
   /if \(browserFirstLive\) \{/.test(ps)
   && !/liveToBrowser/.test(ps));

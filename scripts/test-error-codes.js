@@ -78,8 +78,13 @@ console.log('3. ריצה אמיתית של הפענוח על מה שהנגן ש�
   };
   const tbl = grab('const ERR_BY_NAME = {', '};');
   const fn  = grab('const errCode = e => {', '\n  };');
-  const tr  = grab('const HARD_IO = [', '\n    (code === 1003 || (code >= 2000 && code < 3000)) && HARD_IO.indexOf(code) < 0;');
-  ok(!!tbl && !!fn && !!tr, 'אפשר לחלץ את שלושת החלקים מהקובץ');
+  // [A_404_NEVER_HEALS] ‎isTransient‎ מקבל עכשיו גם את אובייקט השגיאה,
+  // כדי לקרוא ממנו את סטטוס ה-HTTP. ‎httpStatus‎ נגרר איתו.
+  const hs  = grab('const httpStatus = e => {', '\n  };');
+  const hard = grab('const HARD_IO = [', '];');
+  const tr  = hard + '\n' + hs + '\n' +
+              grab('const isTransient = (code, e) => {', '\n  };');
+  ok(!!tbl && !!fn && !!tr && !!hs, 'אפשר לחלץ את החלקים מהקובץ');
 
   let errCode = null, isTransient = null;
   try {
@@ -136,8 +141,14 @@ console.log('4. הבאג לא חוזר');
 ok(!/const isTransient = code => code === 1003 \|\| \(code >= 2000 && code < 3000\);/.test(np),
    'הסיווג הישן, שלא התאים לאף שגיאה, לא קיים יותר');
 ok(/HARD_IO/.test(np), 'יש רשימת שגיאות קלט/פלט שאינן חולפות');
-ok(/isTransient\(_code\) && ioRetries\.current < MAX_IO_RETRIES/.test(np),
+ok(/isTransient\(_code, e\) && ioRetries\.current < MAX_IO_RETRIES/.test(np),
    'סדרת הניסיונות החוזרים עדיין תלויה ב-isTransient');
+// [IO_IS_NOT_A_VERDICT_ON_THE_FILE] הבאג האחות: הסיווג תוקן ב-1.0.134,
+// אבל הענף שמשתמש בו רץ אחרי החלפת סוג הזרם ולכן לא הגיעו אליו כלל
+// כשנשארה עוד דרך ברשימה. על ‎.ts‎ תמיד נשארה אחת.
+ok(np.indexOf('isTransient(_code, e) && ioRetries.current') <
+   np.indexOf('if (srcVariant + 1 < variantCount(curSrc, isLive))'),
+   'ענף התקלה החולפת רץ לפני החלפת סוג הזרם — אחרת לא מגיעים אליו');
 
 // ── 5. השגיאה אומרת איפה היא קרתה ───────────────────────────────────────
 console.log('5. [ERROR_SAYS_WHERE_IT_DIED] המסלול נוסע עם השגיאה');

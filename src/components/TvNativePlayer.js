@@ -5,6 +5,7 @@ import Video from 'react-native-video';
 import {buildStreamSource, variantCount} from '../utils/liveSource';
 import {getPictureSize, PICTURE_DEFAULT} from '../utils/tvPicture';
 import {vtFallbackSrc} from './NativePlayer';
+import {srcTag, scrubUrls} from '../utils/srcTag';
 
 // נגן נייטיב (ExoPlayer) לטלוויזיה. בטלוויזיות ה-WebView חלש וקורס בפענוח
 // 1080p; ExoPlayer משתמש בשבב הפענוח של הטלוויזיה, מנגן חלק, ותומך בשלט
@@ -58,8 +59,9 @@ export default function TvNativePlayer({
   useEffect(() => {
     if (!debug) return;
     const t = setTimeout(() => {
+      // [LINKS_NEVER_REACH_THE_SCREEN] טביעת אצבע במקום הכתובת עצמה.
       setDiag(d => (d.startsWith('פותח') ? 'לא נפתח תוך 15 שניות — הנגן לא ' +
-        'הגיע ל-onLoad בכלל.\n' + String(src || '').slice(0, 120) : d));
+        'הגיע ל-onLoad בכלל.\n' + srcTag(src) : d));
     }, 15000);
     return () => clearTimeout(t);
   }, [debug, src]);
@@ -162,8 +164,11 @@ export default function TvNativePlayer({
           }
           if (debug) {
             const x = e?.error || {};
+            // [SCRUB_URLS_OUT_OF_ERRORS] גם ‎errorString‎ וגם ‎JSON.stringify‎
+            // של אובייקט השגיאה נושאים את הכתובת שהמנוע ניסה למשוך.
             setDiag(d => `${d}\nשגיאה: ${x.errorCode || ''} ` +
-              `${x.errorString || x.errorException || JSON.stringify(x).slice(0, 160)}`);
+              scrubUrls(x.errorString || x.errorException ||
+                JSON.stringify(x)).slice(0, 160));
           }
           // ── [LIVE_FAILOVER] מי מציג את ההודעה "לא ניתן לנגן" ───────────
           //

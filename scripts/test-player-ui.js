@@ -198,7 +198,7 @@ t('יש דרך לצאת', /<Text style=\{styles\.dlErrBtnTxt\}>חזרה<\/Text>/
 // ‎browserFirstLive‎ הוא ‎false‎ לכל מה שאינו שידור חי בטלפון.
 t('useNative לא השתנה לשאר התוכן',
   /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps)
-  && /const browserFirstLive = isLive && !isTv && !liveBrowserFailed;/.test(ps),
+  && /const browserFirstLive =\n\s*isLive && !isTv && !liveBrowserFailed && !browserCantOpen\(src\);/.test(ps),
   'ה-WebView נשאר נפילה-אחורה אמיתית לכל מה שאינו הורדה');
 t('הסיבה המקורית מקושרת ל-NOT_XTREAM', /ראה \[NOT_XTREAM\]/.test(ps));
 
