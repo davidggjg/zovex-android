@@ -39,17 +39,19 @@ const LEGAL_DOCS_HE = [
       ]],
       // ── [LGPL_CREDIT] חובה רישויית, לא נימוס ────────────────────────
       //
-      // libVLC מופץ תחת LGPL-2.1. האפליקציה מקשרת אליו דינמית (קובץ .so
-      // נפרד שנטען ב-JNI) ולכן אינה חייבת להיפתח בעצמה, אבל הרישיון כן
-      // מחייב לציין את השימוש ולהפנות למקור. אותו דבר למפענחי FFmpeg
-      // של Media3 (LGPL-2.1) ול-ExoPlayer/Media3 (Apache-2.0).
+      // מפענחי ה-FFmpeg של Media3 מופצים תחת LGPL-2.1. האפליקציה מקשרת
+      // אליהם דינמית (קובץ .so נפרד שנטען ב-JNI) ולכן אינה חייבת להיפתח
+      // בעצמה, אבל הרישיון כן מחייב לציין את השימוש ולהפנות למקור.
+      // ExoPlayer/Media3 עצמו הוא Apache-2.0, שדורש ייחוס בלבד.
+      //
+      // libVLC אינו נכלל באפליקציה (ראה ההערה בראש NativePlayer.js),
+      // ולכן אינו מוזכר כאן.
       ['תוכנה פתוחה', [
         'הנגן של ZOVEX בנוי על ספריות קוד פתוח, ואנחנו מודים ליוצרים שלהן:',
-        'libVLC מאת VideoLAN, תחת רישיון LGPL-2.1. קוד המקור זמין ' +
-        'בכתובת code.videolan.org/videolan/vlc — הספרייה מקושרת ' +
-        'דינמית וניתנת להחלפה.',
-        'מפענחי FFmpeg ל-Media3, תחת רישיון LGPL-2.1, ו-ExoPlayer/Media3 ' +
-        'מאת Google, תחת רישיון Apache-2.0.',
+        'מפענחי FFmpeg ל-Media3, תחת רישיון LGPL-2.1. קוד המקור של ' +
+        'FFmpeg זמין בכתובת ffmpeg.org — הספרייה מקושרת דינמית ' +
+        'וניתנת להחלפה.',
+        'ExoPlayer/Media3 מאת Google, תחת רישיון Apache-2.0.',
       ]],
     ],
   },
@@ -197,10 +199,9 @@ const LEGAL_DOCS_EN = [
       ['Open Source', [
         'The ZOVEX player is built on open source libraries, and we thank ' +
         'their authors:',
-        'libVLC by VideoLAN, licensed under LGPL-2.1. Source is available ' +
-        'at code.videolan.org/videolan/vlc — the library is dynamically ' +
+        'FFmpeg decoders for Media3, licensed under LGPL-2.1. FFmpeg ' +
+        'source is available at ffmpeg.org — the library is dynamically ' +
         'linked and replaceable.',
-        'FFmpeg decoders for Media3, licensed under LGPL-2.1, and ' +
         'ExoPlayer/Media3 by Google, licensed under Apache-2.0.',
       ]],
     ],

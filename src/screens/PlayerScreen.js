@@ -371,8 +371,7 @@ function errBrief(e) {
   if (e.watchdog) return 'watchdog (לא נפתח בזמן)';
   const x = e.error || e;
   // [ERROR_SAYS_WHERE_IT_DIED] המסלול שעליו זה נשבר, כשהנגן צירף אותו.
-  const where = [e.zvRoute, e.zvEngine === 'vlc' ? 'VLC' : null, e.zvVariant]
-    .filter(Boolean).join(' ');
+  const where = [e.zvRoute, e.zvVariant].filter(Boolean).join(' ');
   // [RNV_PREFIXES_EVERY_CODE_WITH_2] ‎react-native-video‎ מדביק "2" לכל
   // קוד, ולכן ‎23003‎ שעל המסך הוא ‎3003‎ של media3. מציגים את הקוד
   // האמיתי כדי שמה שכתוב יתאים למה שמחפשים בתיעוד.
