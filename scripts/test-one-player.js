@@ -149,5 +149,25 @@ ok(/override fun requestLayout\(\)/.test(view) && /measureAndLayout/.test(view),
    '[RN_SWALLOWS_REQUEST_LAYOUT] מעבר מדידה ידני — בלעדיו הווידאו 0x0 ושחור');
 ok(/MeasureSpec\.EXACTLY/.test(view), 'המדידה מכריחה את הגודל שה-RN נתן');
 
+// ── 7. [LGPL_CREDIT] הקרדיט שהרישיון מחייב ──────────────────────────────
+//
+// libVLC מופץ תחת LGPL-2.1. הקישור דינמי ולכן האפליקציה אינה חייבת
+// להיפתח, אבל הרישיון כן מחייב לציין את השימוש ולהפנות למקור. בלי זה
+// ההפצה אינה תקינה מבחינה רישויית — ולכן זו בדיקה ולא הערה.
+console.log('7. הקרדיט לתוכנה הפתוחה');
+{
+  const legal = read('src/config/legal.js');
+  ok(/תוכנה פתוחה/.test(legal), 'יש מקטע "תוכנה פתוחה" בעברית');
+  ok(/'Open Source'/.test(legal), 'ו-Open Source באנגלית');
+  ok((legal.match(/LGPL-2\.1/g) || []).length >= 4,
+     'libVLC ומפענחי FFmpeg מצוינים עם הרישיון, בשתי השפות');
+  ok(/code\.videolan\.org\/videolan\/vlc/.test(legal),
+     'ההפניה למקור קיימת — זו הדרישה המעשית של LGPL');
+  ok(/מקושרת\s*' \+\s*'?דינמית|דינמית/.test(legal) && /dynamically/.test(legal),
+     'ומצוין שהקישור דינמי וניתן להחלפה');
+  ok(/Apache-2\.0/.test(legal), 'ExoPlayer/Media3 מצוין גם הוא');
+  ok(/LGPL_CREDIT/.test(legal), 'הסיבה מתועדת בקוד');
+}
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} נגן אחד שני מנועים: ${pass} בדיקות, ${fail} כשלונות`);
 process.exit(fail === 0 ? 0 : 1);
