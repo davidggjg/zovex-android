@@ -173,49 +173,35 @@ ok(/Math\.max\(progressRef\.current\.position \|\| 0, startTime \|\| 0\)/.test(P
 ok(!/const at = vtFix \? vtFix\.at : audioFix \? audioFix\.at : \(isLive \? 0 : startTime\);/.test(PS),
    'החישוב הישן, שחזר להתחלה, לא קיים יותר');
 
-// ── 7. [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/fs‎ לא מתקבל מהשרת ────────────
+// ── 7. [FS_IS_ROUTED_NOW] ‎/fs‎ תוקן, ו-‎d.url‎ עדיין אינו תיקון קול ─────
 //
-// הצופה צילם: ‎הנגן הראשי ויתר ([fs] 3003 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)‎
-// על MP4 תקין. ‎/vodinfo‎ מחזיר ‎url‎ שמצביע ל-‎/fs‎, ו-‎/fs‎ אינו מנותב
-// ב-nginx — הוא מחזיר את דף הבית של האתר. נמדד מול השרת החי:
+// הצופה צילם ‎([fs] 3003 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)‎ על MP4
+// תקין: ‎/fs‎ לא היה מנותב ב-nginx והחזיר את דף הבית. הניתוב תוקן בשרת
+// ואומת כאן (403 בלי חתימה, 206 video/mp4 עם חתימה, ושני האטומים
+// הראשונים ftyp ואז moov — faststart אמיתי), ולכן העקיפה הוסרה.
 //
-//     GET /fs/-1003936100530/1914            → 200 text/html 3947B
-//     GET /vh/-1003936100530/1914/index.m3u8 → 200 application/vnd.apple.mpegurl
-//
-// כלומר ExoPlayer קיבל HTML, ו-‎/vh‎ — ה-fallback — עבד כל הזמן.
-console.log('7. ‎/fs‎ נדחה, ‎/vh‎ מנצח');
+// מה שנשאר: ‎resolveFixSrc‎ נקראת כשחסר **קול**, ו-‎/fs‎ הוא אותו קובץ עם
+// אותם קודקים. היעד שם הוא ‎/vh‎. לפי הסשן של השרת, ‎native_ok‎ חוזר רק
+// ל-MKV/WebM — ושם ‎/vh‎ מסרב — ולכן החלוקה היא לפי ‎kind‎.
+console.log('7. ‎/fs‎ מנותב; תיקון קול הולך ל-‎/vh‎');
 {
   const ps = code('src/screens/PlayerScreen.js');
-  ok(/function liveRoute\(url\)/.test(ps), 'יש שומר שמסנן מסלולים מתים');
-  ok(/\/\\\/fs\\\/\//.test(ps) || /fs\\\//.test(ps),
-     'והוא מזהה ‎/fs‎ לפי הנתיב');
-  ok(/return liveRoute\(d && d\.url\) \|\| fallback;/.test(ps),
-     'resolveFixSrc נופל ל-‎/vh‎ כש-‎d.url‎ הוא ‎/fs‎');
-  ok(/if \(d\.native_ok !== false \|\| !liveRoute\(d\.url\)\) return;/.test(ps),
-     'ומסלול תיקון הקול לא יוצא לדרך על כתובת מתה');
-  ok(/setAudioFix\(\{src: liveRoute\(d\.url\), at\}\)/.test(ps),
-     'וגם לא מציב אותה כמקור');
-  ok(/setVtFix\(\{src: liveRoute\(d\.url\), at: VT_AT\}\)/.test(ps),
-     'אותו דבר במסלול ההמרה');
-  ok(/pendingVtRef\.current = liveRoute\(d\.url\)/.test(ps),
-     'וגם בכתובת שממתינה בצד');
-  // כל שורת קוד שנוגעת ב-d.url חייבת לעבור דרך השומר.
-  {
-    // ‎d.hls_url||d.url‎ בתוך ה-HTML של נגן הדפדפן הוא ‎d‎ אחר לגמרי —
-    // התשובה של ‎/api/refresh-stream‎, לא של ‎/vodinfo‎ — ולכן אינו נבדק.
-    const bare = ps.split('\n')
-      .filter(l => /\bd\.url\b/.test(l) && !/liveRoute\(/.test(l)
-                   && !/hls_url/.test(l));
-    ok(bare.length === 0,
-       'אין שימוש ב-d.url שעוקף את השומר' +
-       (bare.length ? '\n      ' + bare.map(l => l.trim()).join('\n      ') : ''));
-  }
-  // ההערות מתועדות בקובץ עצמו, ולכן נבדקות על ה-read ולא על code().
   const psRaw = read('src/screens/PlayerScreen.js');
-  ok(/SERVER_HANDS_BACK_A_DEAD_ROUTE/.test(psRaw), 'המדידה מתועדת בקוד');
-  ok(/200 text\/html  3947B/.test(psRaw), 'עם התשובה שנמדדה בפועל');
-  ok(/application\/vnd\.apple\.mpegurl/.test(psRaw),
-     'ושל ‎/vh‎, שעבד — כדי שאיש לא "יתקן" את זה בחזרה');
+  ok(!/liveRoute/.test(ps), 'העקיפה הוסרה — ‎/fs‎ מנותב בשרת');
+  ok(/if \(d\.kind === 'mp4' && fallback\) return fallback;/.test(ps),
+     'ב-MP4 תיקון הקול הולך ל-‎/vh‎ ולא ל-‎/fs‎');
+  ok(/const fallback = audioFixSrc\(src\)/.test(ps),
+     'וה-fallback הוא אכן ‎/vh‎');
+  ok(/return d\.url \|\| fallback;/.test(ps),
+     'ובכל שאר המכולות ‎d.url‎ הוא היעד');
+  ok(/if \(d\.native_ok !== false \|\| !d\.url\) return;/.test(ps),
+     'מסלול native_ok חזר להישען על d.url — הוא חוזר רק ל-MKV/WebM');
+  ok(/FS_IS_ROUTED_NOW/.test(psRaw), 'המדידה מתועדת בקוד');
+  ok(/206 video\/mp4/.test(psRaw), 'עם מה שנמדד אחרי התיקון');
+  ok(/ftyp\(32\) ואז moov/.test(psRaw),
+     'וההוכחה ש-moov בהתחלה — זה מה שהופך את זה ל-faststart');
+  ok(/403 application\/json/.test(psRaw),
+     'ושבקשה בלי חתימה מגיעה ל-API ולא ל-SPA fallback');
 }
 
 // ── 8. [NO_VISIBLE_DROP_TO_ZERO] ────────────────────────────────────────

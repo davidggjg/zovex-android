@@ -117,45 +117,44 @@ async function fetchVodInfo(url) {
   return null;
 }
 
-// ── [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/vodinfo.url‎ הוא כתובת ‎/fs‎ ────────
+// ── [FS_IS_ROUTED_NOW] ‎/fs‎ תוקן בשרת, ו-‎d.url‎ עדיין אינו תיקון קול ──
 //
-// השרת ממלא את השדה ‎url‎ בתשובת ‎/vodinfo‎ בכתובת ‎/fs‎:
+// רקע: ‎/vodinfo‎ מחזיר שדה ‎url‎ שמצביע ל-‎/fs‎. עד 2026-12-21 ‎/fs‎ לא
+// היה מנותב ב-nginx ונפל ל-SPA fallback, כלומר החזיר את **דף הבית של
+// האתר** עם ‎200 text/html‎. ExoPlayer קיבל HTML והחזיר, בצדק,
+// ‎ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED‎ (3003) — זו הייתה ההודעה
+// ‎"הנגן הראשי ויתר ([fs] 3003 …)"‎ שהצופה צילם.
 //
-//     {"kind":"mp4","moov_at_end":true,"faststart_ready":true,
-//      "url":"https://zovex.duckdns.org/fs/-1003936100530/1914?…"}
+// הניתוב תוקן בשרת (‎vodfix_faststart‎ + ‎fix_nginx_fs.sh‎), ואומת כאן
+// מול השרת החי:
 //
-// אבל ‎/fs‎ אינו מנותב ב-nginx (ראה [FS_IS_NOT_ROUTED] למטה), והוא נופל
-// ל-SPA fallback. נמדד מול השרת החי, באותה דקה, עם חתימה תקפה:
+//     GET /fs/…            בלי חתימה  → 403 application/json
+//     GET /fs/…            עם חתימה   → 206 video/mp4
+//     Range: bytes=0-4095             → 206, accept-ranges: bytes,
+//                                       content-range: …/2550026554
+//     ושני האטומים הראשונים: ftyp(32) ואז moov(5,212,646) ← faststart אמיתי
 //
-//     GET /fs/-1003936100530/1914          → 200 text/html  3947B  ← דף הבית
-//     GET /stream/-1003936100530/1914      → 200 video/mp4
-//     GET /vh/-1003936100530/1914/index.m3u8 → 200 application/vnd.apple.mpegurl
+// **אבל ‎d.url‎ עדיין אינו היעד הנכון כאן.** ‎resolveFixSrc‎ נקראת כשחסר
+// **קול**, ו-‎/fs‎ הוא אותו קובץ בדיוק עם אותם קודקים — רק עם ה-‎moov‎
+// מקדימה. הוא לא יתקן קול שהמכשיר לא מפענח, והמעבר אליו היה עולה
+// בניה מחדש של הנגן בלי שום תועלת.
 //
-// כלומר ExoPlayer קיבל **דף HTML** והחזיר, בצדק גמור,
-// ‎ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED‎ (3003). זה מה שהצופה צילם:
+// היעד לתיקון קול הוא ‎/vh‎, שממיר את הקול בשרת. מהסשן של השרת:
+// "native_ok קיים רק עבור MKV/WebM. עבור MP4 הקובע הוא audio_ok" —
+// ו-‎/vh‎ בנוי מה-‎moov‎ של MP4 ולכן מסרב ל-MKV ("אין ftyp"). מכאן
+// החלוקה: MP4 → ‎/vh‎, וכל השאר → ‎d.url‎, שהוא היעד היחיד שם.
 //
-//     הנגן הראשי ויתר ([fs] 3003 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
-//
-// ותווית המסלול ‎[fs]‎ היא שחשפה את זה — בלעדיה ההודעה הייתה "מכולה לא
-// נתמכת" על קובץ MP4 תקין, וזה היה נראה כמו תקלה בקובץ.
-//
-// ‎audioFixSrc‎ בונה ‎/vh‎, שעובד. לכן ‎d.url‎ מתקבל רק כשהוא מסלול חי;
-// כתובת ‎/fs‎ נדחית ונופלים ל-‎/vh‎ — שזה בדיוק מה שהיה קורה אילו השרת
-// לא היה מחזיר כלום.
-//
-// כשהניתוב של ‎/fs‎ יתוקן בשרת, מספיק למחוק את הפונקציה הזאת.
-function liveRoute(url) {
-  if (!url) return null;
-  return /\/fs\//.test(String(url)) ? null : url;
-}
-
 async function resolveFixSrc(src) {
   const info = vodInfoSrc(src);
-  const fallback = audioFixSrc(src);
+  const fallback = audioFixSrc(src);   // /vh — המרת קול בשרת
   if (!info) return fallback;
   try {
     const d = await fetchVodInfo(info);
-    return liveRoute(d && d.url) || fallback;
+    if (!d) return fallback;
+    // [FS_IS_ROUTED_NOW] ב-MP4 ‎d.url‎ היא ‎/fs‎ — אותם קודקים, ולכן
+    // היא לא מתקנת קול. ‎/vh‎ כן.
+    if (d.kind === 'mp4' && fallback) return fallback;
+    return d.url || fallback;
   } catch (_) {
     return fallback;
   }
@@ -1626,30 +1625,30 @@ export default function PlayerScreen({route, navigation}) {
           // ראה [AVI_IS_OPENDML]. זו לא העדפה אלא מגבלה מוכחת של
           // AviExtractor ב-Media3 1.3.1, ובלי הניתוב הזה הסרט פשוט
           // נעצר באמצע בלי שאף אחד ידווח על כך.
-          // [SERVER_HANDS_BACK_A_DEAD_ROUTE] גם כאן — ‎/fs‎ מחזיר דף HTML.
-          if (liveRoute(d.url) && d.kind === 'hls' && d.container &&
+          if (d.url && d.kind === 'hls' && d.container &&
               DEVICE_CANT_OPEN.includes(d.container)) {
             // [AVI_WAIT_FOR_THE_CUT] הניגון כבר רץ — לא נוגעים בו.
             // הכתובת מחכה בצד עד שהקובץ ייגמר מוקדם, אם ייגמר.
             if ((progressRef.current.position || 0) > EARLY_END_MOVED_S) {
-              pendingVtRef.current = liveRoute(d.url);
+              pendingVtRef.current = d.url;
               return;
             }
             setNativeAudio(null);
-            setVtFix({src: liveRoute(d.url), at: VT_AT});
+            setVtFix({src: d.url, at: VT_AT});
             setWvKey(k => k + 1);
             return;
           }
           // המרה **רק** כשהשרת אומר במפורש שהקול לא מפוענח כאן.
           // native_ok חסר (שרת ישן, או קובץ שלא ניתן לברר) → לא נוגעים:
           // עדיף ניגון מקומי שאולי אילם מקובץ שלא מתנגן בכלל.
-          // [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/fs‎ אינו מסלול, ולכן אינו תשובה.
-          if (d.native_ok !== false || !liveRoute(d.url)) return;
+          // [FS_IS_ROUTED_NOW] ‎native_ok‎ חוזר רק ל-MKV/WebM, ושם ‎/vh‎
+          // מסרב ("אין ftyp") — ‎d.url‎ הוא היעד היחיד.
+          if (d.native_ok !== false || !d.url) return;
           // ממשיכים מהמקום שבו הצופה נמצא עכשיו, לא מההתחלה.
           const at = Math.max(progressRef.current.position || 0, resumeAt || 0);
           rememberSilent(movie);
           setNativeAudio(null);
-          setAudioFix({src: liveRoute(d.url), at});
+          setAudioFix({src: d.url, at});
           setWvKey(k => k + 1);
         })
         .catch(() => {});
