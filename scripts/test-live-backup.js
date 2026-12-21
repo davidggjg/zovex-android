@@ -262,16 +262,22 @@ t('גם הבדיקה שבתוך ה-HTML תוקנה',
   /else if\(t<lastPos-0\.15\)\{lastPos=t;\}/.test(read('src/screens/PlayerScreen.js')),
   'שלוש הגדרות ל"מת" חייבות להישאר זהות');
 
+// ── [AN_ERROR_MID_CHANNEL_IS_NOT_A_DEAD_SOURCE] ──────────────────────
+// חלון השגיאה הוא בשביל מקור **מת** — כזה שזורק שגיאה לפני שהציג ולו
+// פריים אחד. אחרי שהערוץ כבר ניגן יש ראיה שהוא עובד, ושם מי שמחליט על
+// מוות הוא שעון התקיעה (20 שניות בלי תזוזה), לא שלוש שניות של משיכת
+// מקטע. דווח עם צילום מסך של ההודעה על גבי תמונה שמתנגנת.
 {
   const b = watch();
   b.clock = 1000; b.w.position(0);
-  b.clock = 2000; b.w.position(1.0);
+  b.clock = 2000; b.w.position(1.0);   // ← הערוץ ניגן: moved = true
   b.clock = 5000; b.w.error();
-  b.to(5000 + LIVE_ERR_MS - 500);
-  t('שגיאה — עוד לא מחליפים לפני 3 שניות', b.reason === null,
-    'ExoPlayer זורק שגיאות רשת חולפות שהוא מתאושש מהן בעצמו');
-  b.to(5000 + LIVE_ERR_MS);
-  t('שגיאה שנמשכת — מחליפים', b.reason === 'error');
+  b.to(5000 + LIVE_ERR_MS + 2000);
+  t('שגיאה אחרי שהערוץ ניגן — לא מחליפים', b.reason === null,
+    'משיכת המקטע הבא אינה מקור מת');
+  // וכשהניגון חוזר, השגיאה נסגרת לגמרי
+  b.clock = 9000; b.w.position(2.0); b.w.tick();
+  t('ניגון שחוזר סוגר את חלון השגיאה', b.reason === null && b.w.state.errAt === 0);
 }
 
 {
@@ -322,10 +328,10 @@ t('גם הבדיקה שבתוך ה-HTML תוקנה',
 }
 
 {
-  // שגיאה גוברת על עצירה: נבדקת לפניה בכוונה.
+  // שגיאה גוברת על עצירה: נבדקת לפניה בכוונה. רלוונטי בשלב שלפני
+  // הניגון — עצירה שם אינה תירוץ למקור שזורק שגיאות.
   const b = watch();
   b.clock = 1000; b.w.position(0);
-  b.clock = 2000; b.w.position(1.0);
   b.clock = 3000; b.w.paused(true);
   b.clock = 4000; b.w.error();
   b.to(4000 + LIVE_ERR_MS);
@@ -412,7 +418,7 @@ t('ולפני כן הוא מעביר לנגן הנייטיבי  [BROWSER_FIRST_F
 t('הדגימה הראשונה רושמת בלבד גם שם',
   /if\(!seen\)\{seen=true;lastPos=t;\}\s*\n\s*else if\(t>lastPos\+0\.15\)/.test(ps));
 t('שלושת התנאים זהים',
-  /if\(errAt&&now-errAt>=LF_ERR_MS\)reason='error';/.test(ps) &&
+  /if\(!moved&&errAt&&now-errAt>=LF_ERR_MS\)reason='error';/.test(ps) &&
   /else if\(!moved&&now-startedAt>=LF_START_MS\)reason='start';/.test(ps) &&
   /else if\(moved&&now-lastMoveAt>=LF_STALL_MS\)reason='stall';/.test(ps));
 t('הקבועים מגיעים מהמודול ולא משוכפלים',

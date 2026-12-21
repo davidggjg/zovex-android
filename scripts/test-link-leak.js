@@ -180,5 +180,75 @@ ok(/\/\\\.\(\?:ts\|mpeg\|mpg\|mkv\|avi\|webm\)/.test(lsSrc.replace(/\\/g, '\\\\'
 ok(lsSrc.indexOf('return [{url: u}, {url: u, type: \'m3u8\'}];') > 0,
    '.ts מנוסה קודם כזרם ישיר (progressive) ורק אחר כך כ-HLS');
 
+// ── 7. [A_MISSED_SEGMENT_IS_NOT_A_DEAD_CHANNEL] ────────────────────────
+// דווח: "כל דקה תקיעה של כמה שניות ואז זה ממשיך — זה לא שהמקור לא
+// עובד, זה פשוט שהמקור צריך להוריד עוד קובץ".
+console.log('7. מקטע שלא ירד אינו ערוץ מת');
+const psRaw = read('src/screens/PlayerScreen.js');
+const hlsErr = psRaw.match(/hls\.on\(Hls\.Events\.ERROR[\s\S]*?\n    \}\);/);
+ok(!!hlsErr, 'מטפל השגיאות של hls.js נמצא');
+if (hlsErr) {
+  const h = hlsErr[0];
+  ok(/Hls\.ErrorTypes\.NETWORK_ERROR/.test(h), 'שגיאת רשת מטופלת במפורש');
+  ok(/hls\.startLoad\(\)/.test(h), 'ומתאוששים ממנה עם startLoad — מה שהספרייה מגדירה');
+  ok(/hls\.recoverMediaError\(\)/.test(h), 'שגיאת פענוח עדיין מתאוששת כמקודם');
+  ok(h.indexOf('NETWORK_ERROR') < h.indexOf("playFailed('hls '+code)"),
+     'ההתאוששות קודמת לכישלון — אחרת אף פעם לא מגיעים אליה');
+  ok(/_netN<4/.test(h), 'יש תקרה למספר ההתאוששויות');
+  ok(/_p-_netPos>30/.test(h) && /_netN=0/.test(h) && /_recovered=0/.test(h),
+     'שני המונים מתאפסים אחרי 30 שניות ניגון רצוף — ערב שלם לא מגיע לתקרה');
+  ok(h.indexOf('_netPos>=0&&_p-_netPos>30') < h.indexOf('_netN<4'),
+     'האיפוס נבדק לפני התקרה, אחרת הוא לא מועיל');
+}
+
+// ── 8. [AN_ERROR_MID_CHANNEL_IS_NOT_A_DEAD_SOURCE] ─────────────────────
+console.log('8. שגיאה על ערוץ שכבר ניגן לא מחליפה מקור');
+const lfSrc = read('src/utils/liveFailover.js');
+ok(/if \(!state\.moved && state\.errAt && t - state\.errAt >= LIVE_ERR_MS\)/.test(lfSrc),
+   'חלון השגיאה מוגבל לשלב שלפני הניגון');
+ok(/if\(!moved&&errAt&&now-errAt>=LF_ERR_MS\)/.test(psRaw),
+   'ואותו גידור בדיוק גם בתוך הדף — שלוש ההגדרות חייבות להישאר זהות');
+ok(/export const LIVE_STALL_MS = 20000;/.test(lfSrc),
+   'שעון התקיעה נשאר 20 שניות — הוא זה שמחליט על מוות אחרי שניגן');
+
+// מריצים את מכונת המצבים עצמה על התרחיש שצולם
+{
+  const mk = lfSrc.match(/export function createLiveWatch\(\{[\s\S]*?\n\}/);
+  const consts = (lfSrc.match(/^export const LIVE_\w+ = \d+;/gm) || [])
+    .join('\n').replace(/^export /gm, '');
+  const eps = lfSrc.match(/const MOVE_EPS = [\d.]+;/);
+  ok(!!mk && !!eps, 'createLiveWatch נמצאה');
+  if (mk && eps) {
+    const make = new Function(
+      consts + '\n' + eps[0] + '\n' + mk[0].replace('export ', '') +
+      '\nreturn createLiveWatch;')();
+    let clock = 0, reason = null;
+    const w = make({now: () => clock, onFail: r => { reason = r; }});
+    clock = 1000; w.position(0);
+    clock = 2000; w.position(1.0);          // הערוץ מנגן
+    clock = 5000; w.error();                // המקטע הבא לא ירד
+    for (let c = 6000; c <= 20000; c += 1000) { clock = c; w.tick(); }
+    ok(reason === null, 'התרחיש שצולם: 15 שניות אחרי השגיאה — עדיין לא מחליפים');
+    clock = 21000; w.position(2.0); w.tick();
+    ok(reason === null && w.state.errAt === 0, 'והניגון שחזר סגר את החלון');
+
+    // ומנגד: מקור שבאמת מת עדיין מזוהה
+    let c2 = 0, r2 = null;
+    const w2 = make({now: () => c2, onFail: r => { r2 = r; }});
+    c2 = 1000; w2.position(0);
+    c2 = 2000; w2.error();
+    for (let c = 3000; c <= 2000 + 3000; c += 500) { c2 = c; w2.tick(); }
+    ok(r2 === 'error', 'מקור שזורק שגיאה לפני שהציג תמונה — עדיין מוחלף מהר');
+
+    // ומקור שניגן ואז קפא באמת
+    let c3 = 0, r3 = null;
+    const w3 = make({now: () => c3, onFail: r => { r3 = r; }});
+    c3 = 1000; w3.position(0);
+    c3 = 2000; w3.position(1.0);
+    for (let c = 3000; c <= 2000 + 20000 + 1000; c += 1000) { c3 = c; w3.position(1.0); w3.tick(); }
+    ok(r3 === 'stall', 'ערוץ שניגן וקפא 20 שניות — עדיין מוחלף');
+  }
+}
+
 console.log(`\n${pass} עברו, ${fail} נכשלו`);
 process.exit(fail ? 1 : 0);

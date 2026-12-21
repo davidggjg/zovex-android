@@ -1279,6 +1279,9 @@ if(IS_HLS){
       levelLoadingTimeOut:35000,levelLoadingMaxRetry:4,
       fragLoadingTimeOut:40000,fragLoadingMaxRetry:6});
     var _gone=false,_ungate=null,_recovered=0;
+    // [A_MISSED_SEGMENT_IS_NOT_A_DEAD_CHANNEL] מונה התאוששויות הרשת
+    // והמיקום שבו הייתה האחרונה — ראה ההערה בתוך מטפל השגיאות.
+    var _netN=0,_netPos=-1;
     function drop(code){
       if(_gone)return;_gone=true;
       if(_ungate)_ungate();
@@ -1299,11 +1302,33 @@ if(IS_HLS){
       if(!d.fatal)return;
       var code=d.type+'/'+d.details+(d.reason?' '+d.reason:'');
       if(_started(v)){
-        // כבר ניגן — נפילה באמצע צפייה. להחליף מנוע כאן זה לקטוע את
-        // הצופה; hls.js יודע להתאושש משגיאת פענוח בכוחות עצמו, וזה מה
-        // ש-israel-tv-plus עושה (שני ניסיונות ואז ויתור).
+        // ── [A_MISSED_SEGMENT_IS_NOT_A_DEAD_CHANNEL] ────────────────
+        //
+        // כבר ניגן — נפילה באמצע צפייה. דווח: "כל דקה תקיעה של כמה
+        // שניות, ואז זה ממשיך. זה לא שהמקור לא עובד, זה פשוט שהמקור
+        // צריך להוריד עוד קובץ. במלא תוכנות וידאו זה לא קרה לי ככה."
+        //
+        // האבחנה נכונה, וזה בדיוק מה שהיה חסר כאן. שגיאת **פענוח**
+        // קיבלה התאוששות (‎recoverMediaError‎), אבל שגיאת **רשת** —
+        // כלומר המקטע הבא לא ירד — הלכה ישר ל-‎playFailed‎, בלי ניסיון
+        // אחד. ומשם: חלון שלוש השניות של ‎[LIVE_FAILOVER]‎ נפתח, המקור
+        // הוכרז מת, והנגן נטען מחדש על מקור אחר — על ערוץ שמנגן מצוין.
+        //
+        // ‎hls.startLoad()‎ היא ההתאוששות שהספרייה עצמה מגדירה לשגיאת
+        // רשת קטלנית: היא חוזרת למשוך מהמקום הנוכחי בלי לבנות מחדש
+        // כלום. זה מה שעושים הנגנים ש"אצלם זה לא קרה".
+        //
+        // המונים מתאפסים אחרי 30 שניות של ניגון רצוף, בדיוק כמו
+        // ‎ioRetries‎ בנגן הנייטיבי: בלי זה, ערב שלם של צפייה היה מגיע
+        // לתקרה וקורס על הגמגום הרביעי, גם אם הוא קרה שעה אחרי השלישי.
+        var _p=0;try{_p=v.currentTime||0;}catch(e){}
+        if(_netPos>=0&&_p-_netPos>30){_netN=0;_recovered=0;}
+        if(d.type===Hls.ErrorTypes.NETWORK_ERROR&&_netN<4){
+          _netN++;_netPos=_p;
+          try{hls.startLoad();return;}catch(e){}
+        }
         if(d.type===Hls.ErrorTypes.MEDIA_ERROR&&_recovered<2){
-          _recovered++;
+          _recovered++;_netPos=_p;
           try{hls.recoverMediaError();return;}catch(e){}
         }
         loader.style.display='none';
@@ -1396,7 +1421,9 @@ if(IS_LIVE&&LIVE_MULTI){(function(){
     // עצירה מכוונת אינה תקיעה.
     if(moved&&vid&&vid.paused)lastMoveAt=now;
     var reason=null;
-    if(errAt&&now-errAt>=LF_ERR_MS)reason='error';
+    // [AN_ERROR_MID_CHANNEL_IS_NOT_A_DEAD_SOURCE] רק לפני שהערוץ ניגן.
+    // ההערה המלאה ב-src/utils/liveFailover.js.
+    if(!moved&&errAt&&now-errAt>=LF_ERR_MS)reason='error';
     else if(!moved&&now-startedAt>=LF_START_MS)reason='start';
     else if(moved&&now-lastMoveAt>=LF_STALL_MS)reason='stall';
     if(!reason)return;
