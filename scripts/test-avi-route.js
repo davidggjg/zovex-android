@@ -51,19 +51,36 @@ const np = read('src/components/NativePlayer.js');
 // ── הבאג עצמו ────────────────────────────────────────────────────────────
 console.log('\n1. הנגן מקבל /stream, לא /fs');
 
-t('הנגן בטלפון מקבל src כמו שהוא',
-  /\[FS_IS_NOT_ROUTED\] ‎src‎ ולא ‎fsSrc\(src\)‎[\s\S]{0,40}src=\{src\}/.test(ps),
-  '/fs מחזיר את דף הבית של האתר, לא וידאו');
-t('גם מסלול תיקון-הקול בטלוויזיה',
-  !/src=\{\(nativeAudio && fsSrc\(src\)\) \|\| src\}/.test(ps));
-// ספירה על הקוד בלבד: ההערה שליד הנגן מזכירה את fsSrc בשמה, וזה בסדר.
+// ── [FS_IS_ROUTED_AND_PRIMARY] הטענות האלה התהפכו ──────────────────────
+// ‎/fs‎ היה מנותק כי הוא לא היה מנותב ב-nginx והחזיר את דף הבית של
+// האתר. הניתוב נפתח, נמדד (206 video/mp4, Range נתמך, moov בבית 32),
+// והוא עכשיו המקור הראשי לסרטים. מה שנשמר מהבדיקה הישנה: שהוא חל
+// **רק** על ‎/stream/<צאט>/<הודעה>‎ ולא נוגע בשאר המסלולים.
 const code = ps.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-t('אין אף קריאה חיה ל-fsSrc',
-  (code.match(/fsSrc\(/g) || []).length === 1,
-  'נשארת רק ההגדרה עצמה; כל שימוש בה מחזיר HTML');
-t('fsSrc לא נמחקה', /^function fsSrc\(src\) \{/m.test(ps),
-  'כשייפתח ניתוב ל-/fs בשרת היא שווה את ההחזרה');
-t('הסיבה תועדה ליד הפונקציה', /FS_IS_NOT_ROUTED/.test(ps));
+t('שני הנגנים מוגשים דרך /fs',
+  (code.match(/src=\{fsSrc\(src\) \|\| src\}/g) || []).length === 2,
+  'נגן הטלפון ונגן הטלוויזיה');
+t('fsSrc מחזירה null על כל מה שאינו /stream',
+  (() => {
+    const m = ps.match(/function fsSrc\(src\) \{[\s\S]*?\n\}/);
+    if (!m) return false;
+    // eslint-disable-next-line no-new-func
+    const f = new Function(m[0] + '\nreturn fsSrc;')();
+    const base = 'https://zovex.duckdns.org';
+    return f(`${base}/stream/-100/1914?exp=1&sig=a`) === `${base}/fs/-100/1914?exp=1&sig=a`
+        && f(`${base}/stream/-100/1914`) === `${base}/fs/-100/1914`
+        && f(`${base}/vh/-100/1914/index.m3u8`) === null
+        && f(`${base}/vt/-100/1914/index.m3u8`) === null
+        && f('http://127.0.0.1:8080/abc') === null
+        && f('http://panel.example/live/u/p/1.ts') === null
+        && f('') === null && f(null) === null;
+  })(),
+  'תיקון קול, המרה, שידור חי והורדה מקומית עוברים כמות שהם');
+t('הסיבה והמדידה תועדו ליד הפונקציה', /FS_IS_ROUTED_AND_PRIMARY/.test(ps));
+t('וגם ההיסטוריה של למה זה היה מנותק', /FS_IS_NOT_ROUTED/.test(ps),
+  'כדי שלא ינותק שוב בלי לדעת מה נבדק');
+t('מתועד מה עוד לא נבדק', /Range באמצע הקובץ/.test(ps),
+  'קפיצה באמצע סרט היא החשוד הראשון אם משהו יישבר');
 t('המדידה עצמה תועדה',
   /GET \/fs\/-1003936100530\/7170\s+→ 200\s+text\/html/.test(ps),
   'בלי המספרים זה נראה כמו ניחוש, וזה לא היה ניחוש');

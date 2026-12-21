@@ -277,9 +277,35 @@ const EARLY_END_MOVED_S = 1;
 // יגררו המרה מיותרת.
 const EARLY_END_GAP_S = 120;
 
-// ── [FS_IS_NOT_ROUTED] מנותק. אל תחזיר את זה לשימוש בלי לבדוק בשרת ──────
+// ── [FS_IS_ROUTED_AND_PRIMARY] מופעל. ההיסטוריה שמתחת נשמרת בכוונה ──────
 //
-// הרעיון נכון: אותו קובץ, עם ה-moov בהתחלה. השרת מדווח moov_at_end=true
+// ‎/fs‎ נותב בשרת, נמדד, והוא עכשיו המקור הראשי לסרטים. מה שנמדד מול
+// השרת החי אחרי התיקון, עם כתובת חתומה מ-‎/vodinfo‎:
+//
+//     GET /fs/…  בלי חתימה      → 403 application/json   (מגיע ל-API)
+//     GET /fs/…  חתומה          → 206 video/mp4
+//     Range: bytes=0-4095       → 206, accept-ranges: bytes,
+//                                  content-range: bytes 0-4095/2550026554
+//     הבתים הראשונים            → ftyp(32) ואז moov(5,212,646) ב-32
+//     אותו קובץ דרך /stream     → ftyp → free → mdat
+//
+// כלומר ‎/fs‎ הוא faststart אמיתי: טבלת האינדקס בהתחלה במקום בסוף.
+// החיסכון הנמדד הוא סיבוב רשת אחד, בערך 1.8 שניות על קובץ של 2.5GB —
+// לא ארבע שניות, ולא "פי כמה". זה מה שיש.
+//
+// מה שעדיין לא נבדק: Range באמצע הקובץ. נבדק רק מהתחלה (0-4095),
+// והשרת החזיר את האורך המלא ב-content-range, מה שאומר שהוא מכיר את
+// הקובץ כולו. אם קפיצה באמצע סרט תתחיל לעשות בעיות — זה החשוד הראשון,
+// וההחזרה היא שורה אחת: ‎src={src}‎ במקום ‎src={fsSrc(src) || src}‎.
+//
+// למה זה בטוח למסלולים האחרים: הביטוי דורש ‎/stream/<צאט>/<הודעה>‎.
+// ‎/vh‎ (תיקון קול), ‎/vt‎ (המרה), שידור חי והורדה מקומית כולם לא
+// מתאימים לו, ולכן ‎fsSrc‎ מחזיר עליהם null והכתובת עוברת כמות שהיא.
+//
+// ── ההיסטוריה: למה זה היה מנותק [FS_IS_NOT_ROUTED] ─────────────────────
+//
+// הרעיון היה נכון מלכתחילה: אותו קובץ, עם ה-moov בהתחלה. השרת מדווח
+// moov_at_end=true
 // על קבצים של 1.65GB, כלומר טבלת האינדקס בסוף ונגן שמתחיל לנגן חייב
 // קודם למשוך את הזנב. ‎/fs‎ מגיש כותרת בנויה מראש וחוסך את הסיבוב.
 //
@@ -306,10 +332,7 @@ const EARLY_END_GAP_S = 120;
 // וזה מסביר את ההוכחה של דוד: VLC פתח את אותו פריט מ-‎/stream‎ והציג
 // מיד 1:34:20 וניגן. הקובץ תקין, השרת תקין — הכתובת שהעברנו לא הייתה.
 //
-// הפונקציה נשארת כאן ולא נמחקת: כשייפתח ניתוב ל-‎/fs‎ בשרת (ראה
-// server/PROMPT_VT_SEEK.md) היא שווה את ההחזרה, ואז עם בדיקה אמיתית
-// שהיא מחזירה וידאו ולא HTML.
-// eslint-disable-next-line no-unused-vars
+// הניתוב נפתח, הבדיקה נעשתה, והפונקציה חזרה לשימוש.
 function fsSrc(src) {
   if (!src) return null;
   const m = String(src).match(/^(.*)\/stream\/(-?\d+)\/(\d+)(\?.*)?$/);
@@ -1727,6 +1750,10 @@ export default function PlayerScreen({route, navigation}) {
   // כמה סיבובים מלאים על רשימת המקורות כבר נעשו — ‎[BROWSER_FIRST_FOR_LIVE]‎.
   const liveRoundRef = useRef(0);
 
+  // [SAY_WHY_IT_SWITCHED] הסיבה האחרונה שהתקבלה משומר-הזמן, כדי
+  // שההודעה על המסך תגיד מי משלושת התנאים הפעיל אותה. ראה ההערה
+  // המלאה ליד switchMessage ב-utils/liveFailover.js.
+  const liveReasonRef = useRef('');
   const advanceLiveSource = useCallback(() => {
     if (!liveMulti || liveDoneRef.current) return false;
     const n = liveSources.length;
@@ -1764,7 +1791,7 @@ export default function PlayerScreen({route, navigation}) {
     setLiveIdx(idx);
     // ה-WebView נטען מחדש; לנגנים הנייטיביים ה-key כולל את liveIdx.
     setWvKey(k => k + 1);
-    setLiveToast(switchMessage(idx, n));
+    setLiveToast(switchMessage(idx, n, liveReasonRef.current));
     if (liveToastTimer.current) clearTimeout(liveToastTimer.current);
     liveToastTimer.current = setTimeout(() => setLiveToast(''), LIVE_TOAST_MS);
     return true;
@@ -2170,6 +2197,7 @@ export default function PlayerScreen({route, navigation}) {
     // [BROWSER_FIRST_FOR_LIVE] בטלפון מנוע הדפדפן כבר רץ ראשון, ולכן
     // כשמגיעים לכאן הנגן הנייטיבי הוא האחרון בשרשרת המנועים —
     // מה שנותר הוא מקור אחר, ואז ויתור.
+    liveReasonRef.current = reason || '';
     if (!advanceLiveSource()) liveGiveUp(reason);
   };
   // ‎isLive‎ ולא ‎liveMulti‎: מאז [ENGINE_BEFORE_SOURCE] השומר הזה משרת
@@ -2376,8 +2404,10 @@ export default function PlayerScreen({route, navigation}) {
           // ה-source. לערוץ עם מקור אחד הערך קבוע 0 ולכן ה-key לא זז.
           key={`${audioFix ? 'native-ours-vh' : vtFix ? 'native-ours-vt'
                : nativeAudio ? 'native-ours-audiofix' : 'native-ours'}:${liveIdx}`}
-          // [FS_IS_NOT_ROUTED] ‎src‎ ולא ‎fsSrc(src)‎. ראה ההערה על fsSrc.
-          src={src}
+          // [FS_IS_ROUTED_AND_PRIMARY] כתובת ‎/stream‎ של סרט מוגשת דרך
+          // ‎/fs‎ — אותו קובץ עם ה-moov בהתחלה, סיבוב רשת אחד פחות.
+          // כל מה שאינו ‎/stream/<צאט>/<הודעה>‎ עובר כמות שהוא.
+          src={fsSrc(src) || src}
           title={movie.title}
           subtitle={episodeLabel}
           poster={movie.poster_url || ''}
@@ -2515,9 +2545,9 @@ export default function PlayerScreen({route, navigation}) {
           // המסך הזה הוא מה שהטלוויזיה מריצה.
           key={`${audioFix ? 'native-vh' : vtFix ? 'native-vt'
                : nativeAudio ? 'native-audiofix' : 'native'}:${liveIdx}`}
-          // היה: במסלול תיקון-הקול מגישים דרך ‎/fs‎. אבל ‎/fs‎ אינו מנותב
-          // ב-nginx ומחזיר את דף הבית של האתר — ראה [FS_IS_NOT_ROUTED].
-          src={src}
+          // [FS_IS_ROUTED_AND_PRIMARY] כמו בנגן הטלפון. תיקון הקול לא
+          // מגיע לכאן דרך ‎/fs‎ — שם הכתובת כבר ‎/vh‎, ו-fsSrc מחזיר null.
+          src={fsSrc(src) || src}
           isLive={isLive}
           startTime={audioFix ? audioFix.at
                    : vtFix ? vtFix.at

@@ -369,7 +369,7 @@ t('המקור הראשון עובר במסלול הישן',
 t('עוצרים אחרי maxSwitches', /if \(next > maxSwitches\(n\)\) \{ liveDoneRef\.current = true; return false; \}/.test(ps));
 t('המחזוריות: מודולו אורך הרשימה', /const idx = next % n;/.test(ps));
 t('ההודעה מוצגת ונעלמת לבד',
-  /setLiveToast\(switchMessage\(idx, n\)\)/.test(ps) &&
+  /setLiveToast\(switchMessage\(idx, n, liveReasonRef\.current\)\)/.test(ps) &&
   /setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps));
 t('והיא מצוירת מעל הנגן', /<View style=\{styles\.liveSwitch\} pointerEvents="none">/.test(ps));
 t('בלי לחסום לחיצות', /liveSwitch: \{[\s\S]{0,120}zIndex: 95/.test(ps));
