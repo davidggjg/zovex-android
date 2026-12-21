@@ -9,12 +9,39 @@ android {
     namespace "com.zovexapp"
     compileSdk rootProject.ext.compileSdkVersion
 
+    // ── [SO_FILES_ARE_STORED_RAW] דחיסת הספריות הנייטיביות ───────────────
+    //
+    // מאז AGP 4.2 ברירת המחדל היא לאחסן קובצי ‎.so‎ ב-APK **בלי דחיסה**
+    // ומיושרים לדף זיכרון, כדי שהמערכת תמפה אותם ישירות מתוך ה-APK בלי
+    // לחלץ. זה טוב לזיכרון ולזמן העלייה, והמחיר הוא גודל ה-APK.
+    //
+    // נמדד על 1.0.135, הבנייה הראשונה עם libVLC:
+    //
+    //     lib/arm64-v8a/libvlc.so     41.1MB  (מאוחסן גולמי)
+    //     lib/armeabi-v7a/libvlc.so   37.3MB  (מאוחסן גולמי)
+    //     ------------------------------------------------
+    //     APK                        115.3MB
+    //
+    // כלומר ההערכה שנבנתה על הגודל הדחוס בתוך ה-AAR (19.3MB ל-arm64)
+    // הייתה נמוכה פי שניים מהמציאות. היעד הוא 85MB, ולכן מחזירים דחיסה:
+    // ה-APK יורד לסביבות 60MB.
+    //
+    // המחיר, ובמפורש: עם דחיסה המתקין **מחלץ** את הספריות לאחסון המכשיר,
+    // ולכן ההתקנה איטית יותר ותופסת יותר מקום בדיסק מאשר APK גדול שממופה
+    // במקום. כאן זה השיקול הנכון — ההורדה וההתקנה הן הצוואר, ודווח על
+    // התקנות שנכשלות בסטרימר של הטלוויזיה.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     defaultConfig {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 137
-        versionName "1.0.135"
+        versionCode 138
+        versionName "1.0.136"
 
         // ── הסוד של zv-auth ───────────────────────────────────────────
         // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא
