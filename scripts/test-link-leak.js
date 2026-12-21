@@ -250,5 +250,30 @@ ok(/export const LIVE_STALL_MS = 20000;/.test(lfSrc),
   }
 }
 
+// ── 9. [TS_FLAGS] הדגלים שמאפשרים ל-ExoPlayer לפתוח זרמי IPTV ─────────
+// דווח: הערוץ מתנגן, ואז כל כמה שניות קפיצה לספינר "מתחבר לערוץ…"
+// לשתי שניות וחזרה. מדריך פתרון התקלות של Media3 אומר שזרם MPEG-TS
+// בלי AUD או בלי IDR keyframe גורם ל-ExoPlayer להיראות תקוע בטעינה,
+// ושני הדגלים האלה הם הפתרון שהוא מורה עליו.
+console.log('9. דגלי ה-TS של ExoPlayer');
+const sh = read('scripts/exoplayer-ts-flags.sh');
+ok(/FLAG_ALLOW_NON_IDR_KEYFRAMES/.test(sh), 'הדגל לפריים שאינו IDR');
+ok(/FLAG_DETECT_ACCESS_UNITS/.test(sh), 'והדגל לזיהוי גבולות פריים');
+ok(/setTsExtractorFlags/.test(sh), 'דרך setTsExtractorFlags');
+ok(/mediaDataSourceFactory, zovexExtractors\(\)/.test(sh)
+   && (sh.match(/zovexExtractors\(\)/g) || []).length >= 3,
+   'ומוזרקים לשתי הבניות, כי react-native-video לא חושף אותם');
+ok(/developer\.android\.com\/media\/media3\/exoplayer\/troubleshooting/.test(sh),
+   'המקור הרשמי מצוטט בקובץ, כדי שלא ייחשב ניחוש');
+ok(/עיוות חזותי/.test(sh), 'והמחיר מתועד: עיוות קצר בתחילת ניגון ואחרי קפיצה');
+ok(/ZOVEX_TS_FLAGS/.test(sh) && /כבר מתוקן/.test(sh),
+   'הטלאי מזהה את עצמו ולא מוחל פעמיים');
+ok(/::warning::/.test(sh) && /exit 0/.test(sh),
+   'ושינוי בחבילה מזהיר ולא מפיל את הבנייה');
+const wf = read('.github/workflows/build-apk.yml');
+ok(/bash scripts\/exoplayer-ts-flags\.sh/.test(wf), 'רשום ב-CI');
+ok(wf.indexOf('exoplayer-http-timeouts.sh') < wf.indexOf('exoplayer-ts-flags.sh'),
+   'ואחרי npm install, כמו שאר הטלאים');
+
 console.log(`\n${pass} עברו, ${fail} נכשלו`);
 process.exit(fail ? 1 : 0);
