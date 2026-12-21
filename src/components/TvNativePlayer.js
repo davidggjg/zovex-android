@@ -40,6 +40,12 @@ export default function TvNativePlayer({
   const isHls = isLive || /\.m3u8|Manifest\.ism/i.test(src || '');
   // הדרך הנוכחית מתוך streamVariants; מתקדמת בכשל.
   const [variant, setVariant] = useState(0);
+  // [TV_EXACT_HANDOVER] מיקום מאושר אחרון: שגיאה באמצע סרט לא
+  // מחזירה לנקודת הכניסה, ובאפרינג אינו "הצופה עצר".
+  const posRef = useRef(startTime || 0);
+  const everReadyRef = useRef(false);
+  const bufferingRef = useRef(false);
+  const pauseCheckRef = useRef(null);
   // ── [TV_PICTURE_SIZE] ────────────────────────────────────────────────
   // מסך שחותך את השוליים (overscan) בולע כתוביות צרובות בתחתית הפריים.
   // ההקטנה היא של *תצוגת* הנגן בלבד — ‎resizeMode‎ נשאר contain, ולכן
@@ -81,19 +87,27 @@ export default function TvNativePlayer({
           // הממסר איטי: נמדד 0.7–3s ל-playlist ועוד 1.6–3.7s למקטע של 6 שניות.
           // עם ברירת המחדל אין מרווח ביטחון וכל עיכוב מרוקן את הבאפר — זה מה
           // שנראה כ"מסתובב הרבה". כמה ניסיונות חוזרים מונעים נפילה על תקלה אחת.
-          extra: {minLoadRetryCount: 6},
-        }) || {uri: curUrl, minLoadRetryCount: 6}}
+          extra: {minLoadRetryCount: 3},
+        }) || {uri: curUrl, minLoadRetryCount: 3}}
         // הבאפר המוגדל שייך ל-HLS/שידור חי בלבד. בגרסה קודמת הוא הוחל על כל
         // ניגון נייטיבי, וזה שבר את הסרטים: 90 שניות של 1080p הן עשרות MB
         // שהטלוויזיה צריכה להחזיק ולמלא לפני שמתחילה — ולכן "שידורים חיים
         // עובדים אבל תכנים מסתובבים". לקובץ שלם משאירים את ברירת המחדל של
         // ExoPlayer, שמכוילת בדיוק למקרה הזה.
         bufferConfig={isHls ? {
-          minBufferMs: 15000,
+          // [PROVEN_LIVE_BUFFER] כמו בטלפון ובנגן העצמאי.
+          minBufferMs: 50000,
           maxBufferMs: 50000,
           bufferForPlaybackMs: 2500,
           bufferForPlaybackAfterRebufferMs: 5000,
-        } : undefined}
+        } : {
+          // [VOD_BUFFER_EXPLICIT] גם סרטים בטלוויזיה מקבלים באפר
+          // נבחר, לא ברירת מחדל.
+          minBufferMs: 15000,
+          maxBufferMs: 50000,
+          bufferForPlaybackMs: 1500,
+          bufferForPlaybackAfterRebufferMs: 3000,
+        }}
         style={pic === 1
           ? StyleSheet.absoluteFill
           : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
@@ -102,8 +116,13 @@ export default function TvNativePlayer({
         resizeMode="contain"
         // עדכון התקדמות כל 3 שניות — מספיק לשמירת "המשך צפייה" בלי עומס.
         progressUpdateInterval={3000}
+        onBuffer={({isBuffering}) => { bufferingRef.current = !!isBuffering; }}
+        onSeek={e => {
+          if (e && Number.isFinite(e.currentTime)) posRef.current = e.currentTime;
+        }}
         onLoad={d => {
           setReady(true);
+          everReadyRef.current = true;
           if (debug) {
             const a = (d?.audioTracks || []).map(
               t => `${t.index}:${t.type || '?'}${t.selected ? '*' : ''}`).join(' ');
@@ -134,25 +153,51 @@ export default function TvNativePlayer({
               return;
             }
           }
-          if (!isLive && startTime > 1 && ref.current) {
-            try { ref.current.seek(startTime); } catch (_) {}
+          const wantAt = posRef.current > 1 ? posRef.current : (startTime || 0);
+          if (!isLive && wantAt > 1 && ref.current) {
+            try { ref.current.seek(wantAt); } catch (_) {}
           }
         }}
         onProgress={p => {
+          posRef.current = p.currentTime || 0;
           if (onProgress) {
             const dur = p.seekableDuration || p.playableDuration || 0;
             onProgress(p.currentTime || 0, dur);
           }
         }}
         onEnd={() => { if (onEnd) onEnd(); }}
-        onPlaybackStateChanged={({isPlaying}) => {
-          onPlayingChange && onPlayingChange(!!isPlaying);
+        onPlaybackStateChanged={({isPlaying, isSeeking}) => {
+          // [TV_BUFFERING_IS_NOT_PAUSE] isPlaying=false בבאפרינג הוא
+          // לא עצירת צופה: קודם זה איפס את שעון התקיעה בכל טיק,
+          // ושומר-הסף בלייב בטלוויזיה לא ירה לעולם.
+          if (isPlaying) {
+            if (pauseCheckRef.current) {
+              clearTimeout(pauseCheckRef.current);
+              pauseCheckRef.current = null;
+            }
+            onPlayingChange && onPlayingChange(true);
+            return;
+          }
+          if (isSeeking || bufferingRef.current) return;
+          if (pauseCheckRef.current) clearTimeout(pauseCheckRef.current);
+          pauseCheckRef.current = setTimeout(() => {
+            pauseCheckRef.current = null;
+            if (!bufferingRef.current) {
+              onPlayingChange && onPlayingChange(false);
+            }
+          }, 600);
         }}
         onError={e => {
           // קודם כול: נשארה עוד דרך לנגן את אותה כתובת? (progressive מול
           // HLS). זה חייב לקדום להמרה בשרת — אין טעם להמיר זרם שפשוט
           // הוגש לנגן בסוג הלא נכון.
-          if (variant + 1 < variantCount(curUrl, isLive)) {
+          // [VARIANT_ONLY_ON_PARSE] כמו בטלפון: גמגום רשת באמצע
+          // שידור לא מחליף סוג זרם.
+          const _x = e?.error || {};
+          const _name = String(_x.errorString || _x.errorException || '');
+          const _parse = /ERROR_CODE_PARSING|ERROR_CODE_DECODER/.test(_name);
+          if ((_parse || !everReadyRef.current) &&
+              variant + 1 < variantCount(curUrl, isLive)) {
             setVariant(v => v + 1);
             return;
           }

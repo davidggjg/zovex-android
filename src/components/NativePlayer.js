@@ -109,11 +109,23 @@ const SEEK_GRACE_MS = 4000;
 //     מוכר. VLC מזדהה בשמו וכך עובר; ExoPlayer מזדהה כ-Android גנרי.
 //  3. באפר התחלתי: ברירת המחדל מחכה 2.5 שניות של וידאו לפני שמתחילים, ו-5 אחרי
 //     כל עצירה. לשידור חי מספיק פחות, והניגון מתחיל מוקדם יותר.
+// [PROVEN_LIVE_BUFFER] אותה תצורת באפר של הנגן העצמאי שעובד חלק על
+// S25 Ultra: מאגר עמוק (50ש) שסופג גמגומי רשת/מקטעים במקום להיתקע
+// על כל אחד מהם. הבאפר הרדוד הקודם (8/30) הפך כל איחור מקטע לעצירה.
 const LIVE_BUFFER = {
-  minBufferMs: 8000,
-  maxBufferMs: 30000,
-  bufferForPlaybackMs: 1000,
-  bufferForPlaybackAfterRebufferMs: 2500,
+  minBufferMs: 50000,
+  maxBufferMs: 50000,
+  bufferForPlaybackMs: 2500,
+  bufferForPlaybackAfterRebufferMs: 5000,
+};
+// [VOD_BUFFER_EXPLICIT] סרטים קיבלו עד כה ברירות מחדל של הספרייה,
+// שלא נבחרו לאף אחד מהמקרים שלנו: קובץ גדול מפרוקסי איטי, וגרירה
+// למקום שטרם ירד. מאגר עמוק + התחלה מהירה אחרי גרירה/באפר.
+const VOD_BUFFER = {
+  minBufferMs: 15000,
+  maxBufferMs: 50000,
+  bufferForPlaybackMs: 1500,
+  bufferForPlaybackAfterRebufferMs: 3000,
 };
 // קישורים שהם בבירור לא HLS (מכולה/זרם ישיר) — לא כופים עליהם type=m3u8.
 
@@ -168,6 +180,12 @@ export default function NativePlayer({
   // שידור חי: בלי סרגל התקדמות/דילוג, עם באפר קצר וזיהוי HLS מפורש.
   isLive = false,
   debug = false,
+  // [SESSION_OWNS_RATE_PAUSED] מהירות ומצב השהיה שייכים למסך, לא
+  // למופע הנגן: החלפת מסלול בונה רכיב חדש, ובלי זה 1.5x חוזר ל-1
+  // וסרט מושהה מתחיל לנגן מעצמו אחרי כל מעבר.
+  initialRate = 1,
+  initialPaused = false,
+  onRateChange,
 }) {
   const ref = useRef(null);
   // ניסיון חוזר אחד אוטומטי לפני שמדווחים כשלון — פנייה ראשונה לערוץ "ישן"
@@ -239,6 +257,9 @@ export default function NativePlayer({
     return m ? Number(m[1]) : 0;
   };
   const isTransient = (code, e) => {
+    // [BEHIND_LIVE_WINDOW_REPLAYS] 1002 = החלון החי זז מתחת לנגן.
+    // זו לא תקלת קובץ: בנייה מחדש על אותה כתובת נוחתת בקצה החי.
+    if (code === 1002) return true;
     if (!(code === 1003 || (code >= 2000 && code < 3000))) return false;
     if (HARD_IO.indexOf(code) >= 0) return false;
     const st = httpStatus(e);
@@ -251,7 +272,7 @@ export default function NativePlayer({
   // הדרך הנוכחית מתוך streamVariants (progressive מול HLS). מתקדמת
   // בכשל, ומתאפסת כשהכתובת מתחלפת.
   const [srcVariant, setSrcVariant] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(!!initialPaused);
   const [ready, setReady] = useState(false);
 
   // ── [MID_PLAY_SPINNER] גלגל טעינה גם באמצע הסרט ─────────────────────
@@ -361,13 +382,23 @@ export default function NativePlayer({
   const posRef = useRef(startTime || 0);  // [NO_VISIBLE_DROP_TO_ZERO]
   const durRef = useRef(0);
   const barWRef = useRef(1);
+  // [PENDING_SEEK_ARBITRATION] יעד דילוג שטרם אושר על ידי הנגן.
+  // onProgress שלפני נחיתת הדילוג מדווח את המיקום הישן; בלי הבוררות
+  // הזאת הסרגל קופץ אחורה ואז קדימה, ולחיצות ±10 מהירות נסוגות
+  // (השנייה מחושבת מהמיקום הישן שהטיק החזיר).
+  const pendingSeekRef = useRef(null);   // {target, at}
+  const previewRef = useRef(null);       // מיקום גרירה נוכחי
+  const seekableRef = useRef(0);         // קצה שניתן לדלג אליו בפועל
+  const everReadyRef = useRef(false);
+  const lastErrAtRef = useRef(0);
+  const heldEndRef = useRef(0);
 
   // ── הפקדים נשארים כשמושהה ──────────────────────────────────────────
   // תלונה חוזרת על נגני וידאו: הפקדים נעלמים "ברגע הלא נכון". הרגע הלא
   // נכון הוא בדיוק כשעוצרים — אז רוצים לקרוא את השם, לגרור, או למצוא
   // את הכפתור הבא, והם נעלמים אחרי 3.5 שניות ומחייבים עוד הקשה.
   // השהיה היא כוונה מפורשת להסתכל על המסך; הסתרה אוטומטית שייכת לניגון.
-  const pausedRef = useRef(false);
+  const pausedRef = useRef(!!initialPaused);
   const poke = useCallback(() => {
     setShown(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -420,9 +451,17 @@ export default function NativePlayer({
   }, [debug, src]);
 
   const seekTo = t => {
-    const v = Math.max(0, Math.min(t, durRef.current || t));
+    // [SEEK_CLAMP_SEEKABLE] הגבול הוא מה שקיים בפועל (seekable), לא
+    // האורך המוצג: בהמרה חיה (/vt) האורך המלא ידוע מהשרת אבל המקטעים
+    // של סוף הסרט עוד לא קיימים, ודילוג לשם הוא באפר אינסופי. וגם
+    // לא נוחתים על האורך עצמו — שם onEnd סוגר/מקדם פרק.
+    const dur = durRef.current || 0;
+    const seekable = seekableRef.current > 0 ? seekableRef.current : dur;
+    const cap = seekable > 0 ? Math.max(0, Math.min(dur || seekable, seekable) - 2) : t;
+    const v = Math.max(0, Math.min(t, cap));
     posRef.current = v;
     setPos(v);
+    pendingSeekRef.current = {target: v, at: Date.now()};
     markSeeking();   // [SYSTEM_OWNS_PLAYBACK_TOO]
     try { ref.current && ref.current.seek(v); } catch (_) {}
   };
@@ -451,7 +490,11 @@ export default function NativePlayer({
 
   useEffect(() => () => { if (skipTimer.current) clearTimeout(skipTimer.current); }, []);
 
-  const skip = d => { seekTo(posRef.current + d); flashSkip(d > 0 ? 1 : -1); poke(); };
+  const skip = d => {
+    const base = (pendingSeekRef.current && pendingSeekRef.current.target)
+      ?? previewRef.current ?? posRef.current;
+    seekTo(base + d); flashSkip(d > 0 ? 1 : -1); poke();
+  };
 
   // ── [PIP_NEEDS_REAL_BUTTONS] הכפתורים של החלון הצף מגיעים לכאן ─────────
   //
@@ -531,28 +574,38 @@ export default function NativePlayer({
         const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
         if (at == null) return;
         dragging.current = true;
+        previewRef.current = at;
         setPos(at);
       },
       onPanResponderMove: e => {
         const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
         if (at == null) return;
+        previewRef.current = at;
         setPos(at);
       },
       onPanResponderRelease: e => {
         dragging.current = false;
+        previewRef.current = null;
         const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
         if (at == null) return;
         seekTo(at);
         poke();
       },
-      onPanResponderTerminate: () => { dragging.current = false; },
+      onPanResponderTerminate: () => {
+        // [DRAG_CANCEL_RESTORES] ביטול גרירה מחזיר את התצוגה למיקום
+        // המאושר מיד, לא בטיק ההתקדמות הבא.
+        dragging.current = false;
+        previewRef.current = null;
+        setPos(posRef.current);
+      },
     }),
   ).current;
 
   // מהירות הפעלה. rate היא הבחירה של הצופה; held היא הזמנית של הלחיצה
   // הארוכה, ולכן שחרור האצבע חוזר בדיוק לבחירה ולא ל-1.
   const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-  const [rate, setRate] = useState(1);
+  const [rate, setRate] = useState(initialRate || 1);
+  useEffect(() => { onRateChange && onRateChange(rate); }, [rate, onRateChange]);
   const [held, setHeld] = useState(false);
   const [rateSheet, setRateSheet] = useState(false);
   const effRate = held ? 2 : rate;
@@ -661,6 +714,20 @@ export default function NativePlayer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, ready, retryKey]);
 
+  // [RESUME_DECISION_AFTER_LOAD] ההחלטה "להמשיך מ-X" יכולה להגיע
+  // אחרי onLoad (הנגן כבר מנגן מאחורי החלון). startTime שמשתנה
+  // אחרי ההרכבה הוא הוראת דילוג, לא רק ערך פתיחה.
+  const prevStartRef = useRef(startTime || 0);
+  useEffect(() => {
+    if (isLive) return;
+    const at = startTime || 0;
+    if (at === prevStartRef.current) return;
+    prevStartRef.current = at;
+    resumeFromRef.current = at;
+    if (everReadyRef.current && Math.abs(at - posRef.current) > 2) seekTo(at);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startTime, isLive]);
+
   const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
 
   // ── חלון "הפרק הבא" ──────────────────────────────────────────────────────
@@ -691,13 +758,13 @@ export default function NativePlayer({
         key={`${retryKey}:${srcVariant}`}
         ref={ref}
         source={vidSource}
-        bufferConfig={isLive ? LIVE_BUFFER : undefined}
+        bufferConfig={isLive ? LIVE_BUFFER : VOD_BUFFER}
         style={StyleSheet.absoluteFill}
         controls={false}
         paused={paused}
         rate={effRate}
         resizeMode="contain"
-        progressUpdateInterval={500}
+        progressUpdateInterval={isLive ? 1000 : 500}
         // ── הנגן מדווח למערכת מה מתנגן ───────────────────────────────────
         // דווח: "הנגן לא מאוחד, הוא לא משדר לטלפון את הנתונים, הטלפון לא
         // יודע אם מתנגן משהו, לא נותן עצור, לא נותן כלום".
@@ -755,10 +822,12 @@ export default function NativePlayer({
           // לבין 0 הוא "כמה זמן לקח להתחיל", והוא הנתון שחסר.
           note(`נפתח · אורך ${Math.round(d?.duration || 0)}ש`);
           setReady(true);
+          everReadyRef.current = true;
           markBuffering(false);
-          const dd = d?.duration || 0;
+          const dd = Number.isFinite(d?.duration) ? d.duration : 0;
           const best = Math.max(dd, knownDuration || 0);
           durRef.current = best;
+          if (dd > 0) seekableRef.current = dd;
           setDur(best);
           // ── רצועת קול שקיימת בקובץ ואף אחד לא בחר בה ──────────────────
           //
@@ -774,7 +843,7 @@ export default function NativePlayer({
           // שעתיים בלי קול, ושום מדרגה בסולם הנפילה-אחורה לא נדרכת, כי
           // כולן תלויות בשגיאה. מכאן יורדים ל-/vh, שממיר את הקול בשרת.
           const at = d?.audioTracks || [];
-          if (at.length && !at.some(t => t.selected) && onNoAudio && !vtSrc) {
+          if (!isLive && at.length && !at.some(t => t.selected) && onNoAudio && !vtSrc) {
             onNoAudio(d?.currentTime || startTime || 0,
                       at.map(t => t.type || '?').join(','));
           }
@@ -817,24 +886,39 @@ export default function NativePlayer({
           // [transientError] המיקום האמיתי קודם ל-startTime: אחרי ניסיון
           // חוזר באמצע סרט, startTime הוא המיקום מהכניסה למסך ולא מהמקום
           // שבו הצופה נמצא.
-          const wantAt = Math.max(resumeFromRef.current || 0, startTime || 0);
-          if (wantAt > 1) seekTo(wantAt);
+          // [EXACT_HANDOVER_POSITION] מיקום הוא ערך, לא שיא: מי שגרר
+          // אחורה ל-20:00 לא מוקפץ חזרה ל-60:00 בכל החלפת מסלול.
+          // בשידור חי לא מדלגים בכלל — החלון זז.
+          const wantAt = resumeFromRef.current > 0
+            ? resumeFromRef.current : (startTime || 0);
+          if (!isLive && wantAt > 1) seekTo(wantAt);
         }}
         onProgress={p => {
-          if (!dragging.current) {
-            posRef.current = p.currentTime || 0;
-          // [transientError] נגינה רצופה מאפסת את מונה הניסיונות. בלעדיו
-          // סרט של שעתיים היה מוגבל לשלוש תקלות רשת לכל אורכו.
-          if (ioRetries.current &&
-              (posRef.current - lastErrPos.current) > 30) {
-            ioRetries.current = 0;
+          const reported = p.currentTime || 0;
+          if (p.seekableDuration > 0) seekableRef.current = p.seekableDuration;
+          // [PENDING_SEEK_ARBITRATION] טיק שצולם לפני נחיתת הדילוג
+          // לא דורס את היעד — לא בתצוגה, לא בשמירה, לא בבסיס ±10.
+          const pend = pendingSeekRef.current;
+          const stale = pend && Math.abs(reported - pend.target) > 1.5
+            && Date.now() - pend.at < 4000;
+          if (pend && !stale) pendingSeekRef.current = null;
+          if (!dragging.current && !stale) {
+            posRef.current = reported;
+            // [transientError] נגינה רצופה מאפסת את מונה הניסיונות.
+            // גם לפי זמן: בלייב המיקום הוא בתוך חלון זז ולא מתקדם
+            // ב-30 שניות לעולם, ולכן התקציב לא התאפס והשגיאה הרביעית
+            // בכל ההפעלה החליפה מנוע.
+            if (ioRetries.current &&
+                ((posRef.current - lastErrPos.current) > 30 ||
+                 (lastErrAtRef.current && Date.now() - lastErrAtRef.current > 60000))) {
+              ioRetries.current = 0;
+            }
+            if (!isLive) setPos(posRef.current);
           }
-            setPos(posRef.current);
-          }
-          const d2 = Math.max(p.seekableDuration || 0, durRef.current || 0,
-                              knownDuration || 0);
+          const d2 = Math.max(durRef.current || 0, knownDuration || 0,
+                              isLive ? 0 : (p.seekableDuration || 0));
           if (d2 && d2 !== durRef.current) { durRef.current = d2; setDur(d2); }
-          onProgress && onProgress(p.currentTime || 0, d2);
+          onProgress && onProgress(stale ? pend.target : reported, d2);
         }}
         onEnd={() => onEnd && onEnd()}
         onError={e => {
@@ -846,8 +930,8 @@ export default function NativePlayer({
           // החלפת סוג זרם באמצע סרט חזרו ל-‎startTime‎ — כלומר להתחלה.
           // בשידור חי אין לאן לחזור, ושם זה נשאר 0.
           if (!isLive) {
-            resumeFromRef.current =
-              Math.max(resumeFromRef.current || 0, posRef.current || 0);
+            // [EXACT_HANDOVER_POSITION] לא מקסימום — המיקום הנוכחי.
+            resumeFromRef.current = posRef.current || 0;
           }
           // ── [IO_IS_NOT_A_VERDICT_ON_THE_FILE] תקלת רשת קודמת לכול ─────
           //
@@ -873,6 +957,7 @@ export default function NativePlayer({
           const _code = errCode(e);
           if (isTransient(_code, e) && ioRetries.current < MAX_IO_RETRIES) {
             ioRetries.current += 1;
+            lastErrAtRef.current = Date.now();
             lastErrPos.current = posRef.current || 0;
             // בשידור חי אין לאן לחזור, ו-‎seekTo‎ על זרם חי אינסופי
             // מזיק: ‎onLoad‎ היה קופץ אל המיקום הישן שכבר לא קיים.
@@ -885,7 +970,11 @@ export default function NativePlayer({
             return;
           }
           // נשארה עוד דרך לנגן את אותה כתובת? (progressive מול HLS).
-          if (srcVariant + 1 < variantCount(curSrc, isLive)) {
+          // [VARIANT_ONLY_ON_PARSE] החלפת סוג זרם רק כשהסוג באמת חשוד:
+          // שגיאת ניתוח (3xxx) או כשל לפני שהניגון התחיל. גמגום רשת
+          // באמצע שידור שמנגן לא שולח אותנו לנסות HLS על TS גולמי.
+          const variantSuspect = (_code >= 3000 && _code < 4000) || !everReadyRef.current;
+          if (variantSuspect && srcVariant + 1 < variantCount(curSrc, isLive)) {
             note(`מחליף סוג זרם (${srcVariant + 1}) — ${variantLabel(curSrc, srcVariant + 1, isLive)}`);
             setReady(false);
             setSrcVariant(v => v + 1);
@@ -948,12 +1037,18 @@ export default function NativePlayer({
       {/* שכבת הקשה: מציגה ומסתירה את הפקדים */}
       <Pressable style={StyleSheet.absoluteFill}
         onPress={() => {
+          // [HOLD_RELEASE_IS_NOT_A_TAP] שחרור לחיצה ארוכה (×2) גם
+          // מפעיל onPress — בלי הדגל הזה כל החזקה הסתיימה בהסתרת פקדים.
+          if (Date.now() - heldEndRef.current < 350) return;
           if (rateSheet) { setRateSheet(false); return; }
           shown ? setShown(false) : poke();
         }}
         onLongPress={() => setHeld(true)}
         delayLongPress={450}
-        onPressOut={() => setHeld(false)} />
+        onPressOut={() => {
+          if (held) heldEndRef.current = Date.now();
+          setHeld(false);
+        }} />
       {/* ── תג ה-×2 ───────────────────────────────────────────────────────────
           היה: מלבן שחור אטום עם "×2 ⏩". ה-⏩ הוא אימוג'י — כל מכשיר מצייר
           אותו בצבע ובגודל שלו, לרוב כריבוע כתום — ולכן זה נראה כמו מדבקה

@@ -198,7 +198,7 @@ t('יש דרך לצאת', /<Text style=\{styles\.dlErrBtnTxt\}>חזרה<\/Text>/
 // ‎browserFirstLive‎ הוא ‎false‎ לכל מה שאינו שידור חי בטלפון.
 t('useNative לא השתנה לשאר התוכן',
   /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps)
-  && /const browserFirstLive =\n\s*isLive && !isTv && !liveBrowserFailed && !browserCantOpen\(src\);/.test(ps),
+  && /const browserFirstLive = false;/.test(ps),
   'ה-WebView נשאר נפילה-אחורה אמיתית לכל מה שאינו הורדה');
 t('הסיבה המקורית מקושרת ל-NOT_XTREAM', /ראה \[NOT_XTREAM\]/.test(ps));
 
@@ -226,7 +226,7 @@ t('הטיימר מתנקה בפירוק',
 t('מתאפס בהחלפת מקור',
   /setSrcVariant\(0\); markBuffering\(false\);/.test(np),
   'טיימר תלוי ועומד לא ידליק גלגל על מקור חדש');
-t('onLoad מכבה אותו', /setReady\(true\);\n          markBuffering\(false\);/.test(np));
+t('onLoad מכבה אותו', /setReady\(true\);[\s\S]{0,80}markBuffering\(false\);/.test(np));
 t('השכבה מוצגת גם על buffering', /\{\(!ready \|\| buffering\) && \(/.test(np));
 t('כפתור ההפעלה לא נחת על הגלגל',
   /\{ready && !buffering \? \(/.test(np),

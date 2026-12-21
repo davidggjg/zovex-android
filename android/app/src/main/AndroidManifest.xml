@@ -33,7 +33,8 @@
         android:usesCleartextTraffic="true"
         android:banner="@drawable/tv_banner"
         android:hardwareAccelerated="true"
-        android:largeHeap="true">
+        android:largeHeap="true"
+        android:allowNativeHeapPointerTagging="false">
 
         <!-- מכבים את האתחול-האוטומטי של FCM בעלייה. על מכשירים בלי Google Play
              Services (Qin F22/F21 Pro, טלוויזיות מסוימות) האתחול האוטומטי מנסה

@@ -20,9 +20,14 @@
 // ‎var dur=usableDur(vid); if(!dur)return;‎ (חפש ‎usableDur‎ ב-
 // PlayerScreen). רק הנגן הנייטיבי נשאר בלי הבדיקה.
 export function seekTargetFor(locationX, barW, dur) {
-  if (!(Number(dur) > 0)) return null;
-  const w = Number(barW) > 0 ? Number(barW) : 1;
+  // [SEEK_FINITE_ONLY] אורך אינסופי (HLS חי) או מיקום אצבע לא-מספרי
+  // אינם יעד: null, לא Infinity ולא 0 (קפיצה להתחלה).
+  if (!Number.isFinite(Number(dur)) || !(Number(dur) > 0)) return null;
   const x = Number(locationX);
-  const f = Math.max(0, Math.min(1, Number.isFinite(x) ? x / w : 0));
-  return f * Number(dur);
+  if (!Number.isFinite(x)) return null;
+  const w = Number(barW) > 0 ? Number(barW) : 1;
+  const f = Math.max(0, Math.min(1, x / w));
+  // [SEEK_NEVER_TO_THE_END] גרירה לקצה הימני לא נוחתת על האורך עצמו:
+  // שם onEnd מפעיל פרק הבא/יציאה במקום נחיתה ליד הסוף.
+  return Math.min(f * Number(dur), Math.max(0, Number(dur) - 2));
 }

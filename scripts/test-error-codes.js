@@ -147,7 +147,7 @@ ok(/isTransient\(_code, e\) && ioRetries\.current < MAX_IO_RETRIES/.test(np),
 // אבל הענף שמשתמש בו רץ אחרי החלפת סוג הזרם ולכן לא הגיעו אליו כלל
 // כשנשארה עוד דרך ברשימה. על ‎.ts‎ תמיד נשארה אחת.
 ok(np.indexOf('isTransient(_code, e) && ioRetries.current') <
-   np.indexOf('if (srcVariant + 1 < variantCount(curSrc, isLive))'),
+   np.indexOf('variantSuspect && srcVariant + 1 < variantCount(curSrc, isLive)'),
    'ענף התקלה החולפת רץ לפני החלפת סוג הזרם — אחרת לא מגיעים אליו');
 
 // ── 5. השגיאה אומרת איפה היא קרתה ───────────────────────────────────────
@@ -166,8 +166,8 @@ ok(/\[\$\{where\}\]/.test(PS) || /where && `\[\$\{where\}\]`/.test(PS),
 
 // ── 6. המעבר בין הנגנים שומר על המקום ───────────────────────────────────
 console.log('6. [HANDOVER_KEEPS_THE_PLACE] לא חוזרים להתחלה');
-ok(/resumeFromRef\.current =\s*\n?\s*Math\.max\(resumeFromRef\.current \|\| 0, posRef\.current \|\| 0\)/.test(np),
-   'onError זוכר את המיקום לפני כל מסלול התאוששות');
+ok(/resumeFromRef\.current = posRef\.current \|\| 0;/.test(np),
+   'onError זוכר את המיקום המדויק לפני כל מסלול התאוששות [EXACT_HANDOVER_POSITION]');
 {
   const i = np.indexOf('onError={e => {');
   const j = np.indexOf('resumeFromRef.current =', i);
@@ -177,8 +177,8 @@ ok(/resumeFromRef\.current =\s*\n?\s*Math\.max\(resumeFromRef\.current \|\| 0, p
 }
 ok(/if \(!isLive\) \{[\s\S]{0,120}resumeFromRef/.test(np),
    'בשידור חי לא מנסים לחזור למיקום — אין לאן');
-ok(/Math\.max\(resumeFromRef\.current \|\| 0, startTime \|\| 0\)/.test(np),
-   'onLoad עדיין מעדיף את המיקום השמור על startTime');
+ok(/resumeFromRef\.current > 0\s*\n?\s*\? resumeFromRef\.current : \(startTime \|\| 0\)/.test(np),
+   'onLoad מעדיף את המיקום המדויק על startTime, בלי מקסימום');
 ok(/Math\.max\(progressRef\.current\.position \|\| 0, startTime \|\| 0\)/.test(PS),
    'הנגן המשני נבנה עם המיקום האמיתי ולא עם startTime');
 ok(!/const at = vtFix \? vtFix\.at : audioFix \? audioFix\.at : \(isLive \? 0 : startTime\);/.test(PS),

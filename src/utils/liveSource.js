@@ -87,8 +87,12 @@ export function streamVariants(url, {isLive = false} = {}) {
   if (/\.ism|Manifest\.ism/i.test(u)) return [{url: u, type: 'ism'}, {url: u, type: 'm3u8'}];
   // מיכלים ישירים: קודם progressive, ו-HLS רק כגיבוי — יש שרתים
   // שמגישים פלייליסט מכתובת שנגמרת ב-.ts.
+  // [VOD_CONTAINER_ONE_VARIANT] בסרט/סדרה אין גיבוי HLS על קובץ: mkv/avi
+  // כ-HLS נכשל בהגדרה, וכל ניסיון כזה הוא בניית נגן נוספת מול הצופה
+  // באמצע שרשרת השגיאות. ללייב הגיבוי נשאר — שם באמת יש פלייליסטים
+  // שמסתתרים מאחורי סיומת .ts.
   if (/\.(?:ts|mpeg|mpg|mkv|avi|webm)(?:$|[?#])/i.test(u)) {
-    return [{url: u}, {url: u, type: 'm3u8'}];
+    return isLive ? [{url: u}, {url: u, type: 'm3u8'}] : [{url: u}];
   }
   if (/\.(?:mp4|m4v|mov)(?:$|[?#])/i.test(u)) return [{url: u, type: 'mp4'}, {url: u}];
 
@@ -190,7 +194,10 @@ export function variantCount(url, isLive = false) {
 // בפועל כתובות שנשמרו כ-‎ttps://‎ או עם ‎&amp;‎, וכתובת גיבוי שבורה היא
 // בדיוק הדבר שאיש לא יבדוק ידנית.
 
-const httpOnly = u => /^https?:\/\//i.test(u);
+// [RTSP_IS_A_LIVE_SOURCE] rtsp לא נזרק יותר בשקט: react-native-video
+// מביא את מודול ה-RTSP של Media3, וערוץ rtsp שנמחק מהרשימה נראה
+// לצופה כ"אין קישור" בלי שום הסבר.
+const httpOnly = u => /^(?:https?|rtsp):\/\//i.test(u);
 
 // השדה אמור להיות מערך. בפועל שדה שנערך ידנית חוזר לפעמים כמחרוזת —
 // JSON, או כמה שורות/פסיקים. זה זול לקבל, והחלופה היא ערוץ בלי גיבוי
@@ -270,6 +277,10 @@ export function channelSources(item) {
   // [RELAY_AS_LAST_RESORT] אחרי כל מה שהוגדר, ורק אחריו.
   const direct = out.slice();
   direct.forEach(u => {
+    // [RELAY_ONLY_FOR_HLS] הממסר הוא ממסר HLS: על TS גולמי / Xtream /
+    // מיכל ישיר הוא לא מתחיל, וכל ביקור בו הוא 12–20 שניות של ספינר
+    // בתוך סיבוב ההחלפות. הוא נוסף רק לכתובות שיכולות להיות פלייליסט.
+    if (browserCantOpen(u) || isXtreamStyle(u)) return;
     const r = relayVariant(u);
     if (r && !out.includes(r)) out.push(r);
   });

@@ -766,7 +766,15 @@ function _startRefresh(shakaPl){
       var ns=d.hls_url||d.url;
       if(!ns||ns===_currentSrc[0])return;
       _currentSrc[0]=ns;
-      if(shakaPl){try{shakaPl.load(ns).catch(function(){});}catch{}}
+      if(shakaPl){
+        // [REFRESH_KEEPS_THE_PLACE] טעינת כתובת מחודשת בלי מיקום
+        // החזירה סרט להתחלה כל 25 דקות.
+        var _at=(!IS_LIVE&&vid)?vid.currentTime:0;
+        var _rate=vid?vid.playbackRate:1;
+        try{shakaPl.load(ns).then(function(){
+          try{if(_at>1)vid.currentTime=_at;if(_rate&&_rate!==1)vid.playbackRate=_rate;}catch{}
+        }).catch(function(){});}catch{}
+      }
     }).catch(function(){});
   },25*60*1000);
 }
@@ -811,7 +819,9 @@ function updateUI(){
   if(!vid)return;
   var dur=usableDur(vid);
   var ct=vid.currentTime;
-  if(!IS_LIVE&&progfill&&dur>0){var pct=(ct/dur)*100;progfill.style.width=pct+'%';if(progdot)progdot.style.left=pct+'%';}
+  // [WEB_SEEK_PREVIEW_COMMIT] בזמן גרירה האצבע קובעת את התצוגה;
+  // timeupdate לא נלחם בה.
+  if(!IS_LIVE&&progfill&&dur>0&&!dragging){var pct=(ct/dur)*100;progfill.style.width=pct+'%';if(progdot)progdot.style.left=pct+'%';}
   if(!IS_LIVE&&timestr)timestr.textContent=fmt(ct)+' / '+fmt(dur);
   playIcon.style.display=vid.paused?'block':'none';
   pauseIcon.style.display=vid.paused?'none':'block';
@@ -1007,21 +1017,40 @@ document.addEventListener('touchmove',function(){clearTimeout(holdTimer);},{pass
 renderRate();
 
 // ── Seek bar ──────────────────────────────────────────────────
-function doSeek(e){
+// [WEB_SEEK_PREVIEW_COMMIT] גרירה היא תצוגה מקדימה בלבד; הדילוג
+// עצמו קורה פעם אחת בשחרור. קודם כל touchmove כתב currentTime —
+// סופת דילוגים שכל אחד מבטל את בקשת ה-Range של קודמו, וזה נראה
+// כמו נגן שבור בכל גרירה.
+var _seekPreview=null;
+function seekRatio(e){
+  var rect=progwrap.getBoundingClientRect();
+  var x=(e.clientX!=null?e.clientX:(e.touches&&e.touches[0]?e.touches[0].clientX:(e.changedTouches&&e.changedTouches[0]?e.changedTouches[0].clientX:0)))-rect.left;
+  return Math.max(0,Math.min(1,x/rect.width));
+}
+function previewSeek(e){
   if(!vid||!progwrap)return;
   var dur=usableDur(vid);if(!dur)return;
-  var rect=progwrap.getBoundingClientRect();
-  var x=(e.clientX!=null?e.clientX:(e.touches&&e.touches[0]?e.touches[0].clientX:0))-rect.left;
-  var ratio=Math.max(0,Math.min(1,x/rect.width));
-  vid.currentTime=ratio*dur;updateUI();
+  _seekPreview=Math.min(seekRatio(e)*dur,Math.max(0,dur-2));
+  var pct=(_seekPreview/dur)*100;
+  if(progfill)progfill.style.width=pct+'%';
+  if(progdot)progdot.style.left=pct+'%';
+  if(timestr)timestr.textContent=fmt(_seekPreview)+' / '+fmt(dur);
+}
+function commitSeek(e){
+  if(!vid||!progwrap)return;
+  var dur=usableDur(vid);if(!dur)return;
+  var at=_seekPreview!=null?_seekPreview:Math.min(seekRatio(e)*dur,Math.max(0,dur-2));
+  _seekPreview=null;
+  try{vid.currentTime=at;}catch{}
 }
 if(progwrap){
-  progwrap.addEventListener('mousedown',function(e){dragging=true;doSeek(e);});
-  document.addEventListener('mousemove',function(e){if(dragging)doSeek(e);});
-  document.addEventListener('mouseup',function(){dragging=false;});
-  progwrap.addEventListener('touchstart',function(e){e.preventDefault();dragging=true;doSeek(e);},{passive:false,capture:true});
-  progwrap.addEventListener('touchmove',function(e){if(dragging){e.preventDefault();doSeek(e);}},{passive:false});
-  progwrap.addEventListener('touchend',function(){dragging=false;});
+  progwrap.addEventListener('mousedown',function(e){dragging=true;previewSeek(e);});
+  document.addEventListener('mousemove',function(e){if(dragging)previewSeek(e);});
+  document.addEventListener('mouseup',function(e){if(dragging){dragging=false;commitSeek(e);}});
+  progwrap.addEventListener('touchstart',function(e){e.preventDefault();dragging=true;previewSeek(e);},{passive:false,capture:true});
+  progwrap.addEventListener('touchmove',function(e){if(dragging){e.preventDefault();previewSeek(e);}},{passive:false});
+  progwrap.addEventListener('touchend',function(e){if(dragging){dragging=false;commitSeek(e);}});
+  progwrap.addEventListener('touchcancel',function(){dragging=false;_seekPreview=null;updateUI();});
 }
 
 function initVideo(el){
@@ -1321,7 +1350,11 @@ if(IS_HLS){
     var v=mkVideo();
     // ברירת המחדל של hls.js למניפסט היא 10 שניות ונסיון אחד — קצר מדי
     // לפנייה ראשונה שמעירה את הרלה.
-    var hls=new Hls({maxBufferLength:IS_TV?16:30,capLevelToPlayerSize:IS_TV,enableWorker:false,
+    // [HLS_FALLBACK_HYGIENE] באפר אחורי חסום (ברירת המחדל אינסופית
+    // וצוברת זיכרון עד קפיאה), ומעקב אחרי קצה השידור החי.
+    var hls=new Hls({maxBufferLength:IS_TV?16:30,backBufferLength:30,
+      maxMaxBufferLength:60,liveSyncDurationCount:3,liveMaxLatencyDurationCount:6,
+      maxLiveSyncPlaybackRate:1.5,capLevelToPlayerSize:true,enableWorker:false,
       manifestLoadingTimeOut:35000,manifestLoadingMaxRetry:4,manifestLoadingRetryDelay:1000,
       levelLoadingTimeOut:35000,levelLoadingMaxRetry:4,
       fragLoadingTimeOut:40000,fragLoadingMaxRetry:6});
@@ -1525,11 +1558,26 @@ export default function PlayerScreen({route, navigation}) {
   //
   // progressRef מתעדכן בכל onProgress ויודע תמיד איפה אנחנו; resumeAt הוא
   // נקודת ההחלטה בכניסה. הגדול מביניהם הוא התשובה הנכונה בכל מצב.
-  const resumePoint = () =>
-    Math.max(progressRef.current.position || 0, resumeAt || 0);
+  // [EXACT_RESUME_POINT] לא מקסימום: מי שגרר אחורה מ-60:00 ל-20:00
+  // נשאר ב-20:00 גם אחרי החלפת מסלול. המקסימום הישן הקפיץ אותו
+  // קדימה בכל מעבר — "פתאום קופץ לי קדימה". המיקום המאושר האחרון
+  // מנצח; לפני שיש כזה, נקודת ההחלטה.
+  const resumePoint = () => {
+    const pos = progressRef.current.position || 0;
+    return pos > 1 ? pos : (resumeAt || 0);
+  };
   const lastSaveRef = useRef({at: 0, finished: false});
+  const persistSeenRef = useRef({last: 0, seekedBack: false});
   const persistProgress = useCallback((pos, dur) => {
-    if (!userId || !(dur > 0)) return;
+    // [LIVE_HAS_NO_RESUME] שידור חי לא שומר מיקום: אין לאן לחזור,
+    // והשמירה רק דרסה נתוני המשך של פריטים אחרים באותו מזהה.
+    if (!userId || !(dur > 0) || movie.is_live) return;
+    // גרירה אחורה מכוונת מזוהה מקפיצת מיקום — מאז מותר לשמור מתחת
+    // לנקודת ההתחלה, אחרת ההמשך הבא חוזר למקום הישן.
+    if (pos < persistSeenRef.current.last - 10) {
+      persistSeenRef.current.seekedBack = true;
+    }
+    persistSeenRef.current.last = pos;
     const save = progressToSave(pos, dur);
     const finished = save === 0;
     if (!finished && pos <= 5) return;
@@ -1542,14 +1590,15 @@ export default function PlayerScreen({route, navigation}) {
     // באורך שעתיים.
     //
     // כל עוד יש יעד חזרה ולא הגענו אליו, הטיק הזה הוא מלפני הדילוג.
-    if (!finished && startTime > 1 && pos < startTime - 10) return;
+    if (!finished && !persistSeenRef.current.seekedBack &&
+        startTime > 1 && pos < startTime - 10) return;
     const now = Date.now();
     // המעבר ל"נצפה" נשמר מיד — אם יוצאים בדיוק עכשיו, הוא לא יאבד
     const justFinished = finished && !lastSaveRef.current.finished;
     if (!justFinished && now - lastSaveRef.current.at < SAVE_EVERY_MS) return;
     lastSaveRef.current = {at: now, finished};
     saveProgress(movie.id, Math.floor(save), Math.floor(dur), userId);
-  }, [movie.id, userId, startTime]);
+  }, [movie.id, movie.is_live, userId, startTime]);
   const seriesEpisodesRef = useRef(seriesEpisodes);
   const isLive = !!movie.is_live;
   // ‎IS_TV‎ (כולל מצב הבדיקה) ולא ‎Platform.isTV‎: זה בוחר את נגן
@@ -1740,7 +1789,7 @@ export default function PlayerScreen({route, navigation}) {
           // מסרב ("אין ftyp") — ‎d.url‎ הוא היעד היחיד.
           if (d.native_ok !== false || !d.url) return;
           // ממשיכים מהמקום שבו הצופה נמצא עכשיו, לא מההתחלה.
-          const at = Math.max(progressRef.current.position || 0, resumeAt || 0);
+          const at = resumePoint();
           rememberSilent(movie);
           setNativeAudio(null);
           setAudioFix({src: d.url, at});
@@ -1771,6 +1820,7 @@ export default function PlayerScreen({route, navigation}) {
   const [liveReload, setLiveReload] = useState(0);
   // כמה פעמים כבר נבנה מחדש **המקור הנוכחי**. מתאפס ברגע שהניגון רץ.
   const liveRetryRef = useRef(0);
+  const liveMovedSinceRef = useRef(0);
   // כמה החלפות כבר בוצעו. מותרות ‎maxSwitches‎ — שני סיבובים מלאים על
   // הרשימה — ואחריהן חוזרים להתנהגות הרגילה (ה-WebView, ואז השגיאה שלו).
   const liveSwitches = useRef(0);
@@ -1930,10 +1980,14 @@ export default function PlayerScreen({route, navigation}) {
       // [LIVE_HAS_NO_NOTIFICATION] יציאה מהנגן מורידה גם את ההתראה. בלי
       // זה נשארת התראה עם כפתור השהיה על ניגון שכבר אינו קיים.
       PipModule?.hideMediaNotif();
-      if (!userId) return;
+      if (!userId || movie.is_live) return;
       const {position, duration} = progressRef.current;
-      // אותו כלל "נצפה" גם ביציאה: סוף הפרק נשמר כ-0 ולא כמיקום הכתוביות
-      if (position > 5 && duration > 0)
+      // [EXIT_SAVE_USES_THE_GUARD] לא דורסים מיקום שמור במיקום שלפני
+      // דילוג ההמשך (יציאה בזמן שהדילוג עוד בבאפר שמרה ~10 שניות
+      // על פני 60:00 אמיתיות).
+      const preResume = startTime > 1 && position < startTime - 10
+        && !persistSeenRef.current.seekedBack;
+      if (position > 5 && duration > 0 && !preResume)
         saveProgress(movie.id, Math.floor(progressToSave(position, duration)),
                      Math.floor(duration), userId);
     };
@@ -1953,9 +2007,11 @@ export default function PlayerScreen({route, navigation}) {
   // כותבים שם מיד ובלי ההשהיה של עשר השניות.
   useEffect(() => {
     const sub = AppState.addEventListener('change', st => {
-      if (st === 'active' || !userId) return;
+      if (st === 'active' || !userId || movie.is_live) return;
       const {position, duration} = progressRef.current;
-      if (position > 5 && duration > 0) {
+      const preResume = startTime > 1 && position < startTime - 10
+        && !persistSeenRef.current.seekedBack;
+      if (position > 5 && duration > 0 && !preResume) {
         saveProgress(movie.id, Math.floor(progressToSave(position, duration)),
                      Math.floor(duration), userId);
       }
@@ -2104,10 +2160,19 @@ export default function PlayerScreen({route, navigation}) {
   // בטלוויזיה לא נגעתי: שם ה-WebView חלש וקורס על 1080p, ו-ExoPlayer
   // הוא הנגן הנכון — ראה ‎[ENGINE_BEFORE_SOURCE]‎.
   const [liveBrowserFailed, setLiveBrowserFailed] = useState(false);
-  // [BROWSER_CANT_OPEN_RAW_TS] זרם MPEG-TS גולמי מדלג על הדפדפן לגמרי
-  // ועובר ישר לנגן הנייטיבי — ראה ההערה ב-utils/liveSource.js.
-  const browserFirstLive =
-    isLive && !isTv && !liveBrowserFailed && !browserCantOpen(src);
+  // [NATIVE_FIRST_FOR_LIVE] היפוך ההחלטה של [BROWSER_FIRST_FOR_LIVE].
+  //
+  // דוד בנה איתנו נגן עצמאי על אותו Media3 ExoPlayer בדיוק — באפר
+  // 50/50, בלי שרשרת מנועים — והוא "עובד מטורף" על אותם קישורים,
+  // בעוד כאן הלייב נתקע כל דקה. ההבדל: כאן הטלפון התחיל במנוע
+  // הדפדפן (hls.js על חוט ה-WebView הראשי, באפר MSE בלי גבול אחורי,
+  // בלי התאוששות מתקיעת מקטע, חשוף ל-CORS ולפענוח MSE של מקטעי
+  // 1080i שהקוד עצמו מתעד כשוברים אותו), ורק אחרי שומר-סף של
+  // 12–25 שניות הגיע לנייטיבי.
+  //
+  // מעכשיו: נייטיבי ראשון בטלפון כמו בטלוויזיה, וה-WebView הוא
+  // הנפילה האחרונה אחרי מיצוי המקורות (liveGiveUp → nativeFailed).
+  const browserFirstLive = false;
   const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;
   // הורדה שנכשלה מקבלת מסך שגיאה משלה במקום ה-WebView.
   const downloadFailed = isDownload && nativeFailed;
@@ -2123,6 +2188,9 @@ export default function PlayerScreen({route, navigation}) {
   // נפילה-אחורה של סוג הזרם. הנגן השני היה מימוש כפול, ולכן נמחק.
   // מיקום התחלה לנגן הנייטיב: startTime מפורש, אחרת "המשך צפייה" שנטען מהשרת.
   const [nativeStart, setNativeStart] = useState(startTime || 0);
+  // [SESSION_OWNS_RATE_PAUSED] ראה NativePlayer: שורדים החלפת מסלול.
+  const sessionRateRef = useRef(1);
+  const sessionPausedRef = useRef(false);
   // [PLAYER_DIAG] חלונית האבחון. ‎debug={false}‎ היה כתוב קשיח כאן, כלומר
   // בטלפון היא לא נדלקה אף פעם — ושם בדיוק נבדקות התקלות. עכשיו זו
   // הגדרה בהגדרות, כבויה כברירת מחדל.
@@ -2186,10 +2254,12 @@ export default function PlayerScreen({route, navigation}) {
   // ואם גם הוא נכשל הוא מציג הודעה משלו מתוך ה-HTML — עם האבחנה
   // (shaka/hls וקוד השגיאה), שמועילה יותר מ"הניגון נכשל" גנרי.
   useEffect(() => {
-    if (!useNative || !resumeAt) return;
+    if (!useNative || resumeAt === null || isLive) return;
+    // [RESUME_DECISION_AFTER_LOAD] גם "מההתחלה" (0) הוא החלטה:
+    // בלי זה הנגן המשיך מהמקום שאליו הגיע מאחורי החלון.
     progressRef.current.position = resumeAt;
     setNativeStart(resumeAt);
-  }, [useNative, resumeAt]);
+  }, [useNative, resumeAt, isLive]);
   // ── [LIVE_FAILOVER] שומר-הסף של הנגנים הנייטיביים ───────────────────────
   //
   // בנגן ה-WebView הבדיקה חיה בתוך ה-HTML (חפש ‎LIVE_MULTI‎ שם) ומדווחת
@@ -2239,6 +2309,7 @@ export default function PlayerScreen({route, navigation}) {
       if (liveRetryRef.current >= LIVE_SAME_RETRIES) return false;
       liveRetryRef.current += 1;
     }
+    liveMovedSinceRef.current = 0;
     setLiveReload(k => k + 1);
     return true;
   }, [isLive]);
@@ -2477,6 +2548,9 @@ export default function PlayerScreen({route, navigation}) {
           nextLabel={nextEpTitle}
           knownDuration={knownDuration}
           isLive={isLive}
+          initialRate={sessionRateRef.current}
+          initialPaused={sessionPausedRef.current || resumeAsk != null}
+          onRateChange={r => { sessionRateRef.current = r; }}
           // כבוי. שורת האבחון עשתה את שלה — הקול עובד — ואין סיבה שצופה
           // יראה שמות קודקים על המסך.
           debug={diagOn}
@@ -2487,6 +2561,7 @@ export default function PlayerScreen({route, navigation}) {
           // וכפתור השידור נשאר תלוי על הסרט אחרי שכל השאר נמוג.
           onControlsChange={setCtrlsVisible}
           onPlayingChange={v => {
+            sessionPausedRef.current = !v;
             // [LIVE_FAILOVER] עצירה מכוונת אינה תקיעה. בלי זה, עצירה של
             // 20 שניות בשידור חי הייתה מחליפה מקור על ערוץ שעובד.
             liveWatchRef.current && liveWatchRef.current.paused(!v);
@@ -2508,8 +2583,16 @@ export default function PlayerScreen({route, navigation}) {
             // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] ‎errorCount = 0‎ של
             // הספק: ברגע שהניגון באמת רץ, התקלות הקודמות היו חולפות
             // ומכסת הניסיונות על המקור הזה מתחילה מחדש.
+            // [REPLAY_BUDGET_NEEDS_A_MINUTE] איפוס רק אחרי דקה רצופה
+            // של ניגון: איפוס על כל תזוזה נתן לזרם שמנגן 40ש, נתקע
+            // 20ש, וחוזר — לולאה אינסופית של תקיעה כל דקה בלי לעבור
+            // למקור גיבוי לעולם.
             if (liveWatchRef.current && liveWatchRef.current.state.moved) {
-              liveRetryRef.current = 0;
+              if (!liveMovedSinceRef.current) {
+                liveMovedSinceRef.current = Date.now();
+              } else if (Date.now() - liveMovedSinceRef.current > 60000) {
+                liveRetryRef.current = 0;
+              }
             }
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);
@@ -2632,8 +2715,16 @@ export default function PlayerScreen({route, navigation}) {
             // [THE_STREAM_ENDS_AND_THAT_IS_NORMAL] ‎errorCount = 0‎ של
             // הספק: ברגע שהניגון באמת רץ, התקלות הקודמות היו חולפות
             // ומכסת הניסיונות על המקור הזה מתחילה מחדש.
+            // [REPLAY_BUDGET_NEEDS_A_MINUTE] איפוס רק אחרי דקה רצופה
+            // של ניגון: איפוס על כל תזוזה נתן לזרם שמנגן 40ש, נתקע
+            // 20ש, וחוזר — לולאה אינסופית של תקיעה כל דקה בלי לעבור
+            // למקור גיבוי לעולם.
             if (liveWatchRef.current && liveWatchRef.current.state.moved) {
-              liveRetryRef.current = 0;
+              if (!liveMovedSinceRef.current) {
+                liveMovedSinceRef.current = Date.now();
+              } else if (Date.now() - liveMovedSinceRef.current > 60000) {
+                liveRetryRef.current = 0;
+              }
             }
             progressRef.current = {position: pos, duration: dur};
             persistProgress(pos, dur);

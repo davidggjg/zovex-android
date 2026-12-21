@@ -46,8 +46,11 @@ export const LIVE_ENGINE_MS = 12000;
 // שעון אחד: הניסיון החוזר שלו עצמו, שבא אחרי מגבלות הזמן של
 // הרשת — ראה scripts/exoplayer-http-timeouts.sh.
 
-export const LIVE_START_MS = 25000;   // לא התחיל לנגן
-export const LIVE_STALL_MS = 20000;   // התחיל ונתקע
+// [STALL_12S_NOT_20S] עשרים שניות של תמונה קפואה לפני כל ניסיון התאוששות
+// הן בדיוק "נתקע כל דקה" שדווח: תקיעה + המתנה + בנייה מחדש. 12 שניות
+// בלי תזוזה הן כבר הוכחה שהזרם מת, גם למקטעי 10 שניות.
+export const LIVE_START_MS = 20000;   // לא התחיל לנגן
+export const LIVE_STALL_MS = 12000;   // התחיל ונתקע
 export const LIVE_ERR_MS = 3000;      // שגיאה שנמשכת
 export const LIVE_TICK_MS = 1000;     // כל כמה זמן נבדק
 export const LIVE_ROUNDS = 2;         // כמה סיבובים מלאים על הרשימה

@@ -194,6 +194,9 @@ jobs:
       - name: סרגל ההתקדמות ואבחון הנגן
         run: node scripts/test-seek-bar.js
 
+      - name: תיקוני נגנים 1.0.147
+        run: node scripts/test-player-fixes.js
+
       # [PIP_HIDES_OUR_CONTROLS] / [LIVE_HAS_NO_NOTIFICATION] שלוש תקלות
       # שדווחו יחד על החלון הצף: בערוץ חי כפתור ההשהיה לא הגיב (המאזין
       # היחיד ישב בנגן שלא רץ שם), לא הייתה שום התראה בשידור חי, ובסרטים

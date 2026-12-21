@@ -63,13 +63,14 @@ t('null אינו 0 — "אל תדלג" ולא "דלג להתחלה"',
 console.log('\n2. עם אורך — החישוב עצמו נכון');
 t('אמצע הפס = חצי הסרט', seekTargetFor(150, 300, 3600) === 1800);
 t('תחילת הפס = 0', seekTargetFor(0, 300, 3600) === 0);
-t('סוף הפס = האורך המלא', seekTargetFor(300, 300, 3600) === 3600);
+t('סוף הפס = שתי שניות לפני הסוף [SEEK_NEVER_TO_THE_END]', seekTargetFor(300, 300, 3600) === 3598);
 t('רבע', seekTargetFor(75, 300, 3600) === 900);
-t('מעבר לקצה הימני נחתך לאורך', seekTargetFor(400, 300, 3600) === 3600);
+t('מעבר לקצה הימני נחתך לפני הסוף', seekTargetFor(400, 300, 3600) === 3598);
 t('מיקום שלילי נחתך ל-0', seekTargetFor(-20, 300, 3600) === 0);
 t('רוחב פס 0 לא מחלק באפס', Number.isFinite(seekTargetFor(10, 0, 3600)));
-t('locationX לא מספרי נופל ל-0 ולא ל-NaN',
-  seekTargetFor(undefined, 300, 3600) === 0);
+t('locationX לא מספרי הוא null, לא קפיצה להתחלה [SEEK_FINITE_ONLY]',
+  seekTargetFor(undefined, 300, 3600) === null);
+t('אורך אינסופי הוא null', seekTargetFor(150, 300, Infinity) === null);
 
 console.log('\n3. הנגן באמת משתמש בזה, ולא בחישוב הישן');
 const np = read('src/components/NativePlayer.js');

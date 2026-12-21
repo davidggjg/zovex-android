@@ -111,7 +111,7 @@ ok(!/JSON\.stringify\(x\)\.slice\(0, 160\)/.test(code('src/components/TvNativePl
 console.log('3. תקלת רשת קודמת להחלפת סוג זרם');
 const np = code('src/components/NativePlayer.js');
 const iTrans = np.indexOf('isTransient(_code, e) && ioRetries.current');
-const iVar = np.indexOf('if (srcVariant + 1 < variantCount(curSrc, isLive))');
+const iVar = np.indexOf('variantSuspect && srcVariant + 1 < variantCount(curSrc, isLive)');
 const iLive = np.indexOf('if (isLive && !liveRetried.current)');
 ok(iTrans > 0, 'ענף התקלה החולפת קיים');
 ok(iVar > 0, 'ענף החלפת סוג הזרם קיים');
@@ -168,7 +168,7 @@ if (mBco && mSeg) {
   ok(bco('http://h/live/u/p/1.mpd') === false, 'DASH נשאר בדפדפן');
   ok(bco('') === false, 'כתובת ריקה לא מפילה');
 }
-ok(/!browserCantOpen\(src\)/.test(psc), 'browserFirstLive מתחשב ב-browserCantOpen');
+ok(/const browserFirstLive = false;/.test(psc), 'לייב בטלפון מתחיל בנייטיבי [NATIVE_FIRST_FOR_LIVE]');
 ok(/browserCantOpen/.test(ps.match(/^import .*liveSource.*$/m)[0]),
    'browserCantOpen מיובאת מ-liveSource');
 
@@ -208,8 +208,8 @@ ok(/if \(!state\.moved && state\.errAt && t - state\.errAt >= LIVE_ERR_MS\)/.tes
    'חלון השגיאה מוגבל לשלב שלפני הניגון');
 ok(/if\(!moved&&errAt&&now-errAt>=LF_ERR_MS\)/.test(psRaw),
    'ואותו גידור בדיוק גם בתוך הדף — שלוש ההגדרות חייבות להישאר זהות');
-ok(/export const LIVE_STALL_MS = 20000;/.test(lfSrc),
-   'שעון התקיעה נשאר 20 שניות — הוא זה שמחליט על מוות אחרי שניגן');
+ok(/export const LIVE_STALL_MS = 12000;/.test(lfSrc),
+   'שעון התקיעה 12 שניות [STALL_12S_NOT_20S] — לא מחכים 20 על תמונה קפואה');
 
 // מריצים את מכונת המצבים עצמה על התרחיש שצולם
 {
@@ -227,9 +227,9 @@ ok(/export const LIVE_STALL_MS = 20000;/.test(lfSrc),
     clock = 1000; w.position(0);
     clock = 2000; w.position(1.0);          // הערוץ מנגן
     clock = 5000; w.error();                // המקטע הבא לא ירד
-    for (let c = 6000; c <= 20000; c += 1000) { clock = c; w.tick(); }
-    ok(reason === null, 'התרחיש שצולם: 15 שניות אחרי השגיאה — עדיין לא מחליפים');
-    clock = 21000; w.position(2.0); w.tick();
+    for (let c = 6000; c <= 13000; c += 1000) { clock = c; w.tick(); }
+    ok(reason === null, 'התרחיש שצולם: שגיאה באמצע לא מחליפה מקור מיד');
+    clock = 13500; w.position(2.0); w.tick();
     ok(reason === null && w.state.errAt === 0, 'והניגון שחזר סגר את החלון');
 
     // ומנגד: מקור שבאמת מת עדיין מזוהה

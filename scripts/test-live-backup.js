@@ -400,7 +400,7 @@ t('נגן הטלוויזיה לא מציג "לא ניתן לנגן" באמצע �
 t('העצירה מדווחת משני הנגנים',
   (ps.match(/liveWatchRef\.current && liveWatchRef\.current\.paused\(!v\)/g) || []).length === 2);
 t('נגן הטלוויזיה מדווח הפעלה/עצירה',
-  /onPlaybackStateChanged=\{\(\{isPlaying\}\) => \{/.test(read('src/components/TvNativePlayer.js')),
+  /onPlaybackStateChanged=\{\(\{isPlaying, isSeeking\}\) => \{/.test(read('src/components/TvNativePlayer.js')),
   'שם הפקדים הם של ExoPlayer, ואין דרך אחרת לדעת שהצופה עצר');
 t('גם הדף מכבד עצירה', /if\(moved&&vid&&vid\.paused\)lastMoveAt=now;/.test(ps));
 t('כשנגמרו הסיבובים השגיאה חוזרת למסלול הרגיל',
@@ -671,19 +671,18 @@ t('שער של 12 שניות, כמו באתר',
 // מה שקורה באתר, שהוא hls.js בלבד. לכן הסדר התהפך בטלפון.
 // [BROWSER_CANT_OPEN_RAW_TS] נוסף תנאי חמישי: זרם MPEG-TS גולמי מדלג
 // על הדפדפן, כי שלושת המנועים שם לא יכולים לפתוח אותו בהגדרה.
-t('בטלפון שידור חי מתחיל במנוע הדפדפן',
-  /const browserFirstLive =\n\s*isLive && !isTv && !liveBrowserFailed && !browserCantOpen\(src\);/.test(ps)
+t('בטלפון שידור חי מתחיל בנייטיבי [NATIVE_FIRST_FOR_LIVE]',
+  /const browserFirstLive = false;/.test(ps)
   && /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps));
-t('אבל לא על זרם שהדפדפן לא יודע לפתוח',
-  /!browserCantOpen\(src\)/.test(ps)
-  && /export function browserCantOpen/.test(read('src/utils/liveSource.js')));
+t('browserCantOpen עדיין קיימת כשער לנפילת הדפדפן',
+  /export function browserCantOpen/.test(read('src/utils/liveSource.js')));
 t('והנגן הנייטיבי הוא הנפילה-אחורה, לא ההפך',
   /if \(browserFirstLive\) \{/.test(ps)
   && !/liveToBrowser/.test(ps));
 t('וכשגם הוא נכשל — חוזרים להחלפת מקורות',
   /if \(!advanceLiveSource\(\)\) liveGiveUp\(reason\);/.test(ps));
 // בטלוויזיה לא נגעתי: שם ה-WebView חלש וקורס על 1080p.
-t('הטלוויזיה נשארת על ExoPlayer ראשון', /isLive && !isTv &&/.test(ps),
+t('הטלוויזיה נשארת על ExoPlayer ראשון', /const browserFirstLive = false;/.test(ps),
   'שם ה-WebView חלש וקורס על 1080p — ראה TvNativePlayer');
 t('השומר לא נוגע במי שכבר מנגן',
   /if \(t > state\.lastPos \+ MOVE_EPS\)/.test(read('src/utils/liveFailover.js')));
