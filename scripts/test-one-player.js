@@ -148,6 +148,10 @@ ok(/detachViews\(\)[\s\S]{0,200}release\(\)/.test(view),
 ok(/override fun requestLayout\(\)/.test(view) && /measureAndLayout/.test(view),
    '[RN_SWALLOWS_REQUEST_LAYOUT] מעבר מדידה ידני — בלעדיו הווידאו 0x0 ושחור');
 ok(/MeasureSpec\.EXACTLY/.test(view), 'המדידה מכריחה את הגודל שה-RN נתן');
+ok(/maybeLoad\(force = true\)/.test(view),
+   'Playing מדווח פתיחה גם בלי אורך — אחרת זרם בלי אורך משאיר ספינר נצחי');
+ok(/if \(lengthMs <= 0L && !force\) return/.test(view),
+   'ובלי force עדיין דורשים אורך חיובי');
 
 // ── 7. [LGPL_CREDIT] הקרדיט שהרישיון מחייב ──────────────────────────────
 //

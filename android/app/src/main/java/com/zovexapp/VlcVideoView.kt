@@ -150,7 +150,13 @@ class VlcVideoView(private val ctx: ThemedReactContext) : FrameLayout(ctx) {
             }
             MediaPlayer.Event.Playing -> {
                 if (lengthMs <= 0L) lengthMs = try { mp.getLength() } catch (_: Throwable) { 0L }
-                maybeLoad()
+                // ‎Playing‎ פירושו "התמונה רצה", וזה הסימן שמכבה את גלגל
+                // הטעינה. ‎maybeLoad‎ לבדו דורש אורך חיובי, ולכן זרם שלא
+                // מדווח אורך (למשל ההמרה ב-/vt לפני שהיא התקדמה) היה
+                // משאיר את הצופה מול ספינר עד שהשומר-זמן יקטע — אף שהסרט
+                // כבר מתנגן. ‎force‎ מדווח פתיחה גם בלי אורך; ‎LengthChanged‎
+                // ישלים אותו אחר כך דרך ‎onProgress‎.
+                maybeLoad(force = true)
                 emit("topVlcBuffer", Arguments.createMap().apply {
                     putBoolean("isBuffering", false)
                 })
@@ -183,8 +189,9 @@ class VlcVideoView(private val ctx: ThemedReactContext) : FrameLayout(ctx) {
     }
 
     // ‎onLoad‎ נשלח פעם אחת, כשיש אורך אמיתי — בדיוק כמו שהנגן הראשי עושה.
-    private fun maybeLoad() {
-        if (reportedLoad || lengthMs <= 0L) return
+    private fun maybeLoad(force: Boolean = false) {
+        if (reportedLoad) return
+        if (lengthMs <= 0L && !force) return
         reportedLoad = true
         emit("topVlcLoad", Arguments.createMap().apply {
             putDouble("duration", lengthMs / 1000.0)
