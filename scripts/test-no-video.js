@@ -53,20 +53,20 @@ t('היעדר הטלאי אינו מייצר זיהוי שגוי', /SKIP:/.test(
 console.log('\n2. הזיהוי בנגן הטלפון');
 t('יש prop onNoVideo', /^\s*onNoVideo,$/m.test(np));
 t('התנאי הוא "יש קול, אין וידאו"',
-  /!vtr\.length && at\.some\(t => t\.selected\)/.test(np),
+  /!lv\.length && la\.some\(t => t\.selected\)/.test(np),
   'בלי דרישת הקול, קובץ שלא התחיל בכלל ייראה כמו קובץ בלי תמונה');
-t('לא נדלק על שידור חי', /if \(!isLive && !vtr\.length/.test(np),
+t('לא נדלק על שידור חי', /if \(!isLive && !vtSrc && \(onNoAudio \|\| onNoVideo\)\)/.test(np),
   'שם פרטי הרצועות מגיעים מאוחר, ויש לו שומר-זמן ושרשרת נגנים משלו');
-t('לא נדלק כשאנחנו כבר על ההמרה', /onNoVideo && !vtSrc/.test(np),
+t('לא נדלק כשאנחנו כבר על ההמרה', /!vtSrc && \(onNoAudio \|\| onNoVideo\)/.test(np),
   'אחרת זה לופ: ההמרה נטענת, נבדקת, ומומרת שוב');
 t('זה לא משנה את ענף onError', /onError && onError\(e\)/.test(np));
 
 console.log('\n3. הזיהוי בנגן הטלוויזיה');
 t('אותו תנאי בדיוק',
-  /!\(d\?\.videoTracks \|\| \[\]\)\.length &&\s*\n\s*at\.some\(t => t\.selected\) && !vtSrc/.test(tv));
+  /!lv\.length && la\.some\(t => t\.selected\)/.test(tv));
 t('נופל לאותו /vt', (tv.match(/const alt = vtFallbackSrc\(src\);/g) || []).length === 2,
   'פעם אחת מהאבחנה ב-onLoad, ופעם אחת מענף השגיאה שהיה שם קודם');
-t('בונה מופע נקי למקור החדש', /setReady\(false\);\s*\n\s*setVtSrc\(alt\);/.test(tv),
+t('בונה מופע נקי למקור החדש', /setReady\(false\); setVtSrc\(alt\);/.test(tv),
   'ExoPlayer ממשיך עם המקור הישן כשמחליפים לו רק source');
 
 console.log('\n4. מה המסך עושה עם זה');

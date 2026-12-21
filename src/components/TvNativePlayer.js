@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {View, StyleSheet, ActivityIndicator, Text} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import Video from 'react-native-video';
@@ -10,6 +10,19 @@ import {srcTag, scrubUrls} from '../utils/srcTag';
 // נגן נייטיב (ExoPlayer) לטלוויזיה. בטלוויזיות ה-WebView חלש וקורס בפענוח
 // 1080p; ExoPlayer משתמש בשבב הפענוח של הטלוויזיה, מנגן חלק, ותומך בשלט
 // (D-pad) דרך פקדי הבקרה המובנים. משמש רק ל-mp4/HLS ישיר (לא ל-iframe).
+// [STABLE_SOURCE_IDENTITY] קבועים ברמת המודול: bufferConfig inline
+// הוא אובייקט חדש בכל render, ובנייטיב setBufferConfig עושה
+// releasePlayer()+initializePlayer() — כלומר כל render בנה את
+// הנגן מחדש. אותו דבר ל-source (setSrc מוחק resume position).
+const TV_LIVE_BUFFER = {
+  minBufferMs: 50000, maxBufferMs: 50000,
+  bufferForPlaybackMs: 2500, bufferForPlaybackAfterRebufferMs: 5000,
+};
+const TV_VOD_BUFFER = {
+  minBufferMs: 30000, maxBufferMs: 60000,
+  bufferForPlaybackMs: 2500, bufferForPlaybackAfterRebufferMs: 5000,
+};
+
 export default function TvNativePlayer({
   src,
   isLive,
@@ -46,6 +59,8 @@ export default function TvNativePlayer({
   const everReadyRef = useRef(false);
   const bufferingRef = useRef(false);
   const pauseCheckRef = useRef(null);
+  const latestAudioRef = useRef(null);
+  const latestVideoRef = useRef(null);
   // ── [TV_PICTURE_SIZE] ────────────────────────────────────────────────
   // מסך שחותך את השוליים (overscan) בולע כתוביות צרובות בתחתית הפריים.
   // ההקטנה היא של *תצוגת* הנגן בלבד — ‎resizeMode‎ נשאר contain, ולכן
@@ -58,6 +73,10 @@ export default function TvNativePlayer({
     return () => { alive = false; };
   }, []);
   const curUrl = vtSrc || src;
+  const vidSource = useMemo(() => buildStreamSource(curUrl, variant, {
+    isLive,
+    extra: {minLoadRetryCount: 3},
+  }) || {uri: curUrl, minLoadRetryCount: 3}, [curUrl, variant, isLive]);
   useEffect(() => { setVariant(0); }, [curUrl]);
 
   // אם אחרי 15 שניות עוד לא נפתח כלום — אומרים את זה, במקום להשאיר
@@ -82,32 +101,14 @@ export default function TvNativePlayer({
         // סוג הזרם נגזר מהכתובת, עם רשימת נפילה-אחורה. הכתובות שלנו
         // עוברות דרך ה-relay ולא תמיד נגמרות בסיומת, ולכן ניחוש יחיד
         // לא מספיק — ראה src/utils/liveSource.js.
-        source={buildStreamSource(curUrl, variant, {
-          isLive,
-          // הממסר איטי: נמדד 0.7–3s ל-playlist ועוד 1.6–3.7s למקטע של 6 שניות.
-          // עם ברירת המחדל אין מרווח ביטחון וכל עיכוב מרוקן את הבאפר — זה מה
-          // שנראה כ"מסתובב הרבה". כמה ניסיונות חוזרים מונעים נפילה על תקלה אחת.
-          extra: {minLoadRetryCount: 3},
-        }) || {uri: curUrl, minLoadRetryCount: 3}}
+        source={vidSource}
         // הבאפר המוגדל שייך ל-HLS/שידור חי בלבד. בגרסה קודמת הוא הוחל על כל
         // ניגון נייטיבי, וזה שבר את הסרטים: 90 שניות של 1080p הן עשרות MB
         // שהטלוויזיה צריכה להחזיק ולמלא לפני שמתחילה — ולכן "שידורים חיים
         // עובדים אבל תכנים מסתובבים". לקובץ שלם משאירים את ברירת המחדל של
         // ExoPlayer, שמכוילת בדיוק למקרה הזה.
-        bufferConfig={isHls ? {
-          // [PROVEN_LIVE_BUFFER] כמו בטלפון ובנגן העצמאי.
-          minBufferMs: 50000,
-          maxBufferMs: 50000,
-          bufferForPlaybackMs: 2500,
-          bufferForPlaybackAfterRebufferMs: 5000,
-        } : {
-          // [VOD_BUFFER_EXPLICIT] גם סרטים בטלוויזיה מקבלים באפר
-          // נבחר, לא ברירת מחדל.
-          minBufferMs: 15000,
-          maxBufferMs: 50000,
-          bufferForPlaybackMs: 1500,
-          bufferForPlaybackAfterRebufferMs: 3000,
-        }}
+        bufferConfig={isHls ? TV_LIVE_BUFFER : TV_VOD_BUFFER}
+        minLoadRetryCount={3}
         style={pic === 1
           ? StyleSheet.absoluteFill
           : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
@@ -117,6 +118,8 @@ export default function TvNativePlayer({
         // עדכון התקדמות כל 3 שניות — מספיק לשמירת "המשך צפייה" בלי עומס.
         progressUpdateInterval={3000}
         onBuffer={({isBuffering}) => { bufferingRef.current = !!isBuffering; }}
+        onAudioTracks={e => { latestAudioRef.current = e?.audioTracks || []; }}
+        onVideoTracks={e => { latestVideoRef.current = e?.videoTracks || []; }}
         onSeek={e => {
           if (e && Number.isFinite(e.currentTime)) posRef.current = e.currentTime;
         }}
@@ -143,15 +146,17 @@ export default function TvNativePlayer({
           // הטלוויזיה נופלת לאותו ‎/vt‎ שהיא נופלת אליו על AVI — פשוט
           // בלי לחכות לשגיאה שלא תבוא.
           const at = d?.audioTracks || [];
-          if (!isLive && !(d?.videoTracks || []).length &&
-              at.some(t => t.selected) && !vtSrc) {
-            const alt = vtFallbackSrc(src);
-            if (alt) {
-              if (debug) setDiag(d2 => `${d2}\nאין רצועת וידאו שהמכשיר מציג — /vt`);
-              setReady(false);
-              setVtSrc(alt);
-              return;
-            }
+          // [TRACK_DIAGNOSIS_WAITS] כמו בטלפון: דגלי selected
+          // ב-onLoad שקרניים; מחכים לרשימות העדכניות.
+          if (!isLive && !vtSrc) {
+            setTimeout(() => {
+              const la = latestAudioRef.current || at;
+              const lv = latestVideoRef.current || (d?.videoTracks || []);
+              if (!lv.length && la.some(t => t.selected)) {
+                const alt = vtFallbackSrc(src);
+                if (alt) { setReady(false); setVtSrc(alt); }
+              }
+            }, 4000);
           }
           const wantAt = posRef.current > 1 ? posRef.current : (startTime || 0);
           if (!isLive && wantAt > 1 && ref.current) {

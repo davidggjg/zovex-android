@@ -25,6 +25,10 @@
 #
 # ## למה צריך סקריפט ולא רק תלות
 #
+# [FFMPEG_AS_FALLBACK_NOT_FIRST] היה PREFER: כל קול פוענח בתוכנה
+# (FFmpeg) גם כשהחומרה יודעת — עומס CPU, וב-2x עם Sonic זה קפא
+# והפיל את הנגן. ON = FFmpeg רק כשאין מפענח פלטפורמה (Dolby וכו'),
+# בדיוק כמו הנגן העצמאי שעובד חלק.
 # react-native-video מקבע EXTENSION_RENDERER_MODE_OFF בקוד, בלי שום דגל
 # בנייה לשנות את זה. כלומר גם אם ההרחבה נמצאת ב-classpath, ExoPlayer לא
 # ייגע בה. השורה הזאת חייבת להשתנות ל-PREFER.
@@ -42,7 +46,7 @@ set -euo pipefail
 
 F="node_modules/react-native-video/android/src/main/java/com/brentvatne/exoplayer/ReactExoplayerView.java"
 OLD="EXTENSION_RENDERER_MODE_OFF"
-NEW="EXTENSION_RENDERER_MODE_PREFER"
+NEW="EXTENSION_RENDERER_MODE_ON"
 
 [[ -f "$F" ]] || { echo "❌ לא נמצא $F"; exit 1; }
 

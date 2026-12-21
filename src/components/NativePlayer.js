@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ltrRow, pinLeft, pinRight, t} from '../i18n';
 import {
   View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Image,
@@ -90,6 +90,10 @@ const HIDE_AFTER = 3500;
 // כמה זמן המתנה באמצע הסרט נחשבת "טעינה" ולא גמגום חולף. ראה
 // [MID_PLAY_SPINNER] למטה.
 const BUF_DELAY_MS = 350;
+// [LIVE_SPINNER_NOT_A_KICK] בלייב, באפרינג קצר הוא שגרה (סגירת
+// תגובת TS, מעבר מקטע). ספינר אחרי 350ms הפך כל גמגום ל"בעיטה
+// וחיבור מחדש" בעיני הצופה. בלייב מחכים יותר לפני שמציגים.
+const LIVE_BUF_DELAY_MS = 1500;
 // [SYSTEM_OWNS_PLAYBACK_TOO] כמה זמן ‎isPlaying=false‎ צריך להחזיק כדי
 // שייחשב עצירה אמיתית ולא המתנה לנתונים.
 const PLAY_SYNC_MS = 600;
@@ -122,10 +126,12 @@ const LIVE_BUFFER = {
 // שלא נבחרו לאף אחד מהמקרים שלנו: קובץ גדול מפרוקסי איטי, וגרירה
 // למקום שטרם ירד. מאגר עמוק + התחלה מהירה אחרי גרירה/באפר.
 const VOD_BUFFER = {
-  minBufferMs: 15000,
-  maxBufferMs: 50000,
-  bufferForPlaybackMs: 1500,
-  bufferForPlaybackAfterRebufferMs: 3000,
+  // ב-2x הבאפר מתרוקן כפול מהר: 15/1.5 גרמו לקפיאת-באפר חוזרת
+  // בכל מעבר למהירות כפולה. עמוק יותר, כמו הלייב המוכח.
+  minBufferMs: 30000,
+  maxBufferMs: 60000,
+  bufferForPlaybackMs: 2500,
+  bufferForPlaybackAfterRebufferMs: 5000,
 };
 // קישורים שהם בבירור לא HLS (מכולה/זרם ישיר) — לא כופים עליהם type=m3u8.
 
@@ -300,7 +306,8 @@ export default function NativePlayer({
   const markBuffering = useCallback(on => {
     if (bufTimer.current) { clearTimeout(bufTimer.current); bufTimer.current = null; }
     if (!on) { setBuffering(false); return; }
-    bufTimer.current = setTimeout(() => setBuffering(true), BUF_DELAY_MS);
+    bufTimer.current = setTimeout(() => setBuffering(true),
+      isLiveRef.current ? LIVE_BUF_DELAY_MS : BUF_DELAY_MS);
   }, []);
   useEffect(() => () => {
     if (bufTimer.current) clearTimeout(bufTimer.current);
@@ -331,6 +338,8 @@ export default function NativePlayer({
   //   2. ההמתנה נמדדת מול ‎bufferingRef‎ ולא מול ‎buffering‎: האחרון מושהה
   //      ב-BUF_DELAY_MS בכוונה (ראה [MID_PLAY_SPINNER]) והיה מאחר לכאן.
   const bufferingRef = useRef(false);
+  const isLiveRef = useRef(isLive);
+  isLiveRef.current = isLive;
   const seekingRef = useRef(false);
   const seekClear = useRef(null);
   const pauseCheck = useRef(null);
@@ -390,6 +399,14 @@ export default function NativePlayer({
   const previewRef = useRef(null);       // מיקום גרירה נוכחי
   const seekableRef = useRef(0);         // קצה שניתן לדלג אליו בפועל
   const everReadyRef = useRef(false);
+  const lastEndRef = useRef(0);
+  const verifySeekRef = useRef(null);
+  // [TRACK_DIAGNOSIS_WAITS] ראה onLoad: דגלי selected ב-onLoad
+  // אינם אמינים, ולכן האבחנה מחכה לאירועי הרצועות העדכניים.
+  const latestAudioRef = useRef(null);
+  const latestVideoRef = useRef(null);
+  const trackDiagTimerRef = useRef(null);
+  const endStreakRef = useRef(0);
   const lastErrAtRef = useRef(0);
   const heldEndRef = useRef(0);
 
@@ -605,7 +622,13 @@ export default function NativePlayer({
   // הארוכה, ולכן שחרור האצבע חוזר בדיוק לבחירה ולא ל-1.
   const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   const [rate, setRate] = useState(initialRate || 1);
-  useEffect(() => { onRateChange && onRateChange(rate); }, [rate, onRateChange]);
+  useEffect(() => {
+    // [RATE_KEEPS_THE_PLACE] החלפת מהירות היא קריאת נגן טהורה, אבל
+    // אם המפענח נופל ב-2x והנגן נבנה מחדש, הוא חייב לחזור לכאן —
+    // לא להתחלת הסרט. מצלמים את המיקום לפני שהמהירות משתנה.
+    if (!isLive && posRef.current > 1) resumeFromRef.current = posRef.current;
+    onRateChange && onRateChange(rate);
+  }, [rate, onRateChange, isLive]);
   const [held, setHeld] = useState(false);
   const [rateSheet, setRateSheet] = useState(false);
   const effRate = held ? 2 : rate;
@@ -709,7 +732,7 @@ export default function NativePlayer({
       note(`שומר-הזמן פג (${LIVE_WAIT_MS}ms) — בונה מחדש`);
       setReady(false);
       setRetryKey(k => k + 1);
-    }, isLive ? LIVE_WAIT_MS : VOD_WAIT_MS);
+    }, isLive ? LIVE_WAIT_MS : (everReadyRef.current ? 25000 : VOD_WAIT_MS));
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, ready, retryKey]);
@@ -744,10 +767,23 @@ export default function NativePlayer({
   // בלי סיומת נשלח כ-HLS. ערוץ Xtream (‎/user/pass/id‎) מגיש MPEG-TS
   // גולמי, ה-HlsMediaSource נופל על הבית הראשון, והערוץ לא התנגן בכלל.
   // עכשיו הסוג נגזר ב-src/utils/liveSource.js, עם דרך שנייה בכשל.
-  const vidSource = buildStreamSource(curSrc, srcVariant, {
+  // [STABLE_SOURCE_IDENTITY] אובייקט source חדש בכל render נשלח
+  // לנייטיב בכל render (השוואת props רדודה), ושם setSrc קורא
+  // clearResumePosition() בכל קריאה — גם כשהכתובת זהה. כלומר כל
+  // טיק מיקום מחק את נקודת החזרה של ExoPlayer, וכל אתחול-מחדש
+  // אחר כך (שגיאה, החלפת מהירות שמפילה מפענח) חזר להתחלה.
+  // זהות יציבה = setSrc נקרא רק כשהמקור באמת משתנה.
+  const vidSource = useMemo(() => buildStreamSource(curSrc, srcVariant, {
     isLive,
     extra: {minLoadRetryCount: isLive ? 3 : 6},
-  }) || {uri: curSrc, minLoadRetryCount: isLive ? 3 : 6};
+  }) || {uri: curSrc, minLoadRetryCount: isLive ? 3 : 6},
+  [curSrc, srcVariant, isLive]);
+  const vidMetadata = useMemo(() => ({
+    title: title || 'ZOVEX',
+    subtitle: subtitle || '',
+    artist: 'ZOVEX',
+    imageUri: poster || undefined,
+  }), [title, subtitle, poster]);
 
 
   return (
@@ -759,6 +795,7 @@ export default function NativePlayer({
         ref={ref}
         source={vidSource}
         bufferConfig={isLive ? LIVE_BUFFER : VOD_BUFFER}
+        minLoadRetryCount={isLive ? 3 : 6}
         style={StyleSheet.absoluteFill}
         controls={false}
         paused={paused}
@@ -783,12 +820,7 @@ export default function NativePlayer({
         // הוא בדיוק מה שצריך: שם הערוץ וכפתור הפעל/השהה.
         showNotificationControls
         // מה מוצג בהתראה ובמסך הנעילה. בלי זה ההתראה מראה את שם החבילה.
-        metadata={{
-          title: title || 'ZOVEX',
-          subtitle: subtitle || '',
-          artist: 'ZOVEX',
-          imageUri: poster || undefined,
-        }}
+        metadata={vidMetadata}
         // ממשיך להשמיע כשיוצאים מהאפליקציה או מכבים את המסך. בלי זה
         // ההתראה מופיעה ונעצרת ברגע שהמסך נכבה, וזה גרוע משלא להציג
         // אותה בכלל.
@@ -801,6 +833,8 @@ export default function NativePlayer({
           markBuffering(!!isBuffering);
         }}
         onSeek={() => { seekingRef.current = false; }}
+        onAudioTracks={e => { latestAudioRef.current = e?.audioTracks || []; }}
+        onVideoTracks={e => { latestVideoRef.current = e?.videoTracks || []; }}
         // [SYSTEM_OWNS_PLAYBACK_TOO] ExoPlayer מדווח מה באמת קורה, גם
         // כשההוראה הגיעה מההתראה, מהאוזניות או מהחלון הצף.
         onPlaybackStateChanged={({isPlaying, isSeeking}) => {
@@ -843,9 +877,31 @@ export default function NativePlayer({
           // שעתיים בלי קול, ושום מדרגה בסולם הנפילה-אחורה לא נדרכת, כי
           // כולן תלויות בשגיאה. מכאן יורדים ל-/vh, שממיר את הקול בשרת.
           const at = d?.audioTracks || [];
-          if (!isLive && at.length && !at.some(t => t.selected) && onNoAudio && !vtSrc) {
-            onNoAudio(d?.currentTime || startTime || 0,
-                      at.map(t => t.type || '?').join(','));
+          // [TRACK_DIAGNOSIS_WAITS] בהקלטה של דוד: סרט תקין עם קול
+          // mp4a-latm נותב ל-/vh כי ב-onLoad אף רצועה לא סומנה
+          // selected, וגם videoTracks היה ריק למרות תמונה על המסך.
+          // ב-RNV getAudioTrackInfo קורא selectionArray.get(
+          // TRACK_TYPE_AUDIO) — אינדקס לפי סוג רצועה במקום לפי
+          // renderer — ולכן הדגל שקרני. אבחנה מיידית עליו שולחת
+          // סרטים תקינים למסלול המרה איטי, שנתקע ב-2x.
+          // עכשיו מחכים 4 שניות ובודקים את הרשימות העדכניות
+          // מאירועי onAudioTracks/onVideoTracks; רק חשד שנשאר
+          // גם אז הוא אבחנה.
+          if (!isLive && !vtSrc && (onNoAudio || onNoVideo)) {
+            if (trackDiagTimerRef.current) {
+              clearTimeout(trackDiagTimerRef.current);
+            }
+            trackDiagTimerRef.current = setTimeout(() => {
+              trackDiagTimerRef.current = null;
+              const la = latestAudioRef.current || at;
+              const lv = latestVideoRef.current || (d?.videoTracks || []);
+              if (la.length && !la.some(t => t.selected) && onNoAudio) {
+                onNoAudio(posRef.current || startTime || 0,
+                          la.map(t => t.type || '?').join(','));
+              } else if (!lv.length && la.some(t => t.selected) && onNoVideo) {
+                onNoVideo(posRef.current || startTime || 0);
+              }
+            }, 4000);
           }
           // ── וידאו שקיים בקובץ ואין במכשיר מה שיציג אותו ─────────────────
           //
@@ -866,10 +922,6 @@ export default function NativePlayer({
           // שידור חי לא נכנס לכאן: שם פרטי הרצועות מגיעים מאוחר ולפעמים
           // בכלל לא, ויש לו שומר-זמן ושרשרת נגנים משלו.
           const vtr = d?.videoTracks || [];
-          if (!isLive && !vtr.length && at.some(t => t.selected) &&
-              onNoVideo && !vtSrc) {
-            onNoVideo(d?.currentTime || startTime || 0);
-          }
           if (debug) {
             const a = (d?.audioTracks || []).map(
               t => `${t.index}:${t.type || '?'}${t.selected ? '*' : ''}`).join(' ');
@@ -881,7 +933,7 @@ export default function NativePlayer({
             const route = cur.includes('/vt/') ? 'vt'
                         : cur.includes('/vh/') ? 'vh'
                         : cur.includes('/fs/') ? 'fs' : 'stream';
-            setDiag(`[${route}] אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] ${Math.round(dd)}ש`);
+            setDiag(`[${route}] אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] ${dd > 0 ? Math.round(dd) + 'ש' : 'חי'}`);
           }
           // [transientError] המיקום האמיתי קודם ל-startTime: אחרי ניסיון
           // חוזר באמצע סרט, startTime הוא המיקום מהכניסה למסך ולא מהמקום
@@ -891,7 +943,13 @@ export default function NativePlayer({
           // בשידור חי לא מדלגים בכלל — החלון זז.
           const wantAt = resumeFromRef.current > 0
             ? resumeFromRef.current : (startTime || 0);
-          if (!isLive && wantAt > 1) seekTo(wantAt);
+          if (!isLive && wantAt > 1) {
+            seekTo(wantAt);
+            // [SEEK_LANDING_VERIFIED] יש מיכלים שבהם seek מיד אחרי
+            // onLoad נבלע בשקט והסרט מתחיל מההתחלה. אם הטיק הראשון
+            // רחוק מהיעד, מדלגים שוב פעם אחת.
+            verifySeekRef.current = {target: wantAt, at: Date.now()};
+          }
         }}
         onProgress={p => {
           const reported = p.currentTime || 0;
@@ -902,6 +960,15 @@ export default function NativePlayer({
           const stale = pend && Math.abs(reported - pend.target) > 1.5
             && Date.now() - pend.at < 4000;
           if (pend && !stale) pendingSeekRef.current = null;
+          const verify = verifySeekRef.current;
+          if (verify && !isLive) {
+            if (Math.abs(reported - verify.target) <= 2) {
+              verifySeekRef.current = null;
+            } else if (Date.now() - verify.at > 1500) {
+              verifySeekRef.current = null;
+              seekTo(verify.target);
+            }
+          }
           if (!dragging.current && !stale) {
             posRef.current = reported;
             // [transientError] נגינה רצופה מאפסת את מונה הניסיונות.
@@ -920,7 +987,29 @@ export default function NativePlayer({
           if (d2 && d2 !== durRef.current) { durRef.current = d2; setDur(d2); }
           onProgress && onProgress(stale ? pend.target : reported, d2);
         }}
-        onEnd={() => onEnd && onEnd()}
+        onEnd={() => {
+          // [LIVE_REPLAY_WITHOUT_REMOUNT] ספקי TS סוגרים את תגובת
+          // ה-HTTP כל כמה שניות ו-ExoPlayer מדווח ENDED. קודם זה
+          // עלה ל-PlayerScreen, שהרכיב את כל NativePlayer מחדש
+          // (liveReload ב-key) — פקדים, מצב וספינר מאפס, "בעיטה"
+          // כל כמה שניות. עכשיו רק ה-Video נבנה מחדש בתוך אותו
+          // רכיב, ready נשאר דלוק, ואין ספינר. הסלמה להורה רק
+          // אם הניגון מעולם לא התחיל או שהסיום חוזר מהר מדי.
+          if (isLive && everReadyRef.current) {
+            const now = Date.now();
+            if (now - lastEndRef.current < 2000) {
+              endStreakRef.current += 1;
+            } else {
+              endStreakRef.current = 0;
+            }
+            lastEndRef.current = now;
+            if (endStreakRef.current < 5) {
+              setRetryKey(k => k + 1);
+              return;
+            }
+          }
+          onEnd && onEnd();
+        }}
         onError={e => {
           // [HANDOVER_KEEPS_THE_PLACE] קודם כל — לזכור איפה היינו.
           //

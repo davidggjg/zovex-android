@@ -83,7 +83,7 @@ t('גם בשידור חי', !/showNotificationControls=\{!isLive\}/.test(np),
   'שידור חי בלי שום פקד בהתראה היה התלונה עצמה');
 t('playInBackground דולק', /playInBackground=\{!isLive\}/.test(np),
   'בלעדיו ההתראה נעלמת ברגע שהמסך נכבה');
-t('יש metadata להתראה', /metadata=\{\{/.test(np));
+t('יש metadata להתראה', /metadata=\{vidMetadata\}/.test(np));
 t('הכותרת היא שם הסרט', /title: title \|\| 'ZOVEX',/.test(np));
 t('יש תמונה', /imageUri: poster \|\| undefined,/.test(np));
 t('poster הוא prop של הנגן', /^\s{2}poster = '',$/m.test(np));
@@ -151,7 +151,7 @@ t('ההמתנה לסרט קוצרה, ולא נשארה על 25 שניות',
   /const VOD_WAIT_MS = 12000;/.test(np),
   '25 שניות נקבעו לפי הנחה שהמדידה הפריכה');
 t('שידור חי נשאר בדיוק כפי שהיה', /const LIVE_WAIT_MS = 12000;/.test(np));
-t('ההמתנה נבחרת לפי הסוג', /isLive \? LIVE_WAIT_MS : VOD_WAIT_MS/.test(np));
+t('ההמתנה נבחרת לפי הסוג', /isLive \? LIVE_WAIT_MS : \(everReadyRef\.current \? 25000 : VOD_WAIT_MS\)/.test(np));
 t('אין יותר ניסיון שני זהה בסרט',
   !/vodRetried/.test(np),
   'הניסיון הכפול חזר — 25 שניות שאיש לא מקבל עליהן כלום');
@@ -218,7 +218,7 @@ t('onBuffer מחובר', /onBuffer=\{\(\{isBuffering\}\) => \{[\s\S]{0,200}markB
 t('יש מצב buffering', /const \[buffering, setBuffering\] = useState\(false\);/.test(np));
 t('הדלקה מושהית, כיבוי מיידי',
   /if \(!on\) \{ setBuffering\(false\); return; \}/.test(np) &&
-  /setTimeout\(\(\) => setBuffering\(true\), BUF_DELAY_MS\)/.test(np),
+  /setTimeout\(\(\) => setBuffering\(true\),/.test(np) && /LIVE_BUF_DELAY_MS : BUF_DELAY_MS/.test(np),
   'בלי ההשהיה הגלגל מהבהב על כל גמגום של חלק שנייה');
 t('ההשהיה מוגדרת פעם אחת', /const BUF_DELAY_MS = 350;/.test(np));
 t('הטיימר מתנקה בפירוק',

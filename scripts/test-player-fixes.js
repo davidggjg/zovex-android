@@ -1,4 +1,4 @@
-// ── תיקוני הנגנים 1.0.147 ─────────────────────────────────────────────
+// ── תיקוני הנגנים 1.0.148 ─────────────────────────────────────────────
 // לייב: נייטיבי ראשון בטלפון, באפר מוכח, ממסר רק ל-HLS, rtsp לא נזרק.
 // סרטים: בוררות seek, מיקום מדויק בלי מקסימום, seek לא נוחת על הסוף.
 const fs = require('fs');
@@ -79,9 +79,17 @@ t('טלוויזיה: באפרינג אינו עצירה [TV_BUFFERING_IS_NOT_PAU
   /TV_BUFFERING_IS_NOT_PAUSE/.test(tv) && /bufferingRef/.test(tv));
 t('תיוג מצביעים כבוי [S25]',
   /allowNativeHeapPointerTagging="false"/.test(mf));
-t('גרסאות מסונכרנות 1.0.147',
-  /versionName "1\.0\.147"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.147'/.test(read('src/api/movies.js')));
+t('גרסאות מסונכרנות 1.0.148',
+  /versionName "1\.0\.148"/.test(read('android/app/build.gradle'))
+  && /APP_VERSION = '1\.0\.148'/.test(read('src/api/movies.js')));
+
+t('זהות source יציבה [STABLE_SOURCE_IDENTITY]',
+  /const vidSource = useMemo/.test(np) && /const vidSource = useMemo/.test(tv)
+  && /TV_LIVE_BUFFER/.test(tv));
+t('מהירות שומרת מקום [RATE_KEEPS_THE_PLACE]', /RATE_KEEPS_THE_PLACE/.test(np));
+t('לייב replay בלי remount [LIVE_REPLAY_WITHOUT_REMOUNT]',
+  /LIVE_REPLAY_WITHOUT_REMOUNT/.test(np));
+t('seek מאומת [SEEK_LANDING_VERIFIED]', /SEEK_LANDING_VERIFIED/.test(np));
 
 console.log(fail ? `\n✗ תיקוני נגנים: ${pass} עברו, ${fail} נכשלו`
                  : `\n✓ תיקוני נגנים: ${pass} עברו, 0 נכשלו`);
