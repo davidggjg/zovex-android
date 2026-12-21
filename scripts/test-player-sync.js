@@ -45,10 +45,10 @@ t('ההחלטה תועדה', /\[AVI_WAIT_FOR_THE_CUT\]/.test(ps));
 t('שני הספים מוגדרים במקום אחד',
   /const EARLY_END_MOVED_S = 1;/.test(ps) && /const EARLY_END_GAP_S = 120;/.test(ps));
 t('הניגון רץ → הכתובת מחכה בצד ולא מחליפה כלום',
-  /if \(\(progressRef\.current\.position \|\| 0\) > EARLY_END_MOVED_S\) \{\n\s*pendingVtRef\.current = d\.url;\n\s*return;\n\s*\}/.test(ps),
+  /if \(\(progressRef\.current\.position \|\| 0\) > EARLY_END_MOVED_S\) \{\n\s*pendingVtRef\.current = liveRoute\(d\.url\);\n\s*return;\n\s*\}/.test(ps),
   'בלי זה כל AVI בקטלוג נקטע באמצע');
 t('לפני שהניגון התחיל — מעבר מיידי כמו קודם',
-  /pendingVtRef\.current = d\.url;\n\s*return;\n\s*\}\n\s*setNativeAudio\(null\);\n\s*setVtFix\(\{src: d\.url, at: VT_AT\}\);/.test(ps),
+  /pendingVtRef\.current = liveRoute\(d\.url\);\n\s*return;\n\s*\}\n\s*setNativeAudio\(null\);\n\s*setVtFix\(\{src: liveRoute\(d\.url\), at: VT_AT\}\);/.test(ps),
   'הניתוב המונע נשאר למקרה שבגללו הוא נבנה');
 t('הכתובת מתאפסת בכל פריט חדש',
   /if \(!info\) return;\n\s*pendingVtRef\.current = null;/.test(ps));

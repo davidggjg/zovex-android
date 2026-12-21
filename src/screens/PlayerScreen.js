@@ -117,13 +117,45 @@ async function fetchVodInfo(url) {
   return null;
 }
 
+// ── [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/vodinfo.url‎ הוא כתובת ‎/fs‎ ────────
+//
+// השרת ממלא את השדה ‎url‎ בתשובת ‎/vodinfo‎ בכתובת ‎/fs‎:
+//
+//     {"kind":"mp4","moov_at_end":true,"faststart_ready":true,
+//      "url":"https://zovex.duckdns.org/fs/-1003936100530/1914?…"}
+//
+// אבל ‎/fs‎ אינו מנותב ב-nginx (ראה [FS_IS_NOT_ROUTED] למטה), והוא נופל
+// ל-SPA fallback. נמדד מול השרת החי, באותה דקה, עם חתימה תקפה:
+//
+//     GET /fs/-1003936100530/1914          → 200 text/html  3947B  ← דף הבית
+//     GET /stream/-1003936100530/1914      → 200 video/mp4
+//     GET /vh/-1003936100530/1914/index.m3u8 → 200 application/vnd.apple.mpegurl
+//
+// כלומר ExoPlayer קיבל **דף HTML** והחזיר, בצדק גמור,
+// ‎ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED‎ (3003). זה מה שהצופה צילם:
+//
+//     הנגן הראשי ויתר ([fs] 3003 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
+//
+// ותווית המסלול ‎[fs]‎ היא שחשפה את זה — בלעדיה ההודעה הייתה "מכולה לא
+// נתמכת" על קובץ MP4 תקין, וזה היה נראה כמו תקלה בקובץ.
+//
+// ‎audioFixSrc‎ בונה ‎/vh‎, שעובד. לכן ‎d.url‎ מתקבל רק כשהוא מסלול חי;
+// כתובת ‎/fs‎ נדחית ונופלים ל-‎/vh‎ — שזה בדיוק מה שהיה קורה אילו השרת
+// לא היה מחזיר כלום.
+//
+// כשהניתוב של ‎/fs‎ יתוקן בשרת, מספיק למחוק את הפונקציה הזאת.
+function liveRoute(url) {
+  if (!url) return null;
+  return /\/fs\//.test(String(url)) ? null : url;
+}
+
 async function resolveFixSrc(src) {
   const info = vodInfoSrc(src);
   const fallback = audioFixSrc(src);
   if (!info) return fallback;
   try {
     const d = await fetchVodInfo(info);
-    return d && d.url ? d.url : fallback;
+    return liveRoute(d && d.url) || fallback;
   } catch (_) {
     return fallback;
   }
@@ -1594,28 +1626,30 @@ export default function PlayerScreen({route, navigation}) {
           // ראה [AVI_IS_OPENDML]. זו לא העדפה אלא מגבלה מוכחת של
           // AviExtractor ב-Media3 1.3.1, ובלי הניתוב הזה הסרט פשוט
           // נעצר באמצע בלי שאף אחד ידווח על כך.
-          if (d.url && d.kind === 'hls' && d.container &&
+          // [SERVER_HANDS_BACK_A_DEAD_ROUTE] גם כאן — ‎/fs‎ מחזיר דף HTML.
+          if (liveRoute(d.url) && d.kind === 'hls' && d.container &&
               DEVICE_CANT_OPEN.includes(d.container)) {
             // [AVI_WAIT_FOR_THE_CUT] הניגון כבר רץ — לא נוגעים בו.
             // הכתובת מחכה בצד עד שהקובץ ייגמר מוקדם, אם ייגמר.
             if ((progressRef.current.position || 0) > EARLY_END_MOVED_S) {
-              pendingVtRef.current = d.url;
+              pendingVtRef.current = liveRoute(d.url);
               return;
             }
             setNativeAudio(null);
-            setVtFix({src: d.url, at: VT_AT});
+            setVtFix({src: liveRoute(d.url), at: VT_AT});
             setWvKey(k => k + 1);
             return;
           }
           // המרה **רק** כשהשרת אומר במפורש שהקול לא מפוענח כאן.
           // native_ok חסר (שרת ישן, או קובץ שלא ניתן לברר) → לא נוגעים:
           // עדיף ניגון מקומי שאולי אילם מקובץ שלא מתנגן בכלל.
-          if (d.native_ok !== false || !d.url) return;
+          // [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/fs‎ אינו מסלול, ולכן אינו תשובה.
+          if (d.native_ok !== false || !liveRoute(d.url)) return;
           // ממשיכים מהמקום שבו הצופה נמצא עכשיו, לא מההתחלה.
           const at = Math.max(progressRef.current.position || 0, resumeAt || 0);
           rememberSilent(movie);
           setNativeAudio(null);
-          setAudioFix({src: d.url, at});
+          setAudioFix({src: liveRoute(d.url), at});
           setWvKey(k => k + 1);
         })
         .catch(() => {});

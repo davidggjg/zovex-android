@@ -87,15 +87,17 @@ t('matroska ו-webm אינם ברשימה',
 t('unknown אינו ברשימה',
   !/const DEVICE_CANT_OPEN = \[[^\]]*unknown/.test(ps),
   'מכולה שלא זוהתה אינה סיבה להמיר');
+// [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎d.url‎ עובר דרך ‎liveRoute‎, שדוחה
+// כתובות ‎/fs‎ — השרת מחזיר אותן, ו-‎/fs‎ אינו מנותב ב-nginx.
 t('יש ניתוב לפי d.container',
-  /d\.url && d\.kind === 'hls' && d\.container &&[\s\S]{0,40}DEVICE_CANT_OPEN\.includes\(d\.container\)/.test(ps));
+  /liveRoute\(d\.url\) && d\.kind === 'hls' && d\.container &&[\s\S]{0,40}DEVICE_CANT_OPEN\.includes\(d\.container\)/.test(ps));
 t('הניתוב מתחיל מ-VT_AT',
-  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,420}setVtFix\(\{src: d\.url, at: VT_AT\}\)/.test(ps));
+  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,520}setVtFix\(\{src: liveRoute\(d\.url\), at: VT_AT\}\)/.test(ps));
 // [AVI_WAIT_FOR_THE_CUT] הניתוב עצמו נכון — הנגן באמת לא מנגן
 // OpenDML עד הסוף — אבל הוא לא אמור לקטוע סרט שכבר מתנגן.
 // כשהניגון רץ, הכתובת מחכה ל-onEnd מוקדם. ראה test-player-sync.js.
 t('אבל לא קוטע סרט שכבר רץ',
-  /pendingVtRef\.current = d\.url;/.test(ps) && /const rescueEarlyEnd = useCallback\(/.test(ps),
+  /pendingVtRef\.current = liveRoute\(d\.url\);/.test(ps) && /const rescueEarlyEnd = useCallback\(/.test(ps),
   'המעבר המיידי החזיר סרטים תקינים להתחלה באמצע צפייה');
 t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps),
   'ההחלטה נלקחת מ-/vodinfo בכל פתיחה, בלי מטמון שמתיישן');
@@ -124,7 +126,7 @@ t('הנפילה הפנימית ב-NativePlayer נשארה',
   /const alt = vtFallbackSrc\(src\);/.test(np));
 t('האבחנה של "קול בלי תמונה" נשארה', /onNoVideo=\{\(\) => \{/.test(ps));
 t('מסלול תיקון-הקול (native_ok) נשאר',
-  /if \(d\.native_ok !== false \|\| !d\.url\) return;/.test(ps));
+  /if \(d\.native_ok !== false \|\| !liveRoute\(d\.url\)\) return;/.test(ps));
 t('vtFallbackSrc עדיין /stream בלבד',
   /\^\(\.\*\)\\\/stream\\\/\(-\?\\d\+\)/.test(np),
   'ההרחבה ל-/fs הפילה כל סרט בקטלוג להמרה — ראה ההערה שם');

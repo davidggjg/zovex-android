@@ -306,7 +306,19 @@ export default function NativePlayer({
     if (pauseCheck.current) clearTimeout(pauseCheck.current);
   }, []);
 
-  const [pos, setPos] = useState(0);
+  // ── [NO_VISIBLE_DROP_TO_ZERO] הסרגל לא מראה 0:00 כשהוא לא שם ─────────
+  //
+  // דווח: "הפעלתי משהו ואז זה חזר לאפס, טען עוד כמה שניות, וחזר בחזרה
+  // לדקה שהייתי בה". המעבר חזרה למקום הוא [HANDOVER_KEEPS_THE_PLACE]
+  // ועובד — אבל כל החלפת מסלול בונה ‎<Video>‎ חדש, וה-‎seek‎ קורה רק
+  // ב-‎onLoad‎. בין השניים הסרגל הראה 0:00, וזה נראה כאילו הסרט אבד.
+  //
+  // ‎startTime‎ הוא המקום שאליו הנגן בדרך, ולכן זו נקודת הפתיחה הנכונה
+  // להצגה. ‎onProgress‎ מתקן אותה תוך חצי שנייה אם משהו בכל זאת שונה.
+  // (‎startPosition‎ הנייטיבי של react-native-video לא היה עוזר כאן:
+  // ‎Source.kt‎ קורא אותו אבל ‎ReactExoplayerView‎ בגרסה 6.4.5 לא משתמש
+  // בו בכלל — נבדק.)
+  const [pos, setPos] = useState(startTime || 0);
   const [dur, setDur] = useState(0);
   const [shown, setShown] = useState(true);
   const [barW, setBarW] = useState(1);
@@ -327,7 +339,7 @@ export default function NativePlayer({
   // אחרת הנקודה קופצת אחורה כל שלוש שניות תוך כדי הגרירה.
   const dragging = useRef(false);
   const hideTimer = useRef(null);
-  const posRef = useRef(0);
+  const posRef = useRef(startTime || 0);  // [NO_VISIBLE_DROP_TO_ZERO]
   const durRef = useRef(0);
   const barWRef = useRef(1);
 

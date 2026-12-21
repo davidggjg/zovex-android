@@ -173,5 +173,57 @@ ok(/Math\.max\(progressRef\.current\.position \|\| 0, startTime \|\| 0\)/.test(P
 ok(!/const at = vtFix \? vtFix\.at : audioFix \? audioFix\.at : \(isLive \? 0 : startTime\);/.test(PS),
    'החישוב הישן, שחזר להתחלה, לא קיים יותר');
 
+// ── 7. [SERVER_HANDS_BACK_A_DEAD_ROUTE] ‎/fs‎ לא מתקבל מהשרת ────────────
+//
+// הצופה צילם: ‎הנגן הראשי ויתר ([fs] 3003 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)‎
+// על MP4 תקין. ‎/vodinfo‎ מחזיר ‎url‎ שמצביע ל-‎/fs‎, ו-‎/fs‎ אינו מנותב
+// ב-nginx — הוא מחזיר את דף הבית של האתר. נמדד מול השרת החי:
+//
+//     GET /fs/-1003936100530/1914            → 200 text/html 3947B
+//     GET /vh/-1003936100530/1914/index.m3u8 → 200 application/vnd.apple.mpegurl
+//
+// כלומר ExoPlayer קיבל HTML, ו-‎/vh‎ — ה-fallback — עבד כל הזמן.
+console.log('7. ‎/fs‎ נדחה, ‎/vh‎ מנצח');
+{
+  const ps = code('src/screens/PlayerScreen.js');
+  ok(/function liveRoute\(url\)/.test(ps), 'יש שומר שמסנן מסלולים מתים');
+  ok(/\/\\\/fs\\\/\//.test(ps) || /fs\\\//.test(ps),
+     'והוא מזהה ‎/fs‎ לפי הנתיב');
+  ok(/return liveRoute\(d && d\.url\) \|\| fallback;/.test(ps),
+     'resolveFixSrc נופל ל-‎/vh‎ כש-‎d.url‎ הוא ‎/fs‎');
+  ok(/if \(d\.native_ok !== false \|\| !liveRoute\(d\.url\)\) return;/.test(ps),
+     'ומסלול תיקון הקול לא יוצא לדרך על כתובת מתה');
+  ok(/setAudioFix\(\{src: liveRoute\(d\.url\), at\}\)/.test(ps),
+     'וגם לא מציב אותה כמקור');
+  ok(/setVtFix\(\{src: liveRoute\(d\.url\), at: VT_AT\}\)/.test(ps),
+     'אותו דבר במסלול ההמרה');
+  ok(/pendingVtRef\.current = liveRoute\(d\.url\)/.test(ps),
+     'וגם בכתובת שממתינה בצד');
+  // כל שורת קוד שנוגעת ב-d.url חייבת לעבור דרך השומר.
+  {
+    // ‎d.hls_url||d.url‎ בתוך ה-HTML של נגן הדפדפן הוא ‎d‎ אחר לגמרי —
+    // התשובה של ‎/api/refresh-stream‎, לא של ‎/vodinfo‎ — ולכן אינו נבדק.
+    const bare = ps.split('\n')
+      .filter(l => /\bd\.url\b/.test(l) && !/liveRoute\(/.test(l)
+                   && !/hls_url/.test(l));
+    ok(bare.length === 0,
+       'אין שימוש ב-d.url שעוקף את השומר' +
+       (bare.length ? '\n      ' + bare.map(l => l.trim()).join('\n      ') : ''));
+  }
+  // ההערות מתועדות בקובץ עצמו, ולכן נבדקות על ה-read ולא על code().
+  const psRaw = read('src/screens/PlayerScreen.js');
+  ok(/SERVER_HANDS_BACK_A_DEAD_ROUTE/.test(psRaw), 'המדידה מתועדת בקוד');
+  ok(/200 text\/html  3947B/.test(psRaw), 'עם התשובה שנמדדה בפועל');
+  ok(/application\/vnd\.apple\.mpegurl/.test(psRaw),
+     'ושל ‎/vh‎, שעבד — כדי שאיש לא "יתקן" את זה בחזרה');
+}
+
+// ── 8. [NO_VISIBLE_DROP_TO_ZERO] ────────────────────────────────────────
+console.log('8. הסרגל לא נופל ל-0:00 בזמן החלפת מסלול');
+ok(/const \[pos, setPos\] = useState\(startTime \|\| 0\)/.test(np),
+   'המיקום הראשוני הוא היעד, לא אפס');
+ok(/const posRef = useRef\(startTime \|\| 0\)/.test(np), 'וגם ה-ref');
+ok(/NO_VISIBLE_DROP_TO_ZERO/.test(np), 'הסיבה מתועדת');
+
 console.log(`\n${fail === 0 ? '✓' : '✗'} קודי שגיאה: ${pass} בדיקות, ${fail} כשלונות`);
 process.exit(fail === 0 ? 0 : 1);
