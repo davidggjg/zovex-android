@@ -43,6 +43,7 @@ const he = {
   'player.nextEpisode': 'המשך לפרק הבא ▶',
   'player.nextLabel': 'הפרק הבא',
   'player.error': 'שגיאת ניגון',
+  'player.live': 'שידור חי',
 
   // הורדות
   'dl.downloading': 'מוריד {pct}%',
@@ -142,6 +143,7 @@ const en = {
   'player.nextEpisode': 'Next episode ▶',
   'player.nextLabel': 'Next episode',
   'player.error': 'Playback error',
+  'player.live': 'LIVE',
 
   'dl.downloading': 'Downloading {pct}%',
   'dl.remaining': '{time} left',

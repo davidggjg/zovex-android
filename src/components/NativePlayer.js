@@ -64,7 +64,7 @@ import {effectiveLiveUi} from '../utils/liveWindow';
 //
 // אבל הפקדים המובנים של Media3 נראים כמו נגן אחר לגמרי, ובאמצע סרט זה
 // מרגיש כאילו האפליקציה החליפה את עצמה. לכן כאן: אותו ExoPlayer, עם
-// הממשק של הנגן הרגיל שלנו — אותו ורוד (#e91e8c), אותה פריסה, אותה
+// הממשק של הנגן הרגיל שלנו — אותו כחול מותג, אותה פריסה, אותה
 // התנהגות של הסתרה אוטומטית.
 //
 // בטלוויזיה ממשיכים עם TvNativePlayer והפקדים המובנים, כי הם אלה
@@ -90,7 +90,10 @@ export function vtFallbackSrc(src) {
   return `${m[1]}/vt/${m[2]}/${m[3]}/index.m3u8${m[4] || ''}`;
 }
 
-const ACCENT = '#e91e8c';
+const ACCENT = '#1D5CFF';
+// אותו כחול על רקע כהה, מואר מספיק כדי להיקרא כטקסט דק. הכחול המלא
+// נשאר לשטחים מלאים — פס ההתקדמות וכפתור הפרק הבא.
+const ACCENT_TXT = '#7CA6FF';
 const HIDE_AFTER = 3500;
 // כמה זמן המתנה באמצע הסרט נחשבת "טעינה" ולא גמגום חולף. ראה
 // [MID_PLAY_SPINNER] למטה.
@@ -321,6 +324,16 @@ export default function NativePlayer({
   const [dur, setDur] = useState(0);
   const [shown, setShown] = useState(true);
   const [barW, setBarW] = useState(1);
+  // ── [LOOK_ONLY] שני מצבים שמשרתים ציור בלבד ──────────────────────────
+  //
+  // ‎scrub‎ מעבה את הפס ומעלה את בועת הזמן בזמן גרירה; ‎buffered‎ מצייר
+  // כמה כבר נטען. שניהם נגזרים ממה שכבר קורה ממילא — ‎dragging.current‎
+  // שכבר מתוחזק ב-PanResponder, ו-‎playableDuration‎ שהליבה הנייטיבית
+  // כבר שולחת בכל טיק של onProgress (ZvPlayerView.kt). אין כאן שום
+  // החלטה חדשה על ניגון, דילוג, מקור או רשת.
+  const [scrub, setScrub] = useState(false);
+  const [buffered, setBuffered] = useState(0);
+  const bufRef = useRef(0);
   const [diag, setDiag] = useState(debug ? 'פותח את הקובץ…' : '');
   // ── [PLAYER_DIAG] חותמת זמן על כל שורה ─────────────────────────────────
   //
@@ -542,6 +555,7 @@ export default function NativePlayer({
         const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
         if (at == null) return;
         dragging.current = true;
+        setScrub(true);          // [LOOK_ONLY]
         previewRef.current = at;
         setPos(at);
       },
@@ -553,6 +567,7 @@ export default function NativePlayer({
       },
       onPanResponderRelease: e => {
         dragging.current = false;
+        setScrub(false);         // [LOOK_ONLY]
         previewRef.current = null;
         const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
         if (at == null) return;
@@ -563,6 +578,7 @@ export default function NativePlayer({
         // [DRAG_CANCEL_RESTORES] ביטול גרירה מחזיר את התצוגה למיקום
         // המאושר מיד, לא בטיק ההתקדמות הבא.
         dragging.current = false;
+        setScrub(false);         // [LOOK_ONLY]
         previewRef.current = null;
         setPos(posRef.current);
       },
@@ -619,7 +635,17 @@ export default function NativePlayer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTime, isLive]);
 
+  // [LOOK_ONLY] מעבר רך בלי ספריית גרדיאנט: שמונה פסים עם אלפא יורדת.
+  // קודם היו כאן שני מלבנים שחורים עם קצה חד באמצע התמונה.
+  const fadeRows = (alpha, top) => Array.from({length: 8}, (_, i) => (
+    <View key={i} style={{flex: 1, backgroundColor:
+      `rgba(0,0,0,${(alpha * (top ? 8 - i : i + 1) / 8).toFixed(3)})`}} />
+  ));
+
   const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+  // [LOOK_ONLY] כמה כבר נטען. לעולם לא פחות מהמיקום עצמו, אחרת בגרירה
+  // קדימה הפס הבהיר היה נראה כאילו נסוג.
+  const bufFrac = dur > 0 ? Math.max(frac, Math.min(1, buffered / dur)) : 0;
 
   // ── חלון "הפרק הבא" ──────────────────────────────────────────────────────
   //
@@ -824,6 +850,9 @@ export default function NativePlayer({
             posRef.current = reported;
             if (!isLive) setPos(posRef.current);
           }
+          // [LOOK_ONLY] רק ציור. סף של חצי שנייה כדי לא לצייר מחדש על רעש.
+          const pb = p.playableDuration || 0;
+          if (Math.abs(pb - bufRef.current) > 0.5) { bufRef.current = pb; setBuffered(pb); }
           const d2 = Math.max(durRef.current || 0, knownDuration || 0,
                               isLive ? 0 : (p.seekableDuration || 0));
           if (d2 && d2 !== durRef.current) { durRef.current = d2; setDur(d2); }
@@ -985,6 +1014,9 @@ export default function NativePlayer({
           // שניהם לאותה פינה. אין כאן טקסט שצריך יישור: הכותרת ממורכזת.
           style={[styles.topbar, ltrRow()]}
           pointerEvents="box-none">
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              {fadeRows(0.72, true)}
+            </View>
             <TouchableOpacity style={styles.xbtn} onPress={onClose} hitSlop={12}>
               <Text style={styles.xtxt}>✕</Text>
             </TouchableOpacity>
@@ -1029,7 +1061,18 @@ export default function NativePlayer({
                   } catch (_) {}
                   poke();
                 }}>
-                <Text style={styles.play}>{paused ? '▶' : '❚❚'}</Text>
+                {/* [LOOK_ONLY] הסמלים ‎▶‎ ו-‎❚❚‎ היו תווי גופן: אנדרואיד
+                    מצייר אותם בעובי ובגובה שונים בכל מכשיר, ובחלקם הם
+                    יוצאים כאמוג'י צבעוני. שתי צורות מצוירות נראות זהות
+                    בכל מכשיר ובכל צפיפות. */}
+                <View style={styles.playDisc}>
+                  {paused
+                    ? <View style={styles.playTri} />
+                    : <View style={[styles.pauseRow, ltrRow()]}>
+                        <View style={styles.pauseBar} />
+                        <View style={styles.pauseBar} />
+                      </View>}
+                </View>
               </TouchableOpacity>
             ) : (
               <View style={styles.cbtn} />
@@ -1042,6 +1085,9 @@ export default function NativePlayer({
           </View>
 
           <View style={styles.bottombar} pointerEvents="box-none">
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              {fadeRows(0.8, false)}
+            </View>
             {!uiLive && (
               <View style={[styles.progwrap, !(dur > 0) && styles.progwrapOff]}
                 {...pan.panHandlers}
@@ -1050,15 +1096,32 @@ export default function NativePlayer({
                 {/* pinLeft: הפס והנקודה נמדדים מהקצה השמאלי הפיזי. תחת היפוך
                     הפריסה left הפך ל-right, והפס התמלא מהצד ההפוך לכיוון
                     שבו הסרט מתקדם. */}
-                <View style={styles.track}>
-                  <View style={[styles.fill, pinLeft(0), {width: `${frac * 100}%`}]} />
-                  <View style={[styles.dot, pinLeft(Math.max(0, frac * barW - 6.5))]} />
+                {/* [LOOK_ONLY] בועת הזמן מעל האצבע. יושבת מעל הפס ולא
+                    חוסמת מגע, ונעלמת ברגע שהאצבע עוזבת. */}
+                {scrub && dur > 0 && (
+                  <View pointerEvents="none"
+                    style={[styles.bubble,
+                            pinLeft(Math.max(0, Math.min(barW - 56, frac * barW - 28)))]}>
+                    <Text style={styles.bubbleTxt}>{fmt(pos)}</Text>
+                  </View>
+                )}
+                <View style={[styles.track, scrub && styles.trackFat]}>
+                  {/* [LOOK_ONLY] כמה נטען — מאחורי הכחול, לפניו הרקע. */}
+                  <View style={[styles.buf, scrub && styles.bufFat, pinLeft(0),
+                                {width: `${bufFrac * 100}%`}]} />
+                  <View style={[styles.fill, scrub && styles.fillFat, pinLeft(0),
+                                {width: `${frac * 100}%`}]} />
+                  <View style={[styles.dot, scrub && styles.dotFat,
+                                pinLeft(Math.max(0, frac * barW - (scrub ? 10 : 6.5)))]} />
                 </View>
               </View>
             )}
             <View style={[styles.brow, ltrRow()]}>
               {uiLive
-                ? <Text style={[styles.time, {color: '#ff4d5e', fontWeight: '800'}]}>● LIVE</Text>
+                ? <View style={[styles.liveTag, ltrRow()]}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveTxt}>{t('player.live')}</Text>
+                  </View>
                 : <Text style={styles.time}>{fmt(pos)} / {fmt(dur)}</Text>}
               <View style={[styles.bright, ltrRow()]}>
                 {/* ‎!nearEnd‎: בחלון שלקראת הסוף הכרטיס הגדול ממילא על המסך,
@@ -1071,11 +1134,15 @@ export default function NativePlayer({
                     </Text>
                   </TouchableOpacity>
                 )}
+                {/* [LOOK_ONLY] ‎⚙‎ יצא אמוג'י צבעוני בחלק מהמכשירים, וגם לא
+                    אמר מה המהירות הנוכחית. המספר עצמו אומר את שניהם, והוא
+                    גם יעד מגע גדול יותר. */}
                 {!uiLive && (
-                  <TouchableOpacity style={[styles.gearBtn, ltrRow()]} hitSlop={8}
+                  <TouchableOpacity style={styles.rateBtn} hitSlop={8}
                     onPress={() => { setRateSheet(v => !v); poke(); }}>
-                    <Text style={styles.gearTxt}>⚙</Text>
-                    {rate !== 1 && <Text style={styles.gearRate}>{rate}x</Text>}
+                    <Text style={[styles.rateTxt, rate !== 1 && styles.rateTxtOn]}>
+                      {rate}x
+                    </Text>
                   </TouchableOpacity>
                 )}
                 {!!onFullscreen && (
@@ -1134,22 +1201,25 @@ export default function NativePlayer({
 
 const styles = StyleSheet.create(tvStyles({
   // הכיוון נקבע ב-render דרך ltrRow, אחרת "1.5x" והגלגל התחלפו ביניהם.
-  gearBtn: {paddingHorizontal: 10, paddingVertical: 4, alignItems: 'center',
-            justifyContent: 'center'},
-  gearTxt: {color: '#fff', fontSize: 18},
-  gearRate: {color: '#8db4ff', fontSize: 11, fontWeight: '700', marginLeft: 3},
+  // [LOOK_ONLY] 48 נקודות לפחות, כמו כל כפתור אחר כאן.
+  rateBtn: {minWidth: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  rateTxt: {color: 'rgba(255,255,255,0.82)', fontSize: 14, fontWeight: '700',
+            letterSpacing: 0.2},
+  rateTxtOn: {color: ACCENT_TXT},
   // הצד נקבע ב-render דרך pinRight — ראה ההערה שם.
-  sheet: {position: 'absolute', bottom: 92, zIndex: 60, minWidth: 170,
-          backgroundColor: 'rgba(22,24,30,0.97)', borderRadius: 14, paddingVertical: 10,
-          paddingHorizontal: 8},
-  sheetHead: {color: '#9aa0a6', fontSize: 12, paddingHorizontal: 10, paddingBottom: 6,
+  sheet: {position: 'absolute', bottom: 96, zIndex: 60, minWidth: 178,
+          backgroundColor: 'rgba(14,15,19,0.97)', borderRadius: 14, paddingVertical: 8,
+          paddingHorizontal: 6,
+          borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)'},
+  sheetHead: {color: 'rgba(255,255,255,0.45)', fontSize: 11, fontWeight: '700',
+              letterSpacing: 0.6, paddingHorizontal: 12, paddingBottom: 8, paddingTop: 4,
               textAlign: 'center'},
   // הכיוון נקבע ב-render דרך ltrRow: התווית משמאל וה-✓ מימין, בשתי השפות.
-  sheetOpt: {alignItems: 'center', justifyContent: 'space-between',
-             paddingVertical: 10, paddingHorizontal: 12, borderRadius: 9},
-  sheetOptSel: {backgroundColor: 'rgba(47,109,246,0.22)'},
-  sheetTxt: {color: '#e8eaed', fontSize: 15},
-  sheetTxtSel: {color: '#8db4ff', fontWeight: '700'},
+  sheetOpt: {alignItems: 'center', justifyContent: 'space-between', minHeight: 48,
+             paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10},
+  sheetOptSel: {backgroundColor: 'rgba(29,92,255,0.18)'},
+  sheetTxt: {color: 'rgba(255,255,255,0.78)', fontSize: 15},
+  sheetTxtSel: {color: ACCENT_TXT, fontWeight: '700'},
   // תג שמופיע כל עוד מחזיקים — משוב שהמהירות אכן השתנתה.
   holdBadge: {position: 'absolute', top: 26, alignSelf: 'center', zIndex: 60,
               flexDirection: 'row', alignItems: 'center', height: 34,
@@ -1167,75 +1237,102 @@ const styles = StyleSheet.create(tvStyles({
   skipDisc: {position: 'absolute', top: '50%', marginTop: -37, zIndex: 20,
              width: 74, height: 74, borderRadius: 37,
              alignItems: 'center', justifyContent: 'center',
-             backgroundColor: 'rgba(18,18,20,0.5)',
-             borderWidth: StyleSheet.hairlineWidth,
-             borderColor: 'rgba(255,255,255,0.1)'},
+             backgroundColor: 'rgba(0,0,0,0.42)'},
   skipDiscL: {left: '7%'},
   skipDiscR: {right: '7%'},
   skipDiscIcon: {width: 40, height: 40},
 
   // כרטיס הפרק הבא. פינה תחתונה-ימנית, מעל הסרגל התחתון.
-  nextCard: {position: 'absolute', right: 16, bottom: 92, zIndex: 40,
-             maxWidth: '62%', minWidth: 190, paddingHorizontal: 16,
-             paddingVertical: 13, borderRadius: 14,
-             backgroundColor: 'rgba(14,14,16,0.92)',
+  nextCard: {position: 'absolute', right: 16, bottom: 96, zIndex: 40,
+             maxWidth: '62%', minWidth: 196, paddingHorizontal: 16,
+             paddingVertical: 14, borderRadius: 14,
+             backgroundColor: 'rgba(10,11,14,0.94)',
              borderWidth: StyleSheet.hairlineWidth,
-             borderColor: 'rgba(255,255,255,0.12)'},
-  nextCardLbl: {color: 'rgba(255,255,255,0.5)', fontSize: 11, marginBottom: 3,
-                textAlign: 'right'},
-  nextCardTitle: {color: '#fff', fontSize: 13, fontWeight: '700',
+             borderColor: 'rgba(255,255,255,0.1)'},
+  nextCardLbl: {color: 'rgba(255,255,255,0.45)', fontSize: 11, fontWeight: '700',
+                letterSpacing: 0.6, marginBottom: 4, textAlign: 'right'},
+  nextCardTitle: {color: '#fff', fontSize: 14, fontWeight: '600',
                   textAlign: 'right'},
-  nextCardBtn: {marginTop: 10, backgroundColor: ACCENT, paddingVertical: 9,
-                borderRadius: 9, alignItems: 'center'},
-  nextCardBtnTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
+  nextCardBtn: {marginTop: 12, backgroundColor: ACCENT, minHeight: 48,
+                borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
+  nextCardBtnTxt: {color: '#fff', fontSize: 14, fontWeight: '600'},
   wrap: {flex: 1, backgroundColor: '#000'},
   center: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
     justifyContent: 'center', alignItems: 'center'},
-  liveMsg: {color: 'rgba(255,255,255,0.75)', fontSize: 14, marginTop: 14,
-    fontWeight: '600'},
+  liveMsg: {color: 'rgba(255,255,255,0.72)', fontSize: 13.5, marginTop: 16,
+    fontWeight: '500'},
 
+  // [LOOK_ONLY] הרקע השחור האטום ירד. במקומו ‎fadeRows‎ מאחורי התוכן,
+  // שנמוג לתוך התמונה במקום להיחתך בקו ישר באמצע המסך.
   topbar: {
-    position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 16,
-    paddingTop: 14, paddingBottom: 34,
+    position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 10,
+    paddingTop: 8, paddingBottom: 40,
     // הכיוון נקבע בזמן הציור דרך ltrRow ולא כאן.
-    alignItems: 'flex-start', backgroundColor: 'rgba(0,0,0,0.55)'},
-  xbtn: {width: 34, alignItems: 'center', justifyContent: 'center'},
-  xtxt: {color: '#fff', fontSize: 24, lineHeight: 26},
-  ttl: {flex: 1, alignItems: 'center', paddingTop: 2},
-  ttlMain: {color: '#fff', fontSize: 15, fontWeight: '700'},
-  ttlSub: {color: 'rgba(255,255,255,0.7)', fontSize: 12, marginTop: 2},
+    alignItems: 'flex-start'},
+  xbtn: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  xtxt: {color: '#fff', fontSize: 22, lineHeight: 26},
+  ttl: {flex: 1, alignItems: 'center', paddingTop: 9, paddingHorizontal: 4},
+  ttlMain: {color: '#fff', fontSize: 16, fontWeight: '600', letterSpacing: -0.2},
+  ttlSub: {color: 'rgba(255,255,255,0.62)', fontSize: 12.5, marginTop: 3},
 
   // הכיוון נקבע ב-render דרך ltrRow.
   mid: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
-    alignItems: 'center', justifyContent: 'center', gap: 34},
-  cbtn: {width: 62, height: 62, borderRadius: 31, alignItems: 'center',
+    alignItems: 'center', justifyContent: 'center', gap: 40},
+  cbtn: {width: 64, height: 64, borderRadius: 32, alignItems: 'center',
     justifyContent: 'center'},
   // 44 מול 144 פיקסל במקור — כלומר פי 3.3, חד גם ב-xxhdpi בלי להימתח.
   skipIcon: {width: 44, height: 44},
-  play: {color: '#fff', fontSize: 30, lineHeight: 34},
+  // [LOOK_ONLY] עיגול עדין מתחת לפליי: הכפתור המרכזי חייב להיקרא גם על
+  // פריים בהיר, וזה מה שמבדיל אותו משני הדילוגים בלי להוסיף צבע.
+  playDisc: {width: 64, height: 64, borderRadius: 32,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center', justifyContent: 'center'},
+  playTri: {width: 0, height: 0, marginLeft: 5,
+    borderTopWidth: 14, borderBottomWidth: 14, borderLeftWidth: 24,
+    borderTopColor: 'transparent', borderBottomColor: 'transparent',
+    borderRightColor: 'transparent', borderLeftColor: '#fff'},
+  pauseRow: {alignItems: 'center', gap: 6},
+  pauseBar: {width: 5.5, height: 26, borderRadius: 2.5, backgroundColor: '#fff'},
 
   bottombar: {position: 'absolute', left: 0, right: 0, bottom: 0,
-    paddingHorizontal: 20, paddingTop: 30, paddingBottom: 18,
-    backgroundColor: 'rgba(0,0,0,0.45)'},
-  progwrap: {paddingVertical: 10, marginBottom: 6},
+    paddingHorizontal: 18, paddingTop: 40, paddingBottom: 10},
+  // [LOOK_ONLY] 14 למעלה ולמטה = יעד מגע של 31 נקודות על פס של 3.
+  progwrap: {paddingVertical: 14, marginBottom: 0},
   // [SEEK_WITHOUT_DURATION] בלי אורך אין לאן לגרור, והפס עומם כדי
   // שלא ייראה כמו פקד שלא מגיב. הוא חוזר לעצמו ברגע שהאורך ידוע.
   progwrapOff: {opacity: 0.35},
-  track: {height: 3, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.25)',
+  track: {height: 3, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.22)',
     justifyContent: 'center'},
+  trackFat: {height: 7, borderRadius: 7},
+  // [LOOK_ONLY] כמה כבר נטען. בהיר מהרקע, כהה מהכחול.
+  buf: {position: 'absolute', top: 0, height: 3, borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.34)'},
+  bufFat: {height: 7, borderRadius: 7},
   // left נקבע ב-render דרך pinLeft — ראה ההערה שם.
   fill: {position: 'absolute', top: 0, height: 3, borderRadius: 3,
     backgroundColor: ACCENT},
+  fillFat: {height: 7, borderRadius: 7},
+  // הידית לבנה ולא כחולה: היא חייבת להיקרא גם כשהיא על הכחול עצמו.
   dot: {position: 'absolute', width: 13, height: 13, borderRadius: 7,
-    backgroundColor: ACCENT, top: -5},
+    backgroundColor: '#fff', top: -5},
+  dotFat: {width: 20, height: 20, borderRadius: 10, top: -6.5},
+  // [LOOK_ONLY] בועת הזמן מעל האצבע בזמן גרירה.
+  bubble: {position: 'absolute', bottom: 30, width: 56, borderRadius: 7,
+    paddingVertical: 3, backgroundColor: '#fff', alignItems: 'center'},
+  bubbleTxt: {color: '#000', fontSize: 12.5, fontWeight: '700'},
   brow: {alignItems: 'center', justifyContent: 'space-between'},
-  bright: {alignItems: 'center', gap: 6},
-  fsBtn: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-  fsIcon: {width: 21, height: 21},
-  time: {color: 'rgba(255,255,255,0.75)', fontSize: 12},
-  nextBtn: {backgroundColor: ACCENT, paddingHorizontal: 14, paddingVertical: 7,
-    borderRadius: 8},
-  nextTxt: {color: '#fff', fontSize: 12, fontWeight: '700'},
+  bright: {alignItems: 'center', gap: 4},
+  fsBtn: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  fsIcon: {width: 22, height: 22},
+  time: {color: 'rgba(255,255,255,0.78)', fontSize: 13, paddingHorizontal: 4},
+  // [LOOK_ONLY] נקודה אדומה וטקסט בשפת הממשק, במקום ‎● LIVE‎ באנגלית.
+  liveTag: {alignItems: 'center', gap: 7, paddingHorizontal: 4},
+  liveDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: '#FF3B41'},
+  liveTxt: {color: '#fff', fontSize: 13, fontWeight: '700', letterSpacing: 0.3},
+  // לבן ולא בצבע המותג: הכחול שמור לפס ולמצב הפעיל.
+  nextBtn: {backgroundColor: '#fff', paddingHorizontal: 14, minHeight: 48,
+    borderRadius: 9, alignItems: 'center', justifyContent: 'center'},
+  nextTxt: {color: '#000', fontSize: 13, fontWeight: '600'},
 
   diag: {position: 'absolute', top: 0, left: 0, right: 0,
     backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 8, paddingVertical: 6},

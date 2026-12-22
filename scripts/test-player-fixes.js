@@ -77,9 +77,14 @@ t('טלוויזיה: באפרינג אינו עצירה',
   /bufferingRef/.test(tv) && /Buffering is not a viewer pause/.test(tv));
 t('תיוג מצביעים כבוי [S25]',
   /allowNativeHeapPointerTagging="false"/.test(mf));
-t('גרסאות מסונכרנות 1.0.152',
-  /versionName "1\.0\.152"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.152'/.test(read('src/api/movies.js')));
+t('versions in gradle and JS agree',
+  (function () {
+    const g = read('android/app/build.gradle');
+    const m = g.match(/versionName "([\d.]+)"/);
+    return !!m && read('src/api/movies.js')
+      .includes("APP_VERSION = '" + m[1] + "'");
+  })(),
+  'נעילת מספר מילולי שברה את הבדיקה בכל העלאת גרסה');
 
 t('זהות source יציבה [STABLE_SOURCE_IDENTITY]',
   /const vidSource = useMemo/.test(np) && /const vidSource = useMemo/.test(tv));

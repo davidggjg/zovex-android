@@ -98,10 +98,14 @@ t('phone UI uses effective live (no VOD timeline on live window)',
 t('TV UI uses effective live', /effectiveLiveUi/.test(tv) && /uiLive/.test(tv));
 
 // Versions
-t('versions 1.0.152/154 synced',
-  /versionCode 154/.test(read('android/app/build.gradle'))
-  && /versionName "1\.0\.152"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.152'/.test(read('src/api/movies.js')));
+t('versions in gradle and JS agree',
+  (function () {
+    const g = read('android/app/build.gradle');
+    const m = g.match(/versionName "([\d.]+)"/);
+    return !!m && read('src/api/movies.js')
+      .includes("APP_VERSION = '" + m[1] + "'");
+  })(),
+  'נעילת מספר מילולי שברה את הבדיקה בכל העלאת גרסה');
 
 console.log(fail ? `\n✗ aspect/live: ${pass} passed, ${fail} failed`
                  : `\n✓ aspect/live: ${pass} passed, 0 failed`);

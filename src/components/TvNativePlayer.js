@@ -173,7 +173,7 @@ export default function TvNativePlayer({
         }}
       />
       {!ready && !failed && (
-        <ActivityIndicator style={styles.center} color="#E50924" size="large" />
+        <ActivityIndicator style={styles.center} color={ACCENT} size="large" />
       )}
       {failed && (
         <View style={styles.center}>
@@ -181,7 +181,17 @@ export default function TvNativePlayer({
         </View>
       )}
       {shown && !failed && (
-        <View style={styles.bar}>
+        <View style={styles.dock}>
+          {/* [LOOK_ONLY] פס התקדמות לקריאה בלבד — אין כאן גרירה, בשלט
+              מדלגים עם הכפתורים. המספרים הם בדיוק ‎pos‎ ו-‎dur‎ שכבר
+              מוצגים בשורה שמתחת. */}
+          {!uiLive && (
+            <View style={styles.track}>
+              <View style={[styles.fill,
+                {width: `${(dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0) * 100}%`}]} />
+            </View>
+          )}
+          <View style={styles.bar}>
           {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(-10)}
               onFocusChange={f => { if (f) poke(); }}>
@@ -190,7 +200,14 @@ export default function TvNativePlayer({
           )}
           <TvFocusable style={styles.btn} hasFocus
             onPress={() => { setPaused(p => !p); poke(); }} onFocusChange={f => { if (f) poke(); }}>
-            <Text style={styles.btnTxt}>{paused ? '▶' : '❚❚'}</Text>
+            {/* [LOOK_ONLY] צורות מצוירות במקום תווי גופן — ראה ההערה
+                המקבילה ב-NativePlayer.js. */}
+            {paused
+              ? <View style={styles.playTri} />
+              : <View style={styles.pauseRow}>
+                  <View style={styles.pauseBar} />
+                  <View style={styles.pauseBar} />
+                </View>}
           </TvFocusable>
           {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(10)}
@@ -198,9 +215,13 @@ export default function TvNativePlayer({
               <Text style={styles.btnTxt}>+10</Text>
             </TvFocusable>
           )}
-          <Text style={styles.time}>
-            {uiLive ? 'שידור חי' : `${fmt(pos)} / ${fmt(dur)}`}
-          </Text>
+          {uiLive
+            ? <View style={styles.liveTag}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveTxt}>שידור חי</Text>
+              </View>
+            : <Text style={styles.time}>{`${fmt(pos)} / ${fmt(dur)}`}</Text>}
+          </View>
         </View>
       )}
       {debug && !!diag && (
@@ -212,21 +233,40 @@ export default function TvNativePlayer({
   );
 }
 
+// הכחול של ZOVEX, כמו בנגן הטלפון.
+const ACCENT = '#1D5CFF';
+
 const styles = StyleSheet.create(tvStyles({
   wrap: {flex: 1, backgroundColor: '#000'},
   center: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center', alignItems: 'center'},
   err: {color: '#ddd', fontSize: 16},
+  dock: {position: 'absolute', left: 0, right: 0, bottom: 0,
+    paddingHorizontal: 40, paddingBottom: 28, paddingTop: 40},
+  track: {height: 5, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.22)',
+    marginBottom: 18},
+  fill: {position: 'absolute', left: 0, top: 0, height: 5, borderRadius: 5,
+    backgroundColor: ACCENT},
   bar: {
-    position: 'absolute', left: 0, right: 0, bottom: 24,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 16,
+    gap: 18,
   },
+  // עיגול ולא מלבן, ובגודל שנקרא ממרחק ספה.
   btn: {
-    backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 12,
-    paddingHorizontal: 22, paddingVertical: 12,
+    width: 60, height: 60, borderRadius: 30,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center', justifyContent: 'center',
   },
-  btnTxt: {color: '#fff', fontSize: 18, fontWeight: '700'},
-  time: {color: '#fff', fontSize: 15, marginStart: 12},
+  btnTxt: {color: '#fff', fontSize: 17, fontWeight: '700'},
+  playTri: {width: 0, height: 0, marginLeft: 5,
+    borderTopWidth: 13, borderBottomWidth: 13, borderLeftWidth: 22,
+    borderTopColor: 'transparent', borderBottomColor: 'transparent',
+    borderRightColor: 'transparent', borderLeftColor: '#fff'},
+  pauseRow: {flexDirection: 'row', alignItems: 'center', gap: 6},
+  pauseBar: {width: 5.5, height: 24, borderRadius: 2.5, backgroundColor: '#fff'},
+  liveTag: {flexDirection: 'row', alignItems: 'center', gap: 8, marginStart: 14},
+  liveDot: {width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF3B41'},
+  liveTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
+  time: {color: 'rgba(255,255,255,0.82)', fontSize: 16, marginStart: 14},
   diag: {position: 'absolute', top: 0, left: 0, right: 0,
     backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 8, paddingVertical: 6},
   diagTxt: {color: '#9ad', fontSize: 11, textAlign: 'left'},

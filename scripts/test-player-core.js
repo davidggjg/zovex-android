@@ -99,10 +99,14 @@ t('dead engines deleted',
 t('explicit media3 1.3.1 deps',
   (read('android/app/build.gradle').match(/androidx\.media3:[a-z0-9-]+:1\.3\.1/g) || [])
     .length >= 5);
-t('versions 1.0.152/154 synced',
-  /versionCode 154/.test(read('android/app/build.gradle'))
-  && /versionName "1\.0\.152"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.152'/.test(read('src/api/movies.js')));
+t('versions in gradle and JS agree',
+  (function () {
+    const g = read('android/app/build.gradle');
+    const m = g.match(/versionName "([\d.]+)"/);
+    return !!m && read('src/api/movies.js')
+      .includes("APP_VERSION = '" + m[1] + "'");
+  })(),
+  'נעילת מספר מילולי שברה את הבדיקה בכל העלאת גרסה');
 t('CI has no RNV patch steps',
   !/enable-ffmpeg-decoder|exoplayer-ts-flags|fix-vlc/.test(
     read('.github/workflows/build-apk.yml')));
