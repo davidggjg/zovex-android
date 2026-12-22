@@ -47,6 +47,7 @@ const t = (name, got, why) => {
 
 const ps = read('src/screens/PlayerScreen.js');
 const np = read('src/components/NativePlayer.js');
+const ar = read('src/utils/aviRoute.js');
 
 // ── הבאג עצמו ────────────────────────────────────────────────────────────
 console.log('\n1. הנגן מקבל /stream, לא /fs');
@@ -72,27 +73,39 @@ console.log('\n2. AVI גדול מנותב מראש להמרה');
 //            הראשון, ולכן קובץ OpenDML (כל AVI מעל 1GB) "נגמר" באמצע —
 //            ובלי onError, כלומר בלי שום הסלמה.
 
-t('DEVICE_CANT_OPEN קיים', /const DEVICE_CANT_OPEN = \['avi', 'asf', 'mpeg-ps'\];/.test(ps),
+t('DEVICE_CANT_OPEN קיים', /export const DEVICE_CANT_OPEN = \['avi', 'asf', 'mpeg-ps'\];/.test(ar),
   'avi/asf/mpeg-ps — אלה שלושת אלה ש-ExoPlayer לא מסיים');
 t('matroska ו-webm אינם ברשימה',
-  !/DEVICE_CANT_OPEN[\s\S]{0,60}matroska/.test(ps) &&
-  !/const DEVICE_CANT_OPEN = \[[^\]]*webm/.test(ps),
+  !/DEVICE_CANT_OPEN[\s\S]{0,60}matroska/.test(ar) &&
+  !/DEVICE_CANT_OPEN = \[[^\]]*webm/.test(ar),
   'MKV מתנגן מצוין; להמיר אותו זה 503 לכל צופה שלישי');
 t('unknown אינו ברשימה',
-  !/const DEVICE_CANT_OPEN = \[[^\]]*unknown/.test(ps),
+  !/DEVICE_CANT_OPEN = \[[^\]]*unknown/.test(ar),
   'מכולה שלא זוהתה אינה סיבה להמיר');
 t('יש ניתוב לפי d.container',
-  /d\.url && d\.kind === 'hls' && d\.container &&[\s\S]{0,40}DEVICE_CANT_OPEN\.includes\(d\.container\)/.test(ps));
+  /vtUrlFromVodInfo\(d\)/.test(ps) &&
+  /isAviClassContainer\(d\.container\)/.test(ar));
 t('הניתוב מתחיל מ-VT_AT',
-  /DEVICE_CANT_OPEN\.includes\(d\.container\)\)[\s\S]{0,520}setVtFix\(\{src: d\.url, at: VT_AT\}\)/.test(ps));
+  /setVtFix\(\{src: url, at: VT_AT\}\)/.test(ps));
 // [AVI_WAIT_FOR_THE_CUT] הניתוב עצמו נכון — הנגן באמת לא מנגן
 // OpenDML עד הסוף — אבל הוא לא אמור לקטוע סרט שכבר מתנגן.
 // כשהניגון רץ, הכתובת מחכה ל-onEnd מוקדם. ראה test-player-sync.js.
-t('אבל לא קוטע סרט שכבר רץ',
-  /pendingVtRef\.current = d\.url;/.test(ps) && /const rescueEarlyEnd = useCallback\(/.test(ps),
-  'המעבר המיידי החזיר סרטים תקינים להתחלה באמצע צפייה');
-t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps),
-  'ההחלטה נלקחת מ-/vodinfo בכל פתיחה, בלי מטמון שמתיישן');
+// [AVI_DETERMINISTIC_ROUTE] ההמתנה לסוף החלקי הייתה המרוץ עצמו:
+// /vodinfo נשאל אחרי 5 שניות, ואם חזר אחרי שהניגון רץ, המעבר נדחה
+// לחילוץ שדרש אורך אמיתי שהשרת לא מחזיר ל-AVI. עכשיו: החלטה מיידית.
+t('אין השהיית 5 שניות לפני /vodinfo',
+  !/setTimeout\(\(\) => \{\s*fetchVodInfo/.test(ps));
+t('מעבר מיידי ל-/vt על AVI, בלי שער מיקום',
+  /const routeVt = url =>/.test(ps) &&
+  !/progressRef\.current\.position \|\| 0\) > EARLY_END_MOVED_S\) \{\s*pendingVtRef/.test(ps));
+t('מטמון מכולה מקומי לפתיחה הבאה',
+  /containerCacheKey\(movie\.id\)/.test(ps) &&
+  /zovex_container_v1_/.test(ar));
+t('בדיקת כותרת RIFF כגיבוי',
+  /sniffAvi\(base\)/.test(ps) && /isAviHeader/.test(ar));
+t('חילוץ סוף-מוקדם לא דורש אורך ידוע',
+  /const rescueEarlyEnd = useCallback\(/.test(ps) &&
+  /pendingVtRef\.current = url;/.test(ps));
 t('ההחלטה תועדה', /AVI-class/.test(ps));
 
 // ── מה שנשאר ────────────────────────────────────────────────────────────
@@ -167,6 +180,38 @@ t('ההחלטה תועדה בשני הקבצים',
 t('מצוין מתי להסיר את החסימה',
   /PROMPT_VT_SEEK\.md §3\.5/.test(dl),
   'כשההורדה תקבל MP4 מהשרת אין יותר סיבה לחסום');
+
+// ── [AVI_DETERMINISTIC_ROUTE] לוגיקה טהורה ─────────────────────
+console.log('\n7. החלטת ניתוב AVI דטרמיניסטית');
+{
+  const src = ar.replace(/^export /gm, '');
+  const api = new Function(src +
+    '\nreturn {isAviClassContainer, vtUrlFromVodInfo, isAviHeader,' +
+    ' containerCacheKey, parseContainerCache};')();
+  t('avi/asf/mpeg-ps הם AVI-class',
+    api.isAviClassContainer('avi') && api.isAviClassContainer('ASF') &&
+    api.isAviClassContainer('mpeg-ps'));
+  t('mp4/matroska/unknown/null אינם',
+    !api.isAviClassContainer('mp4') && !api.isAviClassContainer('matroska') &&
+    !api.isAviClassContainer('unknown') && !api.isAviClassContainer(null));
+  t('vodinfo AVI+hls מנתב', api.vtUrlFromVodInfo(
+    {kind: 'hls', container: 'avi', url: 'u'}) === 'u');
+  t('vodinfo MP4 לא מנתב', api.vtUrlFromVodInfo(
+    {kind: 'mp4', container: 'mp4', url: 'u'}) === null);
+  t('vodinfo בלי container לא מנתב', api.vtUrlFromVodInfo(
+    {kind: 'hls', url: 'u'}) === null);
+  const riff = new Uint8Array([0x52,0x49,0x46,0x46,0,0,0,0,0x41,0x56,0x49,0x20]);
+  const mp4 = new Uint8Array([0,0,0,0x18,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d]);
+  t('כותרת RIFF/AVI מזוהה', api.isAviHeader(riff) === true);
+  t('כותרת MP4 לא מזוהה כ-AVI', api.isAviHeader(mp4) === false);
+  t('קלט קצר/ריק לא מזוהה',
+    api.isAviHeader(new Uint8Array(4)) === false && api.isAviHeader(null) === false);
+  t('מטמון: מפתח ופענוח',
+    api.containerCacheKey(7) === 'zovex_container_v1_7' &&
+    api.parseContainerCache('{"container":"avi","duration":5400}').duration === 5400 &&
+    api.parseContainerCache('junk') === null &&
+    api.parseContainerCache(null) === null);
+}
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

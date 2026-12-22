@@ -44,22 +44,25 @@ console.log('\n1. סרט שמתנגן לא נקטע לטובת המרה');
 t('ההחלטה תועדה', /\[AVI_WAIT_FOR_THE_CUT\]/.test(ps));
 t('שני הספים מוגדרים במקום אחד',
   /const EARLY_END_MOVED_S = 1;/.test(ps) && /const EARLY_END_GAP_S = 120;/.test(ps));
-t('הניגון רץ → הכתובת מחכה בצד ולא מחליפה כלום',
-  /if \(\(progressRef\.current\.position \|\| 0\) > EARLY_END_MOVED_S\) \{\n\s*pendingVtRef\.current = d\.url;\n\s*return;\n\s*\}/.test(ps),
-  'בלי זה כל AVI בקטלוג נקטע באמצע');
-t('לפני שהניגון התחיל — מעבר מיידי כמו קודם',
-  /pendingVtRef\.current = d\.url;[\s\S]{0,200}?setVtFix\(\{src: d\.url, at: VT_AT\}\);/.test(ps),
-  'הניתוב המונע נשאר למקרה שבגללו הוא נבנה');
+// [AVI_DETERMINISTIC_ROUTE] ההמתנה בצד הייתה המרוץ: /vodinfo חזר
+// אחרי שהניגון רץ, והחילוץ דרש אורך שהשרת לא מחזיר ל-AVI.
+t('AVI עובר מיד, בלי שער מיקום',
+  /const routeVt = url =>/.test(ps) &&
+  !/position \|\| 0\) > EARLY_END_MOVED_S\) \{\s*pendingVtRef/.test(ps));
+t('המעבר מתחיל מ-VT_AT',
+  /pendingVtRef\.current = url;\s*setVtFix\(\{src: url, at: VT_AT\}\);/.test(ps));
 t('הכתובת מתאפסת בכל פריט חדש',
-  /if \(!info\) return;\n\s*pendingVtRef\.current = null;/.test(ps));
+  /if \(!info\) return undefined;\n\s*pendingVtRef\.current = null;/.test(ps));
 
 t('יש חילוץ כש"נגמר" מוקדם מדי', /const rescueEarlyEnd = useCallback\(/.test(ps));
 t('האורך האמיתי מנצח את זה של הנגן',
   /const real = knownDuration \|\| duration \|\| 0;/.test(ps),
   'duration של ExoPlayer על OpenDML הוא האורך הקטוע — avih סופר רק את המקטע הראשון');
-t('פער קטן אינו "נקטע"',
-  /if \(!real \|\| real - \(position \|\| 0\) <= EARLY_END_GAP_S\) return false;/.test(ps),
+t('פער קטן אינו "נקטע" כשיש אורך ידוע',
+  /if \(knownDuration && real - \(position \|\| 0\) <= EARLY_END_GAP_S\) return false;/.test(ps),
   'סרט שנגמר באמת לא אמור לגרור המרה');
+t('בלי אורך ידוע החילוץ עדיין אפשרי [AVI_DETERMINISTIC_ROUTE]',
+  /if \(!knownDuration && \(position \|\| 0\) <= EARLY_END_MOVED_S\) return false;/.test(ps));
 t('ההמרה נורית פעם אחת', /pendingVtRef\.current = null;\n\s*setVtFix/.test(ps));
 t('שני הנגנים מחוברים לחילוץ דרך handleEnd משותף',
   /if \(rescueEarlyEnd\(\)\) return;/.test(ps)

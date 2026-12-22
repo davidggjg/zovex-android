@@ -38,8 +38,8 @@ android {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 152
-        versionName "1.0.150"
+        versionCode 154
+        versionName "1.0.152"
 
         // ── הסוד של zv-auth ───────────────────────────────────────────
         // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא

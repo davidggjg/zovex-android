@@ -99,10 +99,10 @@ t('dead engines deleted',
 t('explicit media3 1.3.1 deps',
   (read('android/app/build.gradle').match(/androidx\.media3:[a-z0-9-]+:1\.3\.1/g) || [])
     .length >= 5);
-t('versions 1.0.150/152 synced',
-  /versionCode 152/.test(read('android/app/build.gradle'))
-  && /versionName "1\.0\.150"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.150'/.test(read('src/api/movies.js')));
+t('versions 1.0.152/154 synced',
+  /versionCode 154/.test(read('android/app/build.gradle'))
+  && /versionName "1\.0\.152"/.test(read('android/app/build.gradle'))
+  && /APP_VERSION = '1\.0\.152'/.test(read('src/api/movies.js')));
 t('CI has no RNV patch steps',
   !/enable-ffmpeg-decoder|exoplayer-ts-flags|fix-vlc/.test(
     read('.github/workflows/build-apk.yml')));

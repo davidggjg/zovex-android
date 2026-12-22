@@ -53,6 +53,7 @@ import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 import {srcTag} from '../utils/srcTag';
+import {effectiveLiveUi} from '../utils/liveWindow';
 
 // נגן נייטיב עם הפקדים **שלנו**.
 //
@@ -223,6 +224,12 @@ export default function NativePlayer({
   const [srcVariant, setSrcVariant] = useState(0);
   const [paused, setPaused] = useState(!!initialPaused);
   const [ready, setReady] = useState(false);
+  // [LIVE_EDGE_NOT_DVR_START] What the player itself reports: a live
+  // HLS window (DVR/catchup) must not wear a multi-hour VOD timeline
+  // even if the catalog flag missed it. Conversion routes excluded
+  // (growing /vt playlist is a movie). UI only — playback profile
+  // still comes from the isLive prop, untouched.
+  const [nativeLive, setNativeLive] = useState(false);
 
   // ── [MID_PLAY_SPINNER] גלגל טעינה גם באמצע הסרט ─────────────────────
   //
@@ -494,7 +501,7 @@ export default function NativePlayer({
     } catch (_) {}
   }), []);
 
-  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, markBuffering]);
+  useEffect(() => { setSrcVariant(0); setNativeLive(false); markBuffering(false); }, [src, markBuffering]);
 
   // סרגל ההתקדמות. PanResponder ולא Slider חיצוני — אין ספריית slider
   // בפרויקט, והוספת תלות בשביל פס אחד לא מוצדקת.
@@ -639,6 +646,7 @@ export default function NativePlayer({
     extra: {minLoadRetryCount: isLive ? 3 : 6},
   }) || {uri: curSrc, minLoadRetryCount: isLive ? 3 : 6},
   [curSrc, srcVariant, isLive]);
+  const uiLive = effectiveLiveUi({isLive, nativeLive, src: curSrc});
   const vidMetadata = useMemo(() => ({
     title: title || 'ZOVEX',
     subtitle: subtitle || '',
@@ -717,6 +725,7 @@ export default function NativePlayer({
           // [PLAYER_DIAG] הרגע שבו ExoPlayer באמת פתח את הקובץ. ההפרש בינו
           // לבין 0 הוא "כמה זמן לקח להתחיל", והוא הנתון שחסר.
           note(`נפתח · אורך ${Math.round(d?.duration || 0)}ש`);
+          if (d?.isLive) setNativeLive(true);
           setReady(true);
           everReadyRef.current = true;
           markBuffering(false);
@@ -774,7 +783,7 @@ export default function NativePlayer({
             const route = cur.includes('/vt/') ? 'vt'
                         : cur.includes('/vh/') ? 'vh'
                         : cur.includes('/fs/') ? 'fs' : 'stream';
-            setDiag(`[${route}] אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] ${dd > 0 ? Math.round(dd) + 'ש' : 'חי'}`);
+            setDiag(`[${route}] אודיו[${a || 'אין'}] וידאו[${v || 'אין'}] ${d?.isLive ? `חי · מרחק מהקצה ${Math.round(d?.liveOffset || 0)}ש` : dd > 0 ? Math.round(dd) + 'ש' : 'חי'}`);
           }
           // [transientError] המיקום האמיתי קודם ל-startTime: אחרי ניסיון
           // חוזר באמצע סרט, startTime הוא המיקום מהכניסה למסך ולא מהמקום
@@ -793,6 +802,7 @@ export default function NativePlayer({
           }
         }}
         onProgress={p => {
+          if (p.isLive) setNativeLive(true);
           const reported = p.currentTime || 0;
           if (p.seekableDuration > 0) seekableRef.current = p.seekableDuration;
           // [PENDING_SEEK_ARBITRATION] טיק שצולם לפני נחיתת הדילוג
@@ -988,7 +998,7 @@ export default function NativePlayer({
           {/* אחורה תמיד משמאל וקדימה תמיד מימין. תחת היפוך הפריסה השניים
               התחלפו ביניהם, וזה היה מבלבל יותר מכל: הכפתור השמאלי קידם. */}
           <View style={[styles.mid, ltrRow()]} pointerEvents="box-none">
-            {!isLive && (
+            {!uiLive && (
               <TouchableOpacity style={styles.cbtn} onPress={() => skip(-10)} hitSlop={8}>
                 <Image source={BACK10} style={styles.skipIcon} resizeMode="contain" />
               </TouchableOpacity>
@@ -1024,7 +1034,7 @@ export default function NativePlayer({
             ) : (
               <View style={styles.cbtn} />
             )}
-            {!isLive && (
+            {!uiLive && (
               <TouchableOpacity style={styles.cbtn} onPress={() => skip(10)} hitSlop={8}>
                 <Image source={FWD10} style={styles.skipIcon} resizeMode="contain" />
               </TouchableOpacity>
@@ -1032,7 +1042,7 @@ export default function NativePlayer({
           </View>
 
           <View style={styles.bottombar} pointerEvents="box-none">
-            {!isLive && (
+            {!uiLive && (
               <View style={[styles.progwrap, !(dur > 0) && styles.progwrapOff]}
                 {...pan.panHandlers}
                 onLayout={e => { barWRef.current = e.nativeEvent.layout.width || 1;
@@ -1047,7 +1057,7 @@ export default function NativePlayer({
               </View>
             )}
             <View style={[styles.brow, ltrRow()]}>
-              {isLive
+              {uiLive
                 ? <Text style={[styles.time, {color: '#ff4d5e', fontWeight: '800'}]}>● LIVE</Text>
                 : <Text style={styles.time}>{fmt(pos)} / {fmt(dur)}</Text>}
               <View style={[styles.bright, ltrRow()]}>
@@ -1061,7 +1071,7 @@ export default function NativePlayer({
                     </Text>
                   </TouchableOpacity>
                 )}
-                {!isLive && (
+                {!uiLive && (
                   <TouchableOpacity style={[styles.gearBtn, ltrRow()]} hitSlop={8}
                     onPress={() => { setRateSheet(v => !v); poke(); }}>
                     <Text style={styles.gearTxt}>⚙</Text>

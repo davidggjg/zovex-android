@@ -6,6 +6,7 @@ import TvFocusable from './TvFocusable';
 import {buildStreamSource, variantCount} from '../utils/liveSource';
 import {getPictureSize, PICTURE_DEFAULT} from '../utils/tvPicture';
 import {srcTag, scrubUrls} from '../utils/srcTag';
+import {effectiveLiveUi} from '../utils/liveWindow';
 
 // [ZV_PLAYER_CORE] TV player on the same native Kotlin core as the
 // phone. react-native-video's built-in controls are gone with the
@@ -45,6 +46,7 @@ export default function TvNativePlayer({
   const [shown, setShown] = useState(true);
   const [diag, setDiag] = useState(debug ? 'פותח את הקובץ…' : '');
   const [variant, setVariant] = useState(0);
+  const [nativeLive, setNativeLive] = useState(false); // [LIVE_EDGE_NOT_DVR_START] UI only
   const [retryKey, setRetryKey] = useState(0);
   const prevReloadRef = useRef(liveReloadSignal);
   useEffect(() => {
@@ -69,7 +71,7 @@ export default function TvNativePlayer({
   const vidSource = useMemo(
     () => buildStreamSource(src, variant, {isLive}) || {uri: src},
     [src, variant, isLive]);
-  useEffect(() => { setVariant(0); setFailed(false); }, [src]);
+  useEffect(() => { setVariant(0); setFailed(false); setNativeLive(false); }, [src]);
 
   const poke = () => {
     setShown(true);
@@ -93,6 +95,7 @@ export default function TvNativePlayer({
     return () => clearTimeout(t);
   }, [debug, src]);
 
+  const uiLive = effectiveLiveUi({isLive, nativeLive, src});
   const seekBy = d => {
     if (isLive) return;
     const target = Math.max(0, (posRef.current || 0) + d);
@@ -117,6 +120,7 @@ export default function TvNativePlayer({
         progressUpdateInterval={1000}
         onBuffer={({isBuffering}) => { bufferingRef.current = !!isBuffering; }}
         onLoad={d => {
+          if (d?.isLive) setNativeLive(true);
           setReady(true);
           everReadyRef.current = true;
           setDur(d?.duration || 0);
@@ -134,6 +138,7 @@ export default function TvNativePlayer({
           }
         }}
         onProgress={p => {
+          if (p.isLive) setNativeLive(true);
           posRef.current = p.currentTime || 0;
           setPos(p.currentTime || 0);
           if (p.seekableDuration > 0) setDur(p.seekableDuration);
@@ -177,7 +182,7 @@ export default function TvNativePlayer({
       )}
       {shown && !failed && (
         <View style={styles.bar}>
-          {!isLive && (
+          {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(-10)}
               onFocusChange={f => { if (f) poke(); }}>
               <Text style={styles.btnTxt}>-10</Text>
@@ -187,14 +192,14 @@ export default function TvNativePlayer({
             onPress={() => { setPaused(p => !p); poke(); }} onFocusChange={f => { if (f) poke(); }}>
             <Text style={styles.btnTxt}>{paused ? '▶' : '❚❚'}</Text>
           </TvFocusable>
-          {!isLive && (
+          {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(10)}
               onFocusChange={f => { if (f) poke(); }}>
               <Text style={styles.btnTxt}>+10</Text>
             </TvFocusable>
           )}
           <Text style={styles.time}>
-            {isLive ? 'שידור חי' : `${fmt(pos)} / ${fmt(dur)}`}
+            {uiLive ? 'שידור חי' : `${fmt(pos)} / ${fmt(dur)}`}
           </Text>
         </View>
       )}

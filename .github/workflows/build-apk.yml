@@ -200,6 +200,9 @@ jobs:
       - name: ליבת הנגן הנייטיבית 1.0.150
         run: node scripts/test-player-core.js
 
+      - name: יחס תמונה וקצה לייב 1.0.152
+        run: node scripts/test-aspect-live.js
+
       # [PIP_HIDES_OUR_CONTROLS] / [LIVE_HAS_NO_NOTIFICATION] שלוש תקלות
       # שדווחו יחד על החלון הצף: בערוץ חי כפתור ההשהיה לא הגיב (המאזין
       # היחיד ישב בנגן שלא רץ שם), לא הייתה שום התראה בשידור חי, ובסרטים

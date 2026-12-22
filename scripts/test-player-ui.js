@@ -179,7 +179,7 @@ t('ההשהיה מוגדרת פעם אחת', /const BUF_DELAY_MS = 350;/.test(np
 t('הטיימר מתנקה בפירוק',
   /if \(bufTimer\.current\) clearTimeout\(bufTimer\.current\);\n  \}, \[\]\);/.test(np));
 t('מתאפס בהחלפת מקור',
-  /setSrcVariant\(0\); markBuffering\(false\);/.test(np),
+  /setSrcVariant\(0\); setNativeLive\(false\); markBuffering\(false\);/.test(np),
   'טיימר תלוי ועומד לא ידליק גלגל על מקור חדש');
 t('onLoad מכבה אותו', /setReady\(true\);[\s\S]{0,80}markBuffering\(false\);/.test(np));
 t('השכבה מוצגת גם על buffering', /\{\(!ready \|\| \(buffering && !isLive\)\) && \(/.test(np));

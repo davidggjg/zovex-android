@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -83,6 +84,25 @@ import kotlin.math.max
  *    allowed, explicit User-Agent, cleartext permitted by manifest.
  *  - Plain SurfaceView, FIT (contain) by default, never resized by
  *    JS; aspect comes from the video size.
+ *  - [ASPECT_FROM_FIRST_FRAME] (1.0.152) The surface is laid out
+ *    DIRECTLY when the video size arrives, not only via
+ *    requestLayout(): inside React Native a requestLayout with
+ *    unchanged bounds does not reliably re-run onLayout, so the
+ *    first layout (aspect unknown = full-bounds surface) stuck and
+ *    the picture stayed stretched until a fullscreen toggle forced
+ *    a resize. Field report 2026-12-22, portrait movie.
+ *  - [LIVE_EDGE_NOT_DVR_START] (1.0.152) A live HLS playlist with a
+ *    long DVR/catchup window (or EXT-X-START at the window start)
+ *    can start hours behind the live edge. Once per load, if the
+ *    live offset is far beyond the 15s target, seek to the default
+ *    (live-edge) position. Never repeated: a viewer who pauses
+ *    live is not yanked forward on resume.
+ *  - [LIVE_FAST_START] (1.0.152) Live players start adaptive
+ *    selection from a modest initial bitrate estimate, so the first
+ *    HLS segment is small and picture appears in ~a second like a
+ *    browser, then ramps up. Pre-READY live errors fail over after
+ *    2 retries instead of 5 (the JS variant/next-source/relay chain
+ *    is the faster path); post-READY recovery is unchanged.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -117,6 +137,8 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private var seeking = false
     private var videoAspect = 0f
     private var released = false
+    // [LIVE_EDGE_NOT_DVR_START] one live-edge check per loadSource.
+    private var liveEdgeChecked = false
 
     // Bounded same-instance recovery.
     private var retryCount = 0
@@ -162,7 +184,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     fun setPausedProp(v: Boolean) { pausedProp = v }
     fun setRateProp(v: Double) { rateProp = v.toFloat() }
     fun setVolumeProp(v: Double) { volumeProp = v.toFloat().coerceIn(0f, 1f) }
-    fun setResizeMode(v: String?) { resizeMode = v ?: "contain"; requestLayout() }
+    fun setResizeMode(v: String?) { resizeMode = v ?: "contain"; layoutSurface() }
     fun setProgressInterval(v: Double) { progressIntervalMs = v.toLong().coerceAtLeast(100L) }
 
     fun setMetadata(map: ReadableMap?) {
@@ -239,10 +261,21 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 .build()
         }
 
-        val p = ExoPlayer.Builder(context, renderers)
+        val builder = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
             .setTrackSelector(DefaultTrackSelector(context))
-            .build()
+        if (isLive) {
+            // [LIVE_FAST_START] Modest initial estimate: first HLS
+            // segment comes from a low variant and starts fast,
+            // adaptive selection ramps up from real measurements.
+            // VOD keeps the stock estimate (deep buffer, x2 proven).
+            builder.setBandwidthMeter(
+                DefaultBandwidthMeter.Builder(context)
+                    .setInitialBitrateEstimate(1_500_000L)
+                    .build()
+            )
+        }
+        val p = builder.build()
         p.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -360,6 +393,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         retryCount = 0
         loadEmitted = false
         firstFrameEmitted = false
+        liveEdgeChecked = false
         val uri = sourceUri
         val p = ensurePlayer()
         if (uri.isNullOrEmpty()) {
@@ -430,7 +464,13 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             emitError(e); return
         }
         if (isLive) {
-            if (retryCount < 5) {
+            // [LIVE_FAST_START] Before first READY, retrying the same
+            // dead source 5x only delays the JS failover chain
+            // (variant -> next source -> relay). Two retries keep
+            // the relay-wake behavior; after READY the proven 5x
+            // same-instance recovery is untouched.
+            val liveRetryLimit = if (loadEmitted) 5 else 2
+            if (retryCount < liveRetryLimit) {
                 retryCount++
                 val pos = 0L
                 scheduleRetry(3_000) {
@@ -503,6 +543,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 Player.STATE_READY -> {
                     retryCount = 0
                     seeking = false
+                    checkLiveEdge()
                     if (!loadEmitted) {
                         loadEmitted = true
                         emitLoad()
@@ -527,11 +568,27 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             if (loadEmitted) emitLoadTracksOnly()
         }
 
+        override fun onTimelineChanged(
+            timeline: androidx.media3.common.Timeline,
+            reason: Int,
+        ) {
+            // Playlist known before READY: catch a DVR-window start
+            // here so the first frame is already at the live edge.
+            checkLiveEdge()
+        }
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (videoSize.height > 0) {
-                val w = videoSize.width * videoSize.pixelWidthHeightRatio
-                videoAspect = w / videoSize.height
-                requestLayout()
+            if (videoSize.height > 0 && videoSize.width > 0) {
+                // Anamorphic pixels + unapplied rotation (portrait
+                // phone video): aspect is what the viewer sees.
+                var aspect = videoSize.width *
+                    videoSize.pixelWidthHeightRatio / videoSize.height
+                val rot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360
+                if (rot == 90 || rot == 270) aspect = 1f / aspect
+                videoAspect = aspect
+                // [ASPECT_FROM_FIRST_FRAME] Direct layout, not just
+                // requestLayout() — see class doc.
+                layoutSurface()
             }
         }
 
@@ -567,6 +624,25 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             reactContext.getJSModule(RCTEventEmitter::class.java)
                 .receiveEvent(id, name, map)
         } catch (_: Throwable) {
+        }
+    }
+
+    // [LIVE_EDGE_NOT_DVR_START] Once per load: a live item sitting
+    // far behind the edge (DVR window start / EXT-X-START=0) seeks
+    // to the default live-edge position (target offset 15s). The
+    // 60s threshold is far above normal live offset (~15-30s), so
+    // healthy channels are never touched. VOD/conversion items are
+    // excluded by the isLive prop — a growing /vt playlist must
+    // start at the movie start, not its live edge.
+    private fun checkLiveEdge() {
+        if (!isLive || liveEdgeChecked) return
+        val p = player ?: return
+        if (!p.isCurrentMediaItemLive) return
+        val offset = p.currentLiveOffset
+        if (offset == C.TIME_UNSET) return
+        liveEdgeChecked = true
+        if (offset > 60_000L) {
+            p.seekToDefaultPosition()
         }
     }
 
@@ -606,6 +682,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private fun emitLoad() {
         val m = Arguments.createMap()
         m.putDouble("duration", durationSec())
+        m.putBoolean("isLive", player?.isCurrentMediaItemLive == true)
+        val liveOff = player?.currentLiveOffset ?: C.TIME_UNSET
+        m.putDouble("liveOffset",
+            if (liveOff == C.TIME_UNSET) -1.0 else liveOff / 1000.0)
         m.putDouble("currentTime", (player?.currentPosition ?: 0L) / 1000.0)
         m.putArray("audioTracks", trackArray(C.TRACK_TYPE_AUDIO))
         m.putArray("videoTracks", trackArray(C.TRACK_TYPE_VIDEO))
@@ -644,6 +724,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         m.putDouble("currentTime", max(0L, p.currentPosition) / 1000.0)
         m.putDouble("playableDuration", max(0L, p.bufferedPosition) / 1000.0)
         m.putDouble("seekableDuration", durationSec())
+        m.putBoolean("isLive", p.isCurrentMediaItemLive)
+        val liveOff = p.currentLiveOffset
+        m.putDouble("liveOffset",
+            if (liveOff == C.TIME_UNSET) -1.0 else liveOff / 1000.0)
         emit("topZvProgress", m)
     }
 
@@ -680,8 +764,20 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     // ── layout: SurfaceView FIT, never resized by JS ─────────────────
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val w = r - l
-        val h = b - t
+        layoutSurface(r - l, b - t)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // Rotation / fullscreen / PiP resize: re-fit immediately.
+        layoutSurface(w, h)
+    }
+
+    // [ASPECT_FROM_FIRST_FRAME] Single sizing path, callable the
+    // moment the video size is known — before first frame — without
+    // depending on a React Native layout pass that may never come
+    // (bounds unchanged). Sizing only; playback is untouched.
+    private fun layoutSurface(w: Int = width, h: Int = height) {
         if (w <= 0 || h <= 0) return
         if (videoAspect <= 0f || resizeMode == "stretch") {
             surface.layout(0, 0, w, h)
@@ -697,9 +793,11 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             if (viewAspect > videoAspect) { sh = h; sw = (h * videoAspect).toInt() }
             else { sw = w; sh = (w / videoAspect).toInt() }
         }
-        val left = (w - sw) / 2
-        val top = (h - sh) / 2
-surface.layout(left, top, left + sw, top + sh)
+        val cw = sw.coerceAtLeast(1)
+        val ch = sh.coerceAtLeast(1)
+        val left = (w - cw) / 2
+        val top = (h - ch) / 2
+        surface.layout(left, top, left + cw, top + ch)
     }
 
     override fun onDetachedFromWindow() {

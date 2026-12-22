@@ -77,9 +77,9 @@ t('טלוויזיה: באפרינג אינו עצירה',
   /bufferingRef/.test(tv) && /Buffering is not a viewer pause/.test(tv));
 t('תיוג מצביעים כבוי [S25]',
   /allowNativeHeapPointerTagging="false"/.test(mf));
-t('גרסאות מסונכרנות 1.0.150',
-  /versionName "1\.0\.150"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.150'/.test(read('src/api/movies.js')));
+t('גרסאות מסונכרנות 1.0.152',
+  /versionName "1\.0\.152"/.test(read('android/app/build.gradle'))
+  && /APP_VERSION = '1\.0\.152'/.test(read('src/api/movies.js')));
 
 t('זהות source יציבה [STABLE_SOURCE_IDENTITY]',
   /const vidSource = useMemo/.test(np) && /const vidSource = useMemo/.test(tv));

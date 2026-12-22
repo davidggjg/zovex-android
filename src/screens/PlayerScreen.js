@@ -38,6 +38,11 @@ import {IS_TV} from '../theme/isTv';
 import {channelSources} from '../utils/liveSource';
 import {scrubUrls, srcTag} from '../utils/srcTag';
 import {routeForError} from '../utils/playerRouting';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  DEVICE_CANT_OPEN, isAviClassContainer, vtUrlFromVodInfo, isAviHeader,
+  containerCacheKey, parseContainerCache,
+} from '../utils/aviRoute';
 
 const {PipModule} = NativeModules;
 
@@ -111,6 +116,35 @@ async function fetchVodInfo(url) {
   return null;
 }
 
+// ── [AVI_DETERMINISTIC_ROUTE] 12-byte RIFF header sniff ──────────
+// Fallback signal when /vodinfo is slow or fails: one Range request
+// for the first 12 bytes, aborted as soon as they arrive. Runs in
+// parallel with playback and never blocks a healthy file; only a
+// positive RIFF/AVI header routes to conversion.
+async function sniffAvi(src) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(src, {
+      headers: {Range: 'bytes=0-11'},
+      signal: ctl.signal,
+    });
+    if (!r.ok && r.status !== 206) return false;
+    if (r.body && r.body.getReader) {
+      const reader = r.body.getReader();
+      const {value} = await reader.read();
+      try { await reader.cancel(); } catch (_) {}
+      return isAviHeader(value);
+    }
+    const buf = await r.arrayBuffer();
+    return isAviHeader(new Uint8Array(buf).slice(0, 12));
+  } catch (_) {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 // ── [FS_IS_ROUTED_NOW] ‎/fs‎ תוקן בשרת, ו-‎d.url‎ עדיין אינו תיקון קול ──
 //
 // רקע: ‎/vodinfo‎ מחזיר שדה ‎url‎ שמצביע ל-‎/fs‎. עד 2026-12-21 ‎/fs‎ לא
@@ -163,7 +197,7 @@ function fmtClock(sec) {
 }
 
 
-const DEVICE_CANT_OPEN = ['avi', 'asf', 'mpeg-ps'];
+// DEVICE_CANT_OPEN lives in utils/aviRoute.js [AVI_DETERMINISTIC_ROUTE].
 
 // ── [AVI_WAIT_FOR_THE_CUT] שני הספים של ההמתנה ──────────────────────────
 //
@@ -400,29 +434,65 @@ export default function PlayerScreen({route, navigation}) {
   // No native_ok/audio pre-routing anymore: healthy files play
   // directly; conversion is an error-driven decision.
   const VT_AT = 0; // /vt starts at zero (server has no -ss; see PLAYER-FIXES)
+  // [AVI_DETERMINISTIC_ROUTE] Decide AVI routing immediately and
+  // deterministically, instead of the old 5s-delayed race (see
+  // utils/aviRoute.js). Three signals, first positive wins:
+  //  1. local cache from a previous open of this item,
+  //  2. /vodinfo asked at once (not after 5s of direct playback),
+  //  3. a 12-byte RIFF header sniff if /vodinfo fails.
+  // Only AVI-class items switch, and they switch at once: direct
+  // playback of a large AVI silently truncates (OpenDML), so
+  // "wait for the cut" only guaranteed a broken ending. Healthy
+  // containers are untouched — playback is never gated on this.
   useEffect(() => {
     if (isLive || resumeAt === null || audioFix || vtFix) return undefined;
-    const info = vodInfoSrc(buildSrc(movie, 0));
-    if (!info) return;
+    const base = buildSrc(movie, 0);
+    const info = vodInfoSrc(base);
+    if (!info) return undefined;
     pendingVtRef.current = null;
     let alive = true;
-    const timer = setTimeout(() => {
-      fetchVodInfo(info)
-        .then(d => {
-          if (!alive || !d) return;
-          if (d.duration) setKnownDuration(d.duration);
-          if (d.url && d.kind === 'hls' && d.container &&
-              DEVICE_CANT_OPEN.includes(d.container)) {
-            if ((progressRef.current.position || 0) > EARLY_END_MOVED_S) {
-              pendingVtRef.current = d.url;
-              return;
-            }
-            setVtFix({src: d.url, at: VT_AT});
+    let routed = false;
+    const cacheKey = containerCacheKey(movie.id);
+    const routeVt = url => {
+      if (!alive || routed || !url) return;
+      routed = true;
+      pendingVtRef.current = url;
+      setVtFix({src: url, at: VT_AT});
+    };
+    const remember = (container, duration) => {
+      if (!cacheKey || !container) return;
+      AsyncStorage.setItem(cacheKey,
+        JSON.stringify({container, duration: duration || 0})).catch(() => {});
+    };
+    (async () => {
+      if (cacheKey) {
+        try {
+          const cached = parseContainerCache(
+            await AsyncStorage.getItem(cacheKey));
+          if (!alive) return;
+          if (cached && cached.duration) setKnownDuration(cached.duration);
+          if (cached && isAviClassContainer(cached.container)) {
+            routeVt(vtFallbackSrc(base));
           }
-        })
-        .catch(() => {});
-    }, 5000);
-    return () => { alive = false; clearTimeout(timer); };
+        } catch (_) {}
+      }
+      const d = await fetchVodInfo(info).catch(() => null);
+      if (!alive) return;
+      if (d) {
+        if (d.duration) setKnownDuration(d.duration);
+        if (d.container) remember(d.container, d.duration);
+        const vt = vtUrlFromVodInfo(d);
+        if (vt) { routeVt(vt); return; }
+        if (d.container) return; // known healthy container: done
+      }
+      // No usable /vodinfo answer: sniff the header ourselves.
+      if (!routed && await sniffAvi(base)) {
+        if (!alive) return;
+        remember('avi', 0);
+        routeVt(vtFallbackSrc(base));
+      }
+    })();
+    return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeAt]);
 
@@ -541,7 +611,12 @@ export default function PlayerScreen({route, navigation}) {
     if (isLive || vtFix || !pendingVtRef.current) return false;
     const {position, duration} = progressRef.current;
     const real = knownDuration || duration || 0;
-    if (!real || real - (position || 0) <= EARLY_END_GAP_S) return false;
+    // [AVI_DETERMINISTIC_ROUTE] The server returns no duration for
+    // AVI, so requiring one made this rescue unreachable exactly
+    // where it was needed. A pending conversion + an end with no
+    // known real duration is itself the truncation signal.
+    if (knownDuration && real - (position || 0) <= EARLY_END_GAP_S) return false;
+    if (!knownDuration && (position || 0) <= EARLY_END_MOVED_S) return false;
     const vt = pendingVtRef.current;
     pendingVtRef.current = null;
     setVtFix({src: vt, at: VT_AT});
