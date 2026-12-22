@@ -38,8 +38,8 @@ android {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 150
-        versionName "1.0.148"
+        versionCode 152
+        versionName "1.0.150"
 
         // ── הסוד של zv-auth ───────────────────────────────────────────
         // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא
@@ -176,9 +176,19 @@ dependencies {
     // אומת בתוך ה-AAR: ff_eac3_decoder, ff_ac3_decoder, ff_dca_decoder,
     // ff_truehd_decoder, ff_mlp_decoder, ff_aac_decoder. ~1.4MB ל-ABI.
     //
-    // חייב לבוא יחד עם scripts/enable-ffmpeg-decoder.sh — בלעדיו
-    // react-native-video מקבע EXTENSION_RENDERER_MODE_OFF ולא ייגע בזה.
+    // [ZV_PLAYER_CORE] The native player core sets
+    // EXTENSION_RENDERER_MODE_ON itself (ZvPlayerView.kt); the old CI
+    // patch scripts against react-native-video are gone with the library.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+2")
+
+    // [ZV_PLAYER_CORE] Explicit Media3 1.3.1 — pinned to match the
+    // Jellyfin FFmpeg decoder AAR above. Previously these arrived
+    // transitively through react-native-video.
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.3.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
 
 
     // zv-auth: אחסון מוצפן למפתח המכשיר ולסשן.

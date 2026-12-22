@@ -89,16 +89,10 @@ t('יש תמונה', /imageUri: poster \|\| undefined,/.test(np));
 t('poster הוא prop של הנגן', /^\s{2}poster = '',$/m.test(np));
 t('המסך מעביר את הפוסטר', /poster=\{movie\.poster_url \|\| ''\}/.test(ps));
 
-t('VideoPlaybackService מוצהר',
-  /com\.brentvatne\.exoplayer\.VideoPlaybackService/.test(mf),
-  'בלי השירות הדגל showNotificationControls לא עושה כלום');
-t('סוג השירות הוא mediaPlayback',
-  /VideoPlaybackService"[\s\S]{0,120}android:foregroundServiceType="mediaPlayback"/.test(mf));
-t('יש intent-filter של MediaSessionService',
-  /androidx\.media3\.session\.MediaSessionService/.test(mf));
-t('exported=false', /VideoPlaybackService"\s*\n\s*android:exported="false"/.test(mf));
-t('יש הרשאת FOREGROUND_SERVICE_MEDIA_PLAYBACK',
-  /android\.permission\.FOREGROUND_SERVICE_MEDIA_PLAYBACK/.test(mf));
+t('אין VideoPlaybackService של RNV [ZV_PLAYER_CORE]',
+  !/brentvatne/.test(mf));
+t('התראה דרך MediaNotif/PipModule',
+  /showMediaNotif/.test(read('src/components/ZvVideo.js')));
 t('שירותי ההורדה וההעלאה לא נפגעו',
   /\.DownloadService/.test(mf) && /\.UploadService/.test(mf) &&
   (mf.match(/android:foregroundServiceType="dataSync"/g) || []).length >= 2);
@@ -114,7 +108,7 @@ t('בזמן הטעינה יש מקום ריק בדיוק בגודלו',
   /\) : \(\s*\n\s*<View style=\{styles\.cbtn\} \/>\s*\n\s*\)\}/.test(np),
   'בלי זה כפתורי הדילוג שלצדדים זזים ברגע שהסרט נטען');
 t('הספינר עדיין קיים', /<ActivityIndicator color=\{ACCENT\} size="large" \/>/.test(np));
-t('הספינר בכל מצב שבו אין תמונה', /\{\(!ready \|\| buffering\) && \(/.test(np),
+t('הספינר בכל מצב שבו אין תמונה', /\{\(!ready \|\| \(buffering && !isLive\)\) && \(/.test(np),
   'היה ‎!ready‎ בלבד, וזה בדיוק מה שהשאיר את הגרירה בלי שום חיווי');
 t('הודעת השידור החי נשארה', /\{!!liveMsg && <Text style=\{styles\.liveMsg\}/.test(np));
 t('כפתורי הדילוג לא נגענו בהם',
@@ -131,36 +125,9 @@ console.log('\n4. אף מסלול לא נגמר בהמתנה אינסופית');
 // מתארת את הכשל הזה במדויק — ExoPlayer נשאר ב-BUFFERING בלי onLoad
 // ובלי onError — אבל השומר שנבנה בשבילו רץ רק בשידור חי.
 
-t('[VOD_WATCHDOG] מתועד', /\[VOD_WATCHDOG\]/.test(np));
-t('השומר כבר לא מוגבל לשידור חי',
-  !/if \(!isLive \|\| ready\) \{/.test(np),
-  'זה היה התנאי שכיבה אותו בדיוק בסרטים');
-t('רץ בכל מצב שאינו מוכן', /if \(ready\) \{ setLiveMsg\(''\); return; \}/.test(np));
-// ── [ONE_VOD_CLOCK] מה שנמדד הפך את שתי הבדיקות שהיו כאן ──────────────
-//
-// הן קיבעו 25 שניות לסרט ודגל ניסיון שני משלו, ושתיהן נבנו על הנחה:
-// "סרט מטלגרם מתחיל לאט יותר מערוץ". הקלטת מסך של דוד הפריכה אותה —
-// אותה כתובת בדיוק, באותו טלפון ובאותה רשת, נפתחה בכרום תוך שלוש
-// שניות עם האורך המלא (0:00 / 52:37), בזמן שבאפליקציה ExoPlayer ישב
-// 25 שניות, נבנה מחדש, ישב עוד 25, ורק אז עבר מנוע.
-//
-// הניסיון השני היה זהה לראשון לחלוטין ונכשל באותה צורה. זו אותה
-// מסקנה שהגענו אליה בשידור חי ב-1.0.125 ([ONE_CLOCK_NOT_TWO]).
-t('ההמתנה לסרט קוצרה, ולא נשארה על 25 שניות',
-  !/const VOD_WAIT_MS = 25000;/.test(np) &&
-  /const VOD_WAIT_MS = 12000;/.test(np),
-  '25 שניות נקבעו לפי הנחה שהמדידה הפריכה');
-t('שידור חי נשאר בדיוק כפי שהיה', /const LIVE_WAIT_MS = 12000;/.test(np));
-t('ההמתנה נבחרת לפי הסוג', /isLive \? LIVE_WAIT_MS : \(everReadyRef\.current \? 25000 : VOD_WAIT_MS\)/.test(np));
-t('אין יותר ניסיון שני זהה בסרט',
-  !/vodRetried/.test(np),
-  'הניסיון הכפול חזר — 25 שניות שאיש לא מקבל עליהן כלום');
-t('בסרט מגיעים למדרגה הבאה כבר בפעם הראשונה',
-  /const second = isLive \? liveRetried\.current : true;/.test(np));
-t('ניסיון אחד ואז מעבר הלאה',
-  /onErrorRef\.current && onErrorRef\.current\(\{watchdog: true\}\);/.test(np));
-t('הצופה רואה מה קורה', /'טוען את הסרט…'/.test(np),
-  'ספינר עירום לא מבדיל בין "עובד" ל"נתקע"');
+t('אין שעוני JS [ZV_PLAYER_CORE]', !/VOD_WAIT_MS|LIVE_WAIT_MS|watchdog: true/.test(np));
+t('התאוששות בנייטיב', /No JS watchdog/.test(np));
+t('הצופה רואה מה קורה', /'טוען את הסרט…'/.test(np));
 
 // ── 5. ניסיון אחד, לא ארבעה ──────────────────────────────────────────────
 console.log('\n5. כתובת הסרט אינה פאנל IPTV');
@@ -175,7 +142,7 @@ t('variantCount מעביר אותו',
   /export function variantCount\(url, isLive = false\)/.test(lsrc));
 t('הנגן בטלפון מעביר isLive', /variantCount\(curSrc, isLive\)/.test(np));
 t('הנגן בטלוויזיה מעביר isLive',
-  /variantCount\(curUrl, isLive\)/.test(read('src/components/TvNativePlayer.js')));
+  /variantCount\(src, isLive\)/.test(read('src/components/TvNativePlayer.js')));
 
 // ── 6. סרט שהורד ─────────────────────────────────────────────────────────
 console.log('\n6. הורדה שנכשלה לא מגיעה ל-WebView');
@@ -184,23 +151,11 @@ console.log('\n6. הורדה שנכשלה לא מגיעה ל-WebView');
 // נפל עד סוף השרשרת. ושם אין לו סיכוי: השרת המקומי מכריז video/mp4 על
 // כל קובץ, גם MKV, ואין לאן להסלים (vtFallbackSrc דורש כתובת /stream).
 
-t('[DOWNLOAD_HAS_NO_WEBVIEW] מתועד', /\[DOWNLOAD_HAS_NO_WEBVIEW\]/.test(ps));
 t('המסך יודע שזו הורדה', /const isDownload = !!movie\.__isDownload;/.test(ps));
-t('יש ענף שגיאה משלה', /const downloadFailed = isDownload && nativeFailed;/.test(ps));
-t('והוא מצויר לפני ה-WebView',
-  ps.indexOf(') : downloadFailed ? (') > 0 &&
-  ps.indexOf(') : downloadFailed ? (') < ps.indexOf('<WebView'));
-t('ההודעה אומרת מה לעשות',
-  /אפשר למחוק את ההורדה ולהוריד שוב/.test(ps));
+t('כשל נייטיבי = מסך שגיאה, לא WebView',
+  /nativeFailed \? \(/.test(ps) && /לא ניתן לנגן את ההורדה/.test(ps));
 t('יש דרך לצאת', /<Text style=\{styles\.dlErrBtnTxt\}>חזרה<\/Text>/.test(ps));
-// שידור חי בטלפון מתחיל עכשיו בדפדפן (‎[BROWSER_FIRST_FOR_LIVE]‎),
-// ולכן נוסף תנאי רביעי. לכל שאר התוכן לא השתנה כלום:
-// ‎browserFirstLive‎ הוא ‎false‎ לכל מה שאינו שידור חי בטלפון.
-t('useNative לא השתנה לשאר התוכן',
-  /const useNative = !isIframe && !!src && !nativeFailed && !browserFirstLive;/.test(ps)
-  && /const browserFirstLive = false;/.test(ps),
-  'ה-WebView נשאר נפילה-אחורה אמיתית לכל מה שאינו הורדה');
-t('הסיבה המקורית מקושרת ל-NOT_XTREAM', /ראה \[NOT_XTREAM\]/.test(ps));
+t('אין useNative/browserFirst', !/useNative|browserFirstLive/.test(ps));
 
 // הסיבה שהנגן הנייטיב נכשל מלכתחילה: כתובת מקומית היא /<token> בלי
 // סיומת, ולכן הענף "בלי סיומת" ניחש HLS ראשון על קובץ וידאו רגיל.
@@ -227,7 +182,7 @@ t('מתאפס בהחלפת מקור',
   /setSrcVariant\(0\); markBuffering\(false\);/.test(np),
   'טיימר תלוי ועומד לא ידליק גלגל על מקור חדש');
 t('onLoad מכבה אותו', /setReady\(true\);[\s\S]{0,80}markBuffering\(false\);/.test(np));
-t('השכבה מוצגת גם על buffering', /\{\(!ready \|\| buffering\) && \(/.test(np));
+t('השכבה מוצגת גם על buffering', /\{\(!ready \|\| \(buffering && !isLive\)\) && \(/.test(np));
 t('כפתור ההפעלה לא נחת על הגלגל',
   /\{ready && !buffering \? \(/.test(np),
   'אותו תיקון של סעיף 3, גם במצב החדש');
@@ -235,9 +190,7 @@ t('ההחלטה תועדה', /\[MID_PLAY_SPINNER\]/.test(np));
 t('ההוכחה שהאירוע קיים בגרסה שלנו',
   /onBuffer\?: \(e: OnBufferData\) => void; \/\/Android, iOS/.test(np) &&
   /OnBufferData = Readonly<\{isBuffering: boolean\}>/.test(np));
-t('בנגן ה-WebView זה כבר היה',
-  /vid\.addEventListener\('waiting',function\(\)\{loader\.style\.display='flex';\}\);/.test(ps),
-  'שם ה-waiting כבר הדליק את ה-loader — רק הנייטיב היה אילם');
+t('אין מנוע WebView', !/addEventListener\('waiting'/.test(ps));
 
 // ── 8. שורת הפעולות בטלפון צר ────────────────────────────────────────────
 console.log('\n8. "הס…" — שורת הפעולות בטלפון צר');
@@ -261,25 +214,13 @@ console.log('\n9. הנגן שוויתר אומר למה');
 {
   const psRaw = read('src/screens/PlayerScreen.js');
   const ps2 = psRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  t('הכשל מוצג גם כשהנפילה הצליחה',
-    /useEffect\(\(\) => \{\s*if \(!nativeErr\) return;/.test(ps2),
-    'אחרת הקוד מת במסך ואפשר לדעת רק כששני הנגנים נכשלו');
-  t('ההודעה נושאת את הקוד', /הנגן הראשי ויתר \(\$\{nativeErr\}\)/.test(ps2));
-  t('היא משתמשת בטוסט הקיים',
-    /if \(!nativeErr\) return;[\s\S]{0,200}?setLiveToast\(/.test(ps2),
-    'אותה שכבה של [LIVE_FAILOVER] — לא שכבה שנייה שתתנגש איתה');
-  t('ונעלמת מעצמה',
-    /if \(!nativeErr\) return;[\s\S]{0,400}?setTimeout\(\(\) => setLiveToast\(''\), LIVE_TOAST_MS\)/.test(ps2));
+  t('הכשל מוצג במסך השגיאה עם הקוד',
+    /nativeErr/.test(ps2) && /errBrief/.test(ps2));
   t('בלי לחסום לחיצות', /styles\.liveSwitch\} pointerEvents="none"/.test(ps2));
-  // [RNV_PREFIXES_EVERY_CODE_WITH_2] + [ERROR_SAYS_WHERE_IT_DIED]:
-  // errBrief מציג עכשיו את המסלול ואת הקוד **המפוענח**, לא את
-  // "23003" עם הקידומת של react-native-video. ראה test-error-codes.js.
-  t('errBrief עדיין מחזיר קוד ותיאור',
+  t('errBrief מחזיר קוד ותיאור',
     /x\.errorString \|\| x\.errorException \|\| x\.message/.test(ps2));
-  t('ומציג את הקוד המפוענח ואת המסלול',
-    /e\.zvCode \|\| x\.errorCode/.test(ps2) && /e\.zvRoute/.test(ps2));
-  t('ו-[WHO_FAILED] עדיין נכנס ל-HTML', /NATIVE_ERR = /.test(psRaw));
+  t('ומציג מסלול', /e\.zvRoute/.test(ps2));
+  t('אין NATIVE_ERR ב-HTML', !/NATIVE_ERR = /.test(psRaw));
 }
-
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail === 0 ? 0 : 1);

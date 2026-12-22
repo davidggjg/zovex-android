@@ -135,27 +135,9 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <!-- ── הנגן מדווח למערכת מה מתנגן ─────────────────────────────────
-             דווח: "הנגן לא מאוחד, הוא לא משדר לטלפון את הנתונים, הטלפון
-             לא יודע אם מתנגן משהו, לא נותן עצור, לא נותן כלום".
-
-             נכון: בלי MediaSession הנגן הוא ציור על מסך ותו לא. אין התראה,
-             אין פקדים במסך הנעילה, אין שליטה מאוזניות ומהרכב, ואין כותרת
-             במגירת ההתראות. react-native-video יודע לעשות את זה דרך
-             showNotificationControls, אבל זה תלוי בשירות הזה: בלעדיו הדגל
-             פשוט לא עושה כלום.
-
-             mediaPlayback ולא dataSync — זה סוג השירות שאנדרואיד דורש
-             לנגינה, והוא גם מה שמאפשר להמשיך לשמוע כשהמסך כבוי. -->
-        <service
-            android:name="com.brentvatne.exoplayer.VideoPlaybackService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
+        <!-- [ZV_PLAYER_CORE] Notification controls run through the
+             existing MediaNotif/PipModule MediaSession path; the
+             react-native-video VideoPlaybackService is gone. -->
 </application>
 
 </manifest>

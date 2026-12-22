@@ -44,7 +44,11 @@ import {seekTargetFor} from '../utils/seekBar';
 //
 // את בעיית התוכן שבגללה רצינו את VLC פותרים כאן במסלול שכבר מוכח באתר:
 // נפילה ל-/vt, שממיר בשרת עם ffmpeg. ראה vtFallbackSrc למטה.
-import Video from 'react-native-video';
+// [ZV_PLAYER_CORE] Native Kotlin ExoPlayer core (see ZvVideo.js /
+// ZvPlayerView.kt). react-native-video is gone: it did not expose
+// extractor flags, renderer mode, error policy or DataSource, and its
+// source-identity/remount behavior caused the field failures.
+import Video from './ZvVideo';
 import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
@@ -144,21 +148,6 @@ const fmt = s => {
   return h > 0 ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`;
 };
 
-// [RNV_PREFIXES_EVERY_CODE_WITH_2] משפחת השגיאה לפי השם, כשאין מספר.
-// לא כל הקודים — רק מה שצריך כדי לדעת אם זו תקלה חולפת.
-const ERR_BY_NAME = {
-  TIMEOUT: 1003,
-  IO_UNSPECIFIED: 2000,
-  IO_NETWORK_CONNECTION_FAILED: 2001,
-  IO_NETWORK_CONNECTION_TIMEOUT: 2002,
-  IO_INVALID_HTTP_CONTENT_TYPE: 2003,
-  IO_BAD_HTTP_STATUS: 2004,
-  IO_FILE_NOT_FOUND: 2005,
-  IO_NO_PERMISSION: 2006,
-  IO_CLEARTEXT_NOT_PERMITTED: 2007,
-  IO_READ_POSITION_OUT_OF_RANGE: 2008,
-};
-
 export default function NativePlayer({
   src,
   title,
@@ -173,8 +162,6 @@ export default function NativePlayer({
   onProgress,
   onEnd,
   onError,
-  onNoAudio,
-  onNoVideo,
   onNext,
   onPlayingChange,
   onControlsChange,
@@ -191,90 +178,46 @@ export default function NativePlayer({
   // וסרט מושהה מתחיל לנגן מעצמו אחרי כל מעבר.
   initialRate = 1,
   initialPaused = false,
+  // [CAST_PAUSES_NATIVE] Cast starting pauses local playback. The old
+  // pauseLocalForCast injected JS into a WebView that no longer plays
+  // video, so native playback kept running under the Cast session.
+  externalPaused = false,
   onRateChange,
+  liveReloadSignal = 0,
 }) {
   const ref = useRef(null);
   // ניסיון חוזר אחד אוטומטי לפני שמדווחים כשלון — פנייה ראשונה לערוץ "ישן"
   // מעירה את ה-relay, והשנייה כבר מהירה. מחליפים key כדי שה-Video ייבנה מחדש.
   const [retryKey, setRetryKey] = useState(0);
+  // [LIVE_REPLAY_WITHOUT_REMOUNT] אות בנייה-מחדש מהמסך בונה רק
+  // את ה-Video, לא את כל הרכיב עם הפקדים והמצב.
+  const prevReloadRef = useRef(liveReloadSignal);
+  useEffect(() => {
+    if (liveReloadSignal === prevReloadRef.current) return;
+    prevReloadRef.current = liveReloadSignal;
+    setRetryKey(k => k + 1);
+  }, [liveReloadSignal]);
 
   // [transientError] ניסיונות חוזרים על תקלת רשת, והמיקום לחזור אליו.
   //
   // onError נורה גם על דברים חולפים — timeout, חיבור שנקטע, סטטוס HTTP
   // רגעי — וכשמזרימים מטלגרם דרך השרת זה קורה באמצע סרטים תקינים. עד כה
   // כל שגיאה כזו נחשבה "הקובץ אינו ניתן לפענוח" והפעילה החלפת מפענח.
-  const ioRetries = useRef(0);
   const lastErrPos = useRef(0);
   const resumeFromRef = useRef(0);
   const MAX_IO_RETRIES = 3;
 
   // קוד השגיאה של ExoPlayer מגיע לפעמים כמספר ולפעמים בתוך המחרוזת;
   // נלקח הראשון שנמצא.
+  // [ZV_PLAYER_CORE] The native core reports real Media3 error codes
+  // (RNV prefixed every code with "2", which broke transient checks).
   const errCode = e => {
     const x = (e && (e.error || e)) || {};
-    // [RNV_PREFIXES_EVERY_CODE_WITH_2] הקוד שמגיע אינו הקוד של media3.
-    //
-    // ‎ReactExoplayerView.onPlayerError‎ (react-native-video 6.4.5, שורה
-    // 1723) בונה אותו כך, בלי תנאי, לכל שגיאה שהיא:
-    //
-    //     String errorCode = "2" + e.errorCode;
-    //
-    // כלומר timeout (‎1003‎) מגיע כ-‎"21003"‎, תקלת רשת (‎2001‎) כ-‎"22001"‎,
-    // ו"מכולה לא נתמכת" (‎3003‎) כ-‎"23003"‎ — וזה בדיוק מה שהצופה ראה
-    // בהודעה: ‎23003) ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED‎.
-    //
-    // התוצאה: ‎isTransient‎ שמחפש ‎2000..2999‎ לא התאים **לאף שגיאה**,
-    // כולל שגיאות רשת אמיתיות. כל סדרת הניסיונות החוזרים הייתה קוד מת,
-    // וכל גמגום רשת באמצע סרט תקין קפץ ישר להחלפת מסלול — "מתנגן,
-    // ופתאום האפליקציה טוענת אותו מחדש".
-    //
-    // שם השגיאה הוא המקור האמין: ‎getErrorCodeName‎ מחזיר את הקבוע של
-    // media3 עצמו, ולכן הוא נקרא ראשון. המספר הוא גיבוי, עם קילוף
-    // הקידומת כשהוא חמש ספרות שמתחילות ב-2.
-    const name = String(x.errorString || x.errorException || '');
-    const byName = name.match(/ERROR_CODE_([A-Z0-9_]+)/);
-    const raw = String(x.errorCode == null ? '' : x.errorCode).trim();
-    const five = raw.match(/^2([1-5]\d{3})$/);
-    const n = Number(five ? five[1] : raw);
-    if (!Number.isNaN(n) && n > 0 && n < 10000) return n;
-    if (byName) return ERR_BY_NAME[byName[1]] || 0;
-    const m = name.match(/\b([1-5]\d{3})\b/);
-    return m ? Number(m[1]) : 0;
+    const n = Number(x.errorCode);
+    return Number.isFinite(n) && n > 0 ? n : 0;
   };
 
-
-  // 2xxx הוא משפחת הקלט/פלט של ExoPlayer — רשת, timeout, סטטוס HTTP —
-  // ו-1003 הוא timeout כללי. 3xxx (ניתוח מכולה) ו-4xxx (מפענח) הם כשל
-  // אמיתי בקובץ, ורק הם מצדיקים החלפת מסלול.
-  // ‎2003‎ (סוג תוכן שגוי) ו-‎2007‎ (cleartext) אינם חולפים — אותה בקשה
-  // תיכשל שוב בדיוק אותו דבר, והניסיון החוזר רק מוסיף המתנה.
-  const HARD_IO = [2003, 2006, 2007];
-  // ── [A_404_NEVER_HEALS] סטטוס ה-HTTP שבתוך הודעת השגיאה ───────────────
-  //
-  // ‎2004‎ הוא ‎IO_BAD_HTTP_STATUS‎, והוא מכסה גם ‎404‎ וגם ‎503‎ — שני
-  // דברים הפוכים. ‎503‎ יחלוף; ‎404‎ לא יחלוף לעולם, וניסיון חוזר עליו
-  // הוא שלוש המתנות מיותרות מול הצופה. ‎ExoPlayer‎ כותב את המספר בתוך
-  // ‎InvalidResponseCodeException: Response code: NNN‎, ומשם לוקחים אותו.
-  // ‎408‎ (timeout) ו-‎429‎ (יותר מדי בקשות) הם 4xx שכן חולפים.
-  const httpStatus = e => {
-    const x = (e && (e.error || e)) || {};
-    const m = String(x.errorString || x.errorException || '')
-      .match(/Response code:\s*(\d{3})/i);
-    return m ? Number(m[1]) : 0;
-  };
-  const isTransient = (code, e) => {
-    // [BEHIND_LIVE_WINDOW_REPLAYS] 1002 = החלון החי זז מתחת לנגן.
-    // זו לא תקלת קובץ: בנייה מחדש על אותה כתובת נוחתת בקצה החי.
-    if (code === 1002) return true;
-    if (!(code === 1003 || (code >= 2000 && code < 3000))) return false;
-    if (HARD_IO.indexOf(code) >= 0) return false;
-    const st = httpStatus(e);
-    if (st >= 400 && st < 500 && st !== 408 && st !== 429) return false;
-    return true;
-  };
-  const liveRetried = useRef(false);
   // כשהניגון הישיר נכשל, עוברים פעם אחת למסלול ההמרה בשרת.
-  const [vtSrc, setVtSrc] = useState(null);
   // הדרך הנוכחית מתוך streamVariants (progressive מול HLS). מתקדמת
   // בכשל, ומתאפסת כשהכתובת מתחלפת.
   const [srcVariant, setSrcVariant] = useState(0);
@@ -429,6 +372,7 @@ export default function NativePlayer({
   }, [poke]);
 
   useEffect(() => { onPlayingChange && onPlayingChange(!paused); }, [paused, onPlayingChange]);
+  useEffect(() => { if (externalPaused) setPaused(true); }, [externalPaused]);
 
   // ── [CAST_BUTTON_FOLLOWS_THE_CONTROLS] ────────────────────────────────
   //
@@ -550,7 +494,7 @@ export default function NativePlayer({
     } catch (_) {}
   }), []);
 
-  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, vtSrc, markBuffering]);
+  useEffect(() => { setSrcVariant(0); markBuffering(false); }, [src, markBuffering]);
 
   // סרגל ההתקדמות. PanResponder ולא Slider חיצוני — אין ספריית slider
   // בפרויקט, והוספת תלות בשביל פס אחד לא מוצדקת.
@@ -645,97 +589,14 @@ export default function NativePlayer({
     onFullscreen && onFullscreen(next);
   };
 
-  // ── שידור חי: שומר-זמן נגד ספינר נצחי ──────────────────────────────────
-  //
-  // שרשרת הנפילה-אחורה שלנו (VLC → ExoPlayer → WebView) נדרכת רק על onError,
-  // ו-ExoPlayer לא תמיד זורק אותה: בקשה שלא נענית, או זרם שה-extractor זורק
-  // ממנו את הווידאו, משאירים אותו ב-BUFFERING בלי שום אירוע. אז לא נורה
-  // onLoad, לא נורה onError, והצופה רואה ספינר עד שהוא סוגר את האפליקציה.
-  //
-  // טלאי ה-timeouts (scripts/exoplayer-http-timeouts.sh) מטפל בסיבה הנפוצה,
-  // אבל הוא לא יכול לכסות כל מקרה — ולכן גם שעון עצר כאן: אם לא התחילה
-  // נגינה, בונים את הנגן מחדש פעם אחת, ואם גם זה לא עזר מדווחים כשל כדי
-  // שהמסך יעבור לנגן הבא. אף מסלול לא נגמר בהמתנה אינסופית.
-  // ── [VOD_WATCHDOG] ושומר-הזמן הזה שייך גם לסרטים ──────────────────────
-  //
-  // ההערה שלמעלה מתארת את הכשל במדויק — "משאירים אותו ב-BUFFERING בלי
-  // שום אירוע... והצופה רואה ספינר עד שהוא סוגר את האפליקציה" — אבל
-  // התנאי היה ‎if (!isLive || ready) return;‎, כלומר השומר כובה בדיוק
-  // בווידאו לפי דרישה.
-  //
-  // דווח, עם צילום מסך: ‎0:00 / 0:00‎, ספינר, ושום דבר לא קורה. "תקוע
-  // ככה". זה הכשל הזה, והשומר שנבנה בשבילו לא רץ שם.
-  //
-  // ── [ONE_VOD_CLOCK] 50 שניות על שני ניסיונות זהים ────────────────────
-  //
-  // דוד שלח הקלטת מסך של "איש זאב בלילה צבע", ואפשר למדוד ממנה בדיוק:
-  //
-  //     +0.0ש   הנגן נפתח, "טוען את הסרט…", 0:00 / 0:00
-  //     +25.0ש  שומר-הזמן פג → בנייה מחדש, "מנסה שוב…"
-  //     +50.0ש  שומר-הזמן פג שוב → "מחליף נגן…" → WebView
-  //
-  // ואז, באותו טלפון ובאותה רשת, הוא הדביק את אותה כתובת בדיוק
-  // בכרום — והיא נפתחה תוך שלוש שניות, עם האורך המלא: 0:00 / 52:37.
-  //
-  // כלומר הקובץ תקין, השרת תקין, והרשת תקינה. ExoPlayer לבדו לא מצליח
-  // לפתוח את הקובץ הזה — ולא מדווח על כך: לא ‎onLoad‎, לא ‎onError‎, רק
-  // BUFFERING. (טלאי ה-timeouts כבר מכסה בקשה שנתקעת; כאן הנתונים
-  // כן זורמים, הם פשוט לא מביאים את מה שה-extractor מחפש.)
-  //
-  // מכאן שתי מסקנות, ושתיהן נמדדו ולא שוערו:
-  //
-  //   1. הניסיון השני מיותר. הוא זהה לראשון — אותה כתובת, אותו נגן,
-  //      אותו מצב — ונכשל באותה צורה בדיוק. 25 שניות שאיש לא מקבל
-  //      עליהן כלום. זו אותה מסקנה שהגענו אליה בשידור חי ב-1.0.125
-  //      ([ONE_CLOCK_NOT_TWO]), ומאותה סיבה.
-  //
-  //   2. ההמתנה הראשונה ארוכה מדי. היא נקבעה ל-25 "כי סרט מטלגרם
-  //      מתחיל לאט" — אבל כרום פתח את אותו סרט מטלגרם בשלוש שניות.
-  //      אין שום דבר שמצדיק 25.
-  //
-  // לכן: שעון אחד, 12 שניות, ואז ישר למנוע הבא — זה שהוכח על המסך
-  // שהוא פותח את הקובץ. במקרה של דוד זה הופך 50 שניות ל-12.
-  //
-  // מה **לא** משתנה: סרט שנפתח כרגיל. ‎ready‎ נדלק ב-‎onLoad‎ והשומר
-  // מבוטל, ולכן כל מה שעובד היום עובד בדיוק אותו דבר. השעון הזה נוגע
-  // רק למקרה שבו ממילא לא קורה כלום.
-  //
-  // שידור חי לא נגעתי: שם בנייה מחדש כן עוזרת לפעמים (מקור שמתעורר),
-  // ויש לו שרשרת מקורות משלו.
-  const LIVE_WAIT_MS = 12000;
-  const VOD_WAIT_MS = 12000;
-  const [liveMsg, setLiveMsg] = useState('');
+  // [ZV_PLAYER_CORE] No JS watchdog: recovery (live replay, VOD
+  // transient retry, behind-live-window) lives in the native core on
+  // the same player instance, bounded, and only then reports onError.
+  // The old 12s JS clocks remounted the player and were one of the
+  // layers that made live "kick" and movies restart.
+  const liveMsg = ready ? '' : (isLive ? 'מתחבר לערוץ…' : 'טוען את הסרט…');
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
-
-  useEffect(() => {
-    if (ready) { setLiveMsg(''); return; }
-    // [ONE_VOD_CLOCK] בווידאו לפי דרישה אין ניסיון שני, ולכן אין גם
-    // "מנסה שוב…" — המסך אומר מה שבאמת קורה.
-    const second = isLive ? liveRetried.current : true;
-    setLiveMsg(second && isLive ? 'מנסה שוב…'
-                      : isLive ? 'מתחבר לערוץ…' : 'טוען את הסרט…');
-    const t = setTimeout(() => {
-      if (second) {
-        // שידור חי: כבר ניסינו פעם אחת, מוותרים. ווידאו לפי דרישה:
-        // מגיעים לכאן בפעם הראשונה בכוונה — ראה [ONE_VOD_CLOCK].
-        // מכאן ממשיכים לשרשרת: ‎/vt‎ (המרה בשרת) ואז ה-WebView, במקום
-        // ספינר נצחי.
-        setLiveMsg('מחליף נגן…');
-        note(isLive
-          ? `שומר-הזמן פג פעמיים (${LIVE_WAIT_MS}ms) — מוותר`
-          : `שומר-הזמן פג (${VOD_WAIT_MS}ms) — עובר למנוע הבא`);
-        onErrorRef.current && onErrorRef.current({watchdog: true});
-        return;
-      }
-      liveRetried.current = true;
-      note(`שומר-הזמן פג (${LIVE_WAIT_MS}ms) — בונה מחדש`);
-      setReady(false);
-      setRetryKey(k => k + 1);
-    }, isLive ? LIVE_WAIT_MS : (everReadyRef.current ? 25000 : VOD_WAIT_MS));
-    return () => clearTimeout(t);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLive, ready, retryKey]);
 
   // [RESUME_DECISION_AFTER_LOAD] ההחלטה "להמשיך מ-X" יכולה להגיע
   // אחרי onLoad (הנגן כבר מנגן מאחורי החלון). startTime שמשתנה
@@ -762,7 +623,7 @@ export default function NativePlayer({
   const nearEnd = !isLive && hasNext && dur > 30 && pos > 0 &&
                   (dur - pos) <= nextEpLead(dur);
 
-  const curSrc = vtSrc || src || '';
+  const curSrc = src || '';
   // קודם: ‎isLive && !NOT_HLS.test(curSrc)‎ — כלומר כל שידור חי בכתובת
   // בלי סיומת נשלח כ-HLS. ערוץ Xtream (‎/user/pass/id‎) מגיש MPEG-TS
   // גולמי, ה-HlsMediaSource נופל על הבית הראשון, והערוץ לא התנגן בכלל.
@@ -794,6 +655,7 @@ export default function NativePlayer({
         key={`${retryKey}:${srcVariant}`}
         ref={ref}
         source={vidSource}
+        isLive={isLive}
         bufferConfig={isLive ? LIVE_BUFFER : VOD_BUFFER}
         minLoadRetryCount={isLive ? 3 : 6}
         style={StyleSheet.absoluteFill}
@@ -876,33 +738,12 @@ export default function NativePlayer({
           // זה הכשל השקט: ExoPlayer לא זורק onError על זה. הווידאו מנגן
           // שעתיים בלי קול, ושום מדרגה בסולם הנפילה-אחורה לא נדרכת, כי
           // כולן תלויות בשגיאה. מכאן יורדים ל-/vh, שממיר את הקול בשרת.
-          const at = d?.audioTracks || [];
-          // [TRACK_DIAGNOSIS_WAITS] בהקלטה של דוד: סרט תקין עם קול
-          // mp4a-latm נותב ל-/vh כי ב-onLoad אף רצועה לא סומנה
-          // selected, וגם videoTracks היה ריק למרות תמונה על המסך.
-          // ב-RNV getAudioTrackInfo קורא selectionArray.get(
-          // TRACK_TYPE_AUDIO) — אינדקס לפי סוג רצועה במקום לפי
-          // renderer — ולכן הדגל שקרני. אבחנה מיידית עליו שולחת
-          // סרטים תקינים למסלול המרה איטי, שנתקע ב-2x.
-          // עכשיו מחכים 4 שניות ובודקים את הרשימות העדכניות
-          // מאירועי onAudioTracks/onVideoTracks; רק חשד שנשאר
-          // גם אז הוא אבחנה.
-          if (!isLive && !vtSrc && (onNoAudio || onNoVideo)) {
-            if (trackDiagTimerRef.current) {
-              clearTimeout(trackDiagTimerRef.current);
-            }
-            trackDiagTimerRef.current = setTimeout(() => {
-              trackDiagTimerRef.current = null;
-              const la = latestAudioRef.current || at;
-              const lv = latestVideoRef.current || (d?.videoTracks || []);
-              if (la.length && !la.some(t => t.selected) && onNoAudio) {
-                onNoAudio(posRef.current || startTime || 0,
-                          la.map(t => t.type || '?').join(','));
-              } else if (!lv.length && la.some(t => t.selected) && onNoVideo) {
-                onNoVideo(posRef.current || startTime || 0);
-              }
-            }, 4000);
-          }
+          // [ZV_PLAYER_CORE] No track-diagnosis routing: the broken
+          // RNV `selected` flag routed healthy AAC movies to the
+          // throughput-limited /vh relay, freezing at 2x. Conversion
+          // now happens only on an actual decoder/container error
+          // (see utils/playerRouting.js). Track lists from the native
+          // core are correct (currentTracks) and shown in diag only.
           // ── וידאו שקיים בקובץ ואין במכשיר מה שיציג אותו ─────────────────
           //
           // דווח: "יש דברים שכן שומעים אבל לא רואים את הווידאו" — ועל אותו
@@ -929,7 +770,7 @@ export default function NativePlayer({
               t => `${t.index}:${t.codecs || '?'}${t.selected ? '*' : ''}`).join(' ');
             // איזה מסלול מנגן עכשיו. בלי זה אי אפשר לדעת אם המעבר להמרה
             // בשרת בכלל קרה, או שאנחנו עדיין על הקובץ המקורי.
-            const cur = vtSrc || src || '';
+            const cur = src || '';
             const route = cur.includes('/vt/') ? 'vt'
                         : cur.includes('/vh/') ? 'vh'
                         : cur.includes('/fs/') ? 'fs' : 'stream';
@@ -971,15 +812,6 @@ export default function NativePlayer({
           }
           if (!dragging.current && !stale) {
             posRef.current = reported;
-            // [transientError] נגינה רצופה מאפסת את מונה הניסיונות.
-            // גם לפי זמן: בלייב המיקום הוא בתוך חלון זז ולא מתקדם
-            // ב-30 שניות לעולם, ולכן התקציב לא התאפס והשגיאה הרביעית
-            // בכל ההפעלה החליפה מנוע.
-            if (ioRetries.current &&
-                ((posRef.current - lastErrPos.current) > 30 ||
-                 (lastErrAtRef.current && Date.now() - lastErrAtRef.current > 60000))) {
-              ioRetries.current = 0;
-            }
             if (!isLive) setPos(posRef.current);
           }
           const d2 = Math.max(durRef.current || 0, knownDuration || 0,
@@ -988,26 +820,8 @@ export default function NativePlayer({
           onProgress && onProgress(stale ? pend.target : reported, d2);
         }}
         onEnd={() => {
-          // [LIVE_REPLAY_WITHOUT_REMOUNT] ספקי TS סוגרים את תגובת
-          // ה-HTTP כל כמה שניות ו-ExoPlayer מדווח ENDED. קודם זה
-          // עלה ל-PlayerScreen, שהרכיב את כל NativePlayer מחדש
-          // (liveReload ב-key) — פקדים, מצב וספינר מאפס, "בעיטה"
-          // כל כמה שניות. עכשיו רק ה-Video נבנה מחדש בתוך אותו
-          // רכיב, ready נשאר דלוק, ואין ספינר. הסלמה להורה רק
-          // אם הניגון מעולם לא התחיל או שהסיום חוזר מהר מדי.
-          if (isLive && everReadyRef.current) {
-            const now = Date.now();
-            if (now - lastEndRef.current < 2000) {
-              endStreakRef.current += 1;
-            } else {
-              endStreakRef.current = 0;
-            }
-            lastEndRef.current = now;
-            if (endStreakRef.current < 5) {
-              setRetryKey(k => k + 1);
-              return;
-            }
-          }
+          // Live ENDED is reconnected inside the native core; onEnd
+          // here means a VOD item really finished.
           onEnd && onEnd();
         }}
         onError={e => {
@@ -1044,20 +858,6 @@ export default function NativePlayer({
           // שם ‎isTransient‎ לא התאים לאף שגיאה, וכאן הוא כן מתאים אבל
           // לא מגיעים אליו. תוקן הקוד, לא הגיעו לקוד.
           const _code = errCode(e);
-          if (isTransient(_code, e) && ioRetries.current < MAX_IO_RETRIES) {
-            ioRetries.current += 1;
-            lastErrAtRef.current = Date.now();
-            lastErrPos.current = posRef.current || 0;
-            // בשידור חי אין לאן לחזור, ו-‎seekTo‎ על זרם חי אינסופי
-            // מזיק: ‎onLoad‎ היה קופץ אל המיקום הישן שכבר לא קיים.
-            if (!isLive) resumeFromRef.current = posRef.current || 0;
-            note(`תקלת רשת (${_code}) — ניסיון ` +
-                 `${ioRetries.current}/${MAX_IO_RETRIES}` +
-                 (isLive ? '' : ` מ-${Math.floor(resumeFromRef.current)}ש'`));
-            setReady(false);
-            setRetryKey(k => k + 1);
-            return;
-          }
           // נשארה עוד דרך לנגן את אותה כתובת? (progressive מול HLS).
           // [VARIANT_ONLY_ON_PARSE] החלפת סוג זרם רק כשהסוג באמת חשוד:
           // שגיאת ניתוח (3xxx) או כשל לפני שהניגון התחיל. גמגום רשת
@@ -1069,33 +869,8 @@ export default function NativePlayer({
             setSrcVariant(v => v + 1);
             return;
           }
-          if (isLive && !liveRetried.current) {
-            liveRetried.current = true;
-            note('שידור חי: ניסיון חוזר');
-            setReady(false);
-            setRetryKey(k => k + 1);
-            return;
-          }
-          // כשל אמיתי בקובץ (3xxx ניתוח, 4xxx מפענח) או שנגמרו הניסיונות:
-          // ניסיון אחד למסלול ההמרה לפני שמדווחים כשלון. המחיר של ניסיון
-          // מיותר הוא שנייה אחת, בזמן שהמחיר של פספוס הוא סרט שלא נפתח.
-          if (!vtSrc) {
-            const alt = vtFallbackSrc(src);
-            if (alt) {
-              note('נפילה ל-/vt (המרה בשרת)');
-              setVtSrc(alt);
-              // ה-key חייב להשתנות יחד עם המקור. ExoPlayer ממשיך עם
-              // המקור הישן כשהוא מקבל source חדש בלבד — זה מתועד כאן
-              // כבר ב-PlayerScreen, שמחליף key בכל מעבר מסלול, אבל
-              // המעבר הפנימי הזה החליף רק את ה-source. התוצאה: קובץ
-              // AVI אמנם נפל ל-/vt, אבל הנגן נשאר על ה-AVI שהוא לא
-              // יודע לפתוח — ולכן "AVI לא מתנגן" למרות שההמרה קיימת
-              // בשרת ועובדת.
-              setReady(false);
-              setRetryKey(k => k + 1);
-              return;
-            }
-          }
+          // [ZV_PLAYER_CORE] /vh and /vt routing is PlayerScreen's,
+          // based on the real error class — not an internal guess here.
           {
             const x = e?.error || {};
             note(`שגיאה: ${x.errorCode || ''} ` +
@@ -1108,7 +883,7 @@ export default function NativePlayer({
           // שתי תקלות שונות לגמרי עם אותה הודעה בדיוק. צילום מסך אחד
           // צריך להספיק, ולכן המסלול והניסיון נוסעים עם האירוע למעלה.
           try {
-            const cur = vtSrc || curSrc || src || '';
+            const cur = curSrc || src || '';
             e.zvRoute = cur.includes('/vt/') ? 'vt'
                       : cur.includes('/vh/') ? 'vh'
                       : cur.includes('/fs/') ? 'fs' : 'ישיר';
@@ -1179,7 +954,10 @@ export default function NativePlayer({
         </Animated.View>
       )}
 
-      {(!ready || buffering) && (
+      {/* [LIVE_NO_SPINNER_AFTER_READY] בלייב, אחרי שהתמונה עלתה
+          אין ספינר על באפרינג/חיבור-מחדש — כמו אפליקציית הספק.
+          הספינר עצמו היה ה"בעיטה" בעיני הצופה. */}
+      {(!ready || (buffering && !isLive)) && (
         <View style={styles.center} pointerEvents="none">
           <ActivityIndicator color={ACCENT} size="large" />
           {/* ספינר עירום לא אומר לצופה כלום, ובשידור חי ההמתנה ארוכה

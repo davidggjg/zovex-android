@@ -47,6 +47,7 @@ const pipKt = code('android/app/src/main/java/com/zovexapp/PipModule.kt');
 const mainKt = code('android/app/src/main/java/com/zovexapp/MainActivity.kt');
 const mn = code('android/app/src/main/java/com/zovexapp/MediaNotif.kt');
 const mf = read('android/app/src/main/AndroidManifest.xml');
+const zv = read('src/components/ZvVideo.js');
 
 // ── 1. האירוע החדש: מצב החלון הצף ───────────────────────────────────────
 console.log('\n1. מצב החלון הצף מגיע ל-JS');
@@ -83,33 +84,14 @@ t('והעטיפה נסגרת', /<\/>\)\}\s*<\/View>\s*\);/.test(np));
     'אחרת כניסה לחלון צף מקימה נגן חדש והניגון מתחיל מאפס');
 }
 t('המסך מסתיר גם את כפתור השידור',
-  /visible=\{ctrlsVisible && !inPip\}/.test(ps),
-  'CastLayer הוא רכיב נייטיב מעל ה-WebView — הוא לא מושפע מה-HTML');
-t('וגם את הפקדים שבתוך ה-WebView',
-  /getElementById\('overlay'\)[\s\S]{0,120}?style\.visibility/.test(ps));
-t('visibility ולא display',
-  !/getElementById\('overlay'\)[\s\S]{0,120}?style\.display/.test(ps),
-  'הדף עצמו משחק עם opacity ב-showCtrls/hideCtrls; display היה מתנגש איתו');
-t('ויציאה מהחלון מחזירה את השליטה לדף',
-  /visibility=" \+ \(inPip \? "'hidden'" : "''"\)/.test(ps));
+  /visible=\{ctrlsVisible && !inPip\}/.test(ps));
+t('אין פקדי WebView להסתיר [ZV_PLAYER_CORE]', !/getElementById\('overlay'\)/.test(ps));
 
 // ── 3. לחיצה על השהיה בערוץ חי ──────────────────────────────────────────
 console.log('\n3. הכפתור בחלון הצף עובד גם בערוץ חי');
 
-t('מסלול ה-WebView נרשם לפקדים',
-  /if \(useNative\) return undefined;\s*return onPipControl\(/.test(ps),
-  'זה בדיוק מה שהיה חסר: המאזין היחיד ישב ב-NativePlayer');
-t('והוא לא רץ כששני הנגנים פעילים',
-  /useEffect\(\(\) => \{\s*if \(useNative\) return undefined;[\s\S]{0,1400}?\}, \[useNative\]\);/.test(ps),
-  'שני מאזינים לאותה לחיצה = השהיה והפעלה באותו רגע');
-t('ההשהיה פועלת על <video> עצמו',
-  /v\.paused\?v\.play\(\):v\.pause\(\);/.test(ps),
-  'togglePlay שבדף חי בתוך IIFE ואינו נגיש להזרקה');
-t('דילוג נחסם בלי אורך',
-  /isFinite\(v\.duration\)&&v\.duration>0/.test(ps),
-  'אותו לקח של [SEEK_WITHOUT_DURATION]: בלי אורך, כל חישוב נותן 0');
-t('הדילוג מוגבל לתחום', /Math\.max\(0,Math\.min\(v\.duration,/.test(ps));
-t('NativePlayer עדיין מאזין בעצמו', /onPipControl\(control => \{/.test(np));
+t('אין מסלול WebView לפקדים [ZV_PLAYER_CORE]', !/onPipControl/.test(ps));
+t('NativePlayer מאזין בעצמו', /onPipControl\(control => \{/.test(np));
 
 // ── 4. שידור חי מקבל כפתור אחד, לא שלושה ────────────────────────────────
 console.log('\n4. בערוץ חי יש רק הפעל/השהה');
@@ -170,12 +152,10 @@ console.log('\n6. המסך מדליק ומכבה את ההתראה');
 t('PipModule חושף showMediaNotif',
   /fun showMediaNotif\(title: String\?, subtitle: String\?, playing: Boolean\)/.test(pipKt));
 t('ו-hideMediaNotif', /fun hideMediaNotif\(\)/.test(pipKt));
-t('המסך מדליק על video_playing',
-  /video_playing'[\s\S]{0,500}?showMediaNotif\(/.test(ps));
-t('עם שם הסרט', /movie\.title \|\| 'ZOVEX',/.test(ps));
-t('ו"שידור חי" כתת-כותרת', /isLive \? 'שידור חי'/.test(ps));
-t('לא נשען על episodeLabel', !/isLive \? 'שידור חי' : \(episodeLabel/.test(ps),
-  'episodeLabel מוגדר בגוף הרכיב אחרי return מוקדם, ו-onMessage נסגר עליו');
+t('ZvVideo מדליק התראה על שינוי מצב [ZV_PLAYER_CORE]',
+  /showMediaNotif\(/.test(zv) && /metadata\.title/.test(zv));
+t('עם שם הסרט', /title=\{movie\.title\}/.test(ps));
+t('ו"שידור חי" כתת-כותרת', /isLive \? 'שידור חי' : episodeLabel/.test(ps));
 t('ומכבה ביציאה מהנגן',
   /setVideoPlaying\(false\);\s*PipModule\?\.hideMediaNotif\(\);/.test(ps),
   'אחרת נשארת התראה עם כפתור השהיה על ניגון שכבר אינו קיים');
@@ -212,18 +192,15 @@ t('המסך מחבר אותו ל-ctrlsVisible',
   /onControlsChange=\{setCtrlsVisible\}/.test(ps));
 t('וה-CastLayer עדיין קורא את אותו דגל',
   /visible=\{ctrlsVisible && !inPip\}/.test(ps));
-t('נגן ה-WebView ממשיך לדווח בעצמו',
-  /m\.type === 'ctrls'[\s\S]{0,120}?setCtrlsVisible/.test(ps),
-  'שני המסלולים מזינים דגל אחד — לא שני מנגנונים נפרדים');
+t('אין דיווח ctrls מ-WebView', !/'ctrls'/.test(ps));
 
 // ── 8. מה שאסור היה להישבר ──────────────────────────────────────────────
 console.log('\n8. שום דבר אחר לא זז');
 
-t('VideoPlaybackService עדיין מוצהר',
-  /com\.brentvatne\.exoplayer\.VideoPlaybackService/.test(mf));
+t('VideoPlaybackService של RNV הוסר [ZV_PLAYER_CORE]',
+  !/brentvatne/.test(mf));
 t('הרשאת ההתראות קיימת', /POST_NOTIFICATIONS/.test(mf));
-t('אין שירות חדש במניפסט', !/MediaNotif/.test(mf),
-  'ההתראה נדחפת מה-Activity, בלי שירות — ולכן אין מה להצהיר');
+t('אין שירות נגן חדש במניפסט', !/<service[^>]*[Pp]layer/.test(mf));
 t('MediaNotif הוא object ולא מודול RN', /^object MediaNotif \{/m.test(mn));
 t('PipPackage לא השתנה',
   !/MediaNotif/.test(read('android/app/src/main/java/com/zovexapp/PipPackage.kt')),
@@ -231,7 +208,7 @@ t('PipPackage לא השתנה',
 t('playInBackground לא נגעו בו', /playInBackground=\{!isLive\}/.test(np),
   'שידור חי שממשיך לרוץ עם מסך כבוי שורף נתונים בלי שאיש צופה');
 t('הפקדים עדיין נעלמים אחרי זמן בלי PiP', /\{shown && \(/.test(np));
-t('שומר-הזמן של [ONE_VOD_CLOCK] לא זז', /VOD_WAIT_MS = 12000/.test(np));
+t('אין שעוני JS [ZV_PLAYER_CORE]', !/VOD_WAIT_MS/.test(np));
 t('סרגל הגרירה של [SEEK_WITHOUT_DURATION] לא זז',
   /seekTargetFor\(e\.nativeEvent\.locationX/.test(np));
 

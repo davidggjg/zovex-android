@@ -54,38 +54,19 @@ if (!node) {
   process.exit(1);
 }
 
-// הספריות הארוזות נבדקות כמו שהן, בלי לקרוא 1.2MB לזיכרון פעמיים.
-const readDefault = p => {
-  const t = fs.readFileSync(path.join(ROOT, p), 'utf8');
-  const i = t.indexOf('export default ');
-  return JSON.parse(t.slice(i + 'export default '.length).replace(/;\s*$/, ''));
-};
-
-// ערכים מייצגים לכל ‎${...}‎ שבתבנית. המטרה היא תחביר, לא התנהגות:
-// מה שחשוב הוא שכל ענף יגיע לפלט לפחות פעם אחת.
+// [ZV_PLAYER_CORE] The only HTML page left is the minimal iframe
+// embed page; hls.js/Shaka assets are deleted. Representative values
+// for every ${...} in the template — syntax is the point.
 const sandbox = {
   escHtml: s => String(s).replace(/</g, '&lt;'),
   escAttr: s => String(s).replace(/"/g, '&quot;'),
-  escapeForInlineScript: s => String(s).replace(/<\/script/gi, '<\\/script'),
-  SHAKA_PLAYER_SOURCE: readDefault('src/assets/shakaPlayerSource.js'),
-  HLS_JS_SOURCE: readDefault('src/assets/hlsJsSource.js'),
   movie: {title: 'בדיקה <b>'},
-  nextEpTitle: 'פרק הבא',
-  movieJson: JSON.stringify({id: 1, title: 'בדיקה'}),
-  startTime: 0, nativeErr: 'ERROR_CODE_DECODING_FAILED',
-  src: 'https://example.com/a/index.m3u8',
-  LIVE_START_MS: 25000, LIVE_STALL_MS: 8000, LIVE_ERR_MS: 3000,
-  LIVE_TICK_MS: 1000, LIVE_ENGINE_MS: 12000,
-  NEXT_EP_MIN_LEAD: 20, NEXT_EP_MAX_LEAD: 90, NEXT_EP_LEAD_RATIO: 0.03,
+  src: 'https://example.com/embed/1',
   JSON, Math, String,
 };
-
-// כל צירוף של הדגלים שמשנים את ה-HTML — כדי שגם ענף שמופיע רק בשידור
-// חי, רק בטלוויזיה או רק כשיש פרק הבא ייבדק.
 const FLAGS = [
-  {isLive: false, liveMulti: false, hasNext: false, isTv: false, hls: false, episodeLabel: ''},
-  {isLive: false, liveMulti: false, hasNext: true, isTv: false, hls: true, episodeLabel: 'עונה 1 · פרק 2'},
-  {isLive: true, liveMulti: true, hasNext: false, isTv: true, hls: true, episodeLabel: ''},
+  {episodeLabel: ''},
+  {episodeLabel: 'פרק 2 - בדיקה'},
 ];
 
 let bad = 0, checked = 0;
@@ -122,7 +103,7 @@ for (const {page, flags} of combos) {
       }
     }
   }
-  if (!n && page.len > 5000) { bad++; console.error(`✗ [${label}] אין בכלל <script> ב-HTML`); }
+  if (!n) { bad++; console.error(`✗ [${label}] אין בכלל <script> ב-HTML`); }
   if (process.env.ZV_DEBUG) console.error(`  [${label}] html=${html.length} scripts=${n}`);
 }
 

@@ -1,4 +1,4 @@
-// ── תיקוני הנגנים 1.0.148 ─────────────────────────────────────────────
+// ── תיקוני הנגנים 1.0.150 ─────────────────────────────────────────────
 // לייב: נייטיבי ראשון בטלפון, באפר מוכח, ממסר רק ל-HLS, rtsp לא נזרק.
 // סרטים: בוררות seek, מיקום מדויק בלי מקסימום, seek לא נוחת על הסוף.
 const fs = require('fs');
@@ -55,8 +55,8 @@ const np = read('src/components/NativePlayer.js');
 const tv = read('src/components/TvNativePlayer.js');
 const mf = read('android/app/src/main/AndroidManifest.xml');
 
-t('לייב בטלפון נייטיבי ראשון [NATIVE_FIRST_FOR_LIVE]',
-  /const browserFirstLive = false;/.test(ps));
+t('לייב נייטיבי בלבד [ZV_PLAYER_CORE]',
+  !/browserFirstLive|buildPlayerHtml/.test(ps) && /NativePlayer/.test(ps));
 t('באפר לייב מוכח 50/50/2.5/5',
   /minBufferMs: 50000,\s*\n\s*maxBufferMs: 50000,\s*\n\s*bufferForPlaybackMs: 2500,\s*\n\s*bufferForPlaybackAfterRebufferMs: 5000/.test(np));
 t('באפר VOD מפורש', /const VOD_BUFFER = \{/.test(np)
@@ -68,27 +68,24 @@ t('אין מקסימום במיקום חזרה [EXACT_RESUME_POINT]',
   && !/Math\.max\(resumeFromRef\.current \|\| 0, startTime \|\| 0\)/.test(np));
 t('לייב לא שומר מיקום [LIVE_HAS_NO_RESUME]',
   /movie\.is_live\) return;/.test(ps));
-t('תקציב replay מתאפס רק אחרי דקה [REPLAY_BUDGET_NEEDS_A_MINUTE]',
-  /liveMovedSinceRef/.test(ps) && /> 60000/.test(ps));
-t('WebView seek רק בשחרור [WEB_SEEK_PREVIEW_COMMIT]',
-  /function previewSeek/.test(ps) && /function commitSeek/.test(ps)
-  && !/vid\.currentTime=ratio\*dur/.test(ps));
-t('רענון 25 דקות שומר מקום [REFRESH_KEEPS_THE_PLACE]',
-  /REFRESH_KEEPS_THE_PLACE/.test(ps));
-t('טלוויזיה: באפרינג אינו עצירה [TV_BUFFERING_IS_NOT_PAUSE]',
-  /TV_BUFFERING_IS_NOT_PAUSE/.test(tv) && /bufferingRef/.test(tv));
+t('תקציב replay בנייטיב, מתאפס ב-READY',
+  /retryCount = 0/.test(read('android/app/src/main/java/com/zovexapp/player/ZvPlayerView.kt')));
+t('אין מנוע וידאו ב-WebView [ZV_PLAYER_CORE]',
+  !/previewSeek|hlsJsSource|shakaPlayerSource/.test(ps));
+t('אין רענון WebView בכלל', !/_startRefresh/.test(ps));
+t('טלוויזיה: באפרינג אינו עצירה',
+  /bufferingRef/.test(tv) && /Buffering is not a viewer pause/.test(tv));
 t('תיוג מצביעים כבוי [S25]',
   /allowNativeHeapPointerTagging="false"/.test(mf));
-t('גרסאות מסונכרנות 1.0.148',
-  /versionName "1\.0\.148"/.test(read('android/app/build.gradle'))
-  && /APP_VERSION = '1\.0\.148'/.test(read('src/api/movies.js')));
+t('גרסאות מסונכרנות 1.0.150',
+  /versionName "1\.0\.150"/.test(read('android/app/build.gradle'))
+  && /APP_VERSION = '1\.0\.150'/.test(read('src/api/movies.js')));
 
 t('זהות source יציבה [STABLE_SOURCE_IDENTITY]',
-  /const vidSource = useMemo/.test(np) && /const vidSource = useMemo/.test(tv)
-  && /TV_LIVE_BUFFER/.test(tv));
+  /const vidSource = useMemo/.test(np) && /const vidSource = useMemo/.test(tv));
 t('מהירות שומרת מקום [RATE_KEEPS_THE_PLACE]', /RATE_KEEPS_THE_PLACE/.test(np));
-t('לייב replay בלי remount [LIVE_REPLAY_WITHOUT_REMOUNT]',
-  /LIVE_REPLAY_WITHOUT_REMOUNT/.test(np));
+t('לייב replay בלי remount — בנייטיב',
+  /same instance/.test(read('android/app/src/main/java/com/zovexapp/player/ZvPlayerView.kt')));
 t('seek מאומת [SEEK_LANDING_VERIFIED]', /SEEK_LANDING_VERIFIED/.test(np));
 
 console.log(fail ? `\n✗ תיקוני נגנים: ${pass} עברו, ${fail} נכשלו`

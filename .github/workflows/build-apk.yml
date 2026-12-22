@@ -197,6 +197,9 @@ jobs:
       - name: תיקוני נגנים 1.0.147
         run: node scripts/test-player-fixes.js
 
+      - name: ליבת הנגן הנייטיבית 1.0.150
+        run: node scripts/test-player-core.js
+
       # [PIP_HIDES_OUR_CONTROLS] / [LIVE_HAS_NO_NOTIFICATION] שלוש תקלות
       # שדווחו יחד על החלון הצף: בערוץ חי כפתור ההשהיה לא הגיב (המאזין
       # היחיד ישב בנגן שלא רץ שם), לא הייתה שום התראה בשידור חי, ובסרטים
@@ -248,39 +251,10 @@ jobs:
       - name: בדיקת תחביר של ראוטר הביקורות (שרת)
         run: python3 -m py_compile server/reviews_router.py
 
-      # npm install דורס את node_modules, ולכן זה חייב לרוץ אחריו ולפני
-      # הבנייה. הסקריפט נופל בקול אם השורה שהוא מחפש כבר לא שם.
-      - name: Enable Media3 FFmpeg decoder (ec-3 / Dolby)
-        run: bash scripts/enable-ffmpeg-decoder.sh
-
-      # "יש דברים שכן שומעים אבל לא רואים את הווידאו" — ExoPlayer מדלג על
-      # רצועת וידאו שאין לה מפענח במכשיר, בלי לזרוק שגיאה. הטלאי מצמיד את
-      # רשימת הרצועות שה-JS רואה לפסק של ExoPlayer עצמו. ראו הסבר בראש הסקריפט.
-      - name: Report only playable video tracks (sound-but-no-picture fix)
-        run: bash scripts/exoplayer-video-track-support.sh
-
-      # שידורי IPTV חיים עם keyframes שאינם IDR: בלי זה ExoPlayer נתקע על
-      # ספינר לנצח ו-VLC מנגן. ראו הסבר בראש הסקריפט.
-      - name: Allow non-IDR keyframes in ExoPlayer HLS (IPTV live)
-        run: bash scripts/enable-hls-nonidr.sh
-
-      # ה-OkHttpClient של React Native מוגדר עם timeouts של 0 (אינסוף), ו-
-      # react-native-video משתמש בו כמו שהוא. ערוץ שפותח חיבור ולא שולח
-      # בייטים תקע את הנגן לנצח בלי לזרוק שגיאה — ולכן גם הנפילה-אחורה
-      # מעולם לא נדרכה. ראו הסבר בראש הסקריפט.
-      - name: Give ExoPlayer real HTTP timeouts (endless-spinner fix)
-        run: bash scripts/exoplayer-http-timeouts.sh
-
-      # זרמי MPEG-TS של ספקי IPTV מגיעים בלי AUD ובלי IDR keyframe בנקודת
-      # ההצטרפות, ואז ExoPlayer "נתקע בטעינה" — מתועד אצל גוגל. שני
-      # הדגלים האלה הם מה שהתיעוד מורה לעשות. ראו הסבר בראש הסקריפט.
-      - name: Let ExoPlayer open IPTV MPEG-TS streams (AUD / non-IDR flags)
-        run: bash scripts/exoplayer-ts-flags.sh
-
-      # גם זה חייב לרוץ אחרי npm install. בלעדיו האפליקציה קורסת בלחיצה על
-      # פליי: החבילה קוראת src.getBoolean("autoplay") על מפתח שלא קיים.
-      - name: Fix libVLC crash on play (missing autoplay key)
-        run: bash scripts/fix-vlc-autoplay-crash.sh
+      # [ZV_PLAYER_CORE] No node_modules patch scripts: extractor flags,
+      # renderer mode, HTTP timeouts and track reporting are first-class
+      # code in the native player core (ZvPlayerView.kt), and
+      # react-native-video / libVLC are gone.
 
       - name: Ensure gradle-plugin at top-level node_modules
         run: |

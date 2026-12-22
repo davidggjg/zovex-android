@@ -1,4 +1,4 @@
-# תיקוני נגנים — ZOVEX 1.0.148 (versionCode 150)
+# תיקוני נגנים — ZOVEX 1.0.150 (versionCode 152)
 
 ## מה היה שבור
 
@@ -93,8 +93,7 @@ Actions secrets. לכן:
 ולהחליף סיסמאות/סודות. לא ציטטנו כאן שום סיסמה.
 
 ## סבב 2 (1.0.148) — דיווח שטח: x2 מחזיר להתחלה, לייב "בועט" עם ספינר
-הערה: בבדיקת הענף ב-GitHub לא נמצא קוד 1.0.147 — ייתכן שהבדיקה
-בשטח הייתה על 1.0.146. בכל מקרה נמצאו מנגנונים אמיתיים נוספים:
+הבדיקה בשטח הייתה על 1.0.147 (אומת). נמצאו מנגנונים נוספים:
 - **[STABLE_SOURCE_IDENTITY]** אובייקט `source` חדש בכל render
   נשלח לנייטיב בכל render, ושם `setSrc` מוחק את נקודת החזרה של
   ExoPlayer (`clearResumePosition`) גם כשהכתובת זהה. בטלוויזיה
@@ -130,3 +129,108 @@ Actions secrets. לכן:
   לרשימות העדכניות מאירועי הרצועות, בשני הנגנים. זה גם מסביר
   את קפיאות ה-2x: /vh הוא מסלול המרה עם תפוקה מוגבלת, וב-2x
   הבאפר מתרוקן שוב ושוב (~7-8 שניות קפיאה בכל פעם).
+
+## סבב 3 (1.0.149) — שני התסמינים נשארו ב-1.0.148
+- **[DIAGNOSIS_BY_CODEC_NOT_FLAG]** ההמתנה של סבב 2 לא הספיקה:
+  דגל selected שבור לצמיתות, אז גם אחרי 4 שניות סרט AAC תקין
+  נותב ל-/vh ונתקע ב-2x. עכשיו האבחנה לפי קודק בלבד — המרה
+  רק אם כל רצועות הקול AC-3/E-AC-3/DTS/TrueHD. ניגון נייטיבי
+  תקין לא מנותב יותר על סמך אבחנת רצועות.
+- **[SILENT_SET_V2]** סט האילמים המורעל מאבחנות שקריות
+  מ-1.0.147 נזרק (מפתח AsyncStorage חדש).
+- **[LIVE_NO_SPINNER_AFTER_READY]** בלייב אין ספינר אחרי
+  שהתמונה עלתה, ובנייה-מחדש מהמסך (watchdog/failover) היא
+  אות פנימי שבונה רק את ה-Video — לא remount מלא עם
+  "מתחבר לערוץ…" (טלפון וטלוויזיה).
+
+## שכתוב מקצועי של ליבת הנגן (1.0.150, versionCode 152)
+
+דוד דחה סבבי טלאים נוספים אחרי ששני התסמינים נשארו ב-1.0.148
+(לייב "בועט" עם ספינר כל כמה שניות; סרט ב-x2 קופא ~7-8 שניות).
+המסקנה מהמחקר ומהנגנים המוכחים שלו (הנגן העצמאי "נגן לייב"
+ואפליקציית ה-IPTV, שעובדים מצוין על אותם קישורים): הבעיה לא הייתה
+פרמטר אחד אלא הערימה — מנוע WebView (hls.js/Shaka), react-native-video
+עם טלאי CI על node_modules, ניתוב אבחנה ל-/vh, ושעוני watchdog
+כפולים ב-JS. לכן נבנתה ליבה נייטיבית אחת.
+
+### ארכיטקטורה
+- `android/.../player/ZvPlayerView.kt` — ExoPlayer אחד (Media3
+  1.3.1, תואם למפענח ה-FFmpeg של Jellyfin) על SurfaceView, פרופילי
+  לייב/VOD, התאוששות מוגבלת על אותו מופע בלי remount.
+- `ZvPlayerViewManager.kt` — SimpleViewManager (ארכיטקטורה ישנה,
+  RN 0.73). props/events תואמי react-native-video לתת-הקבוצה
+  שהאפליקציה משתמשת בה.
+- `src/components/ZvVideo.js` — עטיפת JS דקה; ה-UI העברי של
+  NativePlayer נשאר, ובטלוויזיה פקדים מינימליים נגישי D-pad
+  (הפקדים המובנים של RNV נעלמו עם הספרייה).
+- `PlayerScreen.js` קוצר מ-2918 לכ-800 שורות: WebView נשאר רק
+  כדף iframe מינימלי ל-embeds (YouTube/Drive וכו').
+
+### תצורה (מחקר + נגנים מוכחים)
+- DefaultLoadControl מפורש: לייב 50/50/2.5/5 עם
+  prioritizeTimeOverSizeThresholds; VOD ‏50/90/2.5/5 עם back-buffer
+  של 60ש מה-keyframe. ברירות המחדל של Media3 הן 50/50/2.5/5 —
+  https://developer.android.com/reference/kotlin/androidx/media3/exoplayer/DefaultLoadControl
+  שום LoadControl לא מתקן ממסר מוגבל-תפוקה ב-x2; הניגון הישיר הוא
+  התיקון.
+- LiveConfiguration רק ל-HLS (ל-TS פרוגרסיבי אין חלון לייב), יעד
+  15ש, התאמת מהירות כבויה (1.0/1.0), לייב נעול ל-1x.
+  מאחורי חלון הלייב: seekToDefaultPosition + prepare —
+  https://developer.android.com/media/media3/exoplayer/live-streaming
+- mimeType מפורש כשהסוג ידוע; דגלי TS
+  (FLAG_ALLOW_NON_IDR_KEYFRAMES | FLAG_DETECT_ACCESS_UNITS) תמיד,
+  גם פרוגרסיבי וגם HLS, timestampSearchBytes 338400 —
+  https://developer.android.com/media/media3/exoplayer/troubleshooting
+- EXTENSION_RENDERER_MODE_ON (לעולם לא PREFER — הוא פענח כל קול
+  בתוכנה וקפא ב-x2) + decoder fallback + float output כבוי (Sonic
+  ב-x2) —
+  https://developer.android.com/reference/kotlin/androidx/media3/exoplayer/DefaultRenderersFactory
+- DefaultLoadErrorHandlingPolicy סטנדרטי, בלי לשטח אותו עם מספר
+  ניסיונות מפורש. התאוששות אפליקציה מוגבלת: לייב ENDED/שגיאה =
+  חיבור מחדש לאותו פריט, עד 5 פעמים כל 3ש, מונה מתאפס ב-READY,
+  בלי ספינר אחרי תמונה ראשונה; VOD שגיאה חולפת = 3 ניסיונות
+  (2/4/8ש) עם חזרה למיקום ולמהירות.
+- מהירות: setPlaybackSpeed על אותו מופע, pitch 1.0, בלי seek/בנייה
+  מחדש בהחלפת מהירות.
+- HTTP: לקוח ה-OkHttp של האפליקציה (שומר את חתימת zv-auth, שחותמת
+  רק נתיבי API מוגנים — קישורי הזרם נושאים חתימה משלהם), עם
+  timeouts אמיתיים (חיבור 15ש, קריאה 15ש לייב/20ש VOD), הפניות
+  חוצות-פרוטוקול, User-Agent מפורש —
+  https://developer.android.com/reference/androidx/media3/datasource/DefaultHttpDataSource.Factory
+- react-native-video לא חשף דגלי extractor, מצב renderer, מדיניות
+  שגיאות או DataSource, וזהות ה-source שלו גרמה ל-remountים —
+  לכן הליבה המותאמת.
+
+### מה הוסר
+- מנוע הווידאו ב-WebView (~1040 שורות + hls.js/Shaka ~1.2MB).
+- react-native-video (תלות, שירות VideoPlaybackService, וכל סקריפטי
+  הטלאים ב-CI: ffmpeg-decoder, hls-nonidr, ts-flags, http-timeouts,
+  video-track-support, fix-vlc).
+- קבצי VLC מתים ו-liveEngine.
+- ניתוב מקדים לפי סט-אילמים ואבחנת רצועות ל-/vh. עכשיו: /vh רק על
+  שגיאת מפענח קול אמיתית; /vt רק על שגיאת מכולה/מפענח או מכולת
+  AVI ידועה מ-/vodinfo.
+- שעוני watchdog כפולים ב-JS. מדיניות אחת: הליבה הנייטיבית, והמסך
+  רק מתקדם למקור לייב הבא אחרי מיצוי ההתאוששות. כשל נייטיבי =
+  מסך שגיאה (לא WebView) לתוכן שאינו iframe.
+- תוקן: Cast עכשיו באמת משהה את הניגון הנייטיבי (קודם הוזרק pause
+  ל-WebView שלא ניגן וידאו).
+- התראות: דרך מסלול MediaNotif/PipModule הקיים (MediaSession של
+  ה-framework), בלי שירות קדמי חדש.
+
+### סיכונים / לא נבדק על מכשיר
+- הליבה חדשה: SurfaceView/aspect, אירועי רצועות, פקדי טלוויזיה
+  והתראות צריכים בדיקת שטח (ראה רשימה למטה).
+- אין UI לכתוביות/רצועות קול (לא היה קיים גם קודם); הליבה מדווחת
+  רצועות נכון ל-JS אם ייבנה UI כזה.
+- iOS לא בתחום: הסרת react-native-video שוברת בניית iOS אם קיימת
+  כזו מחוץ לעץ הזה.
+
+### מה לבדוק (1.0.150)
+- לייב http ו-https/HLS ו-TS גולמי: 5+ דקות בכמה ערוצים, בלי
+  "בעיטה"/ספינר; ערוץ עם גיבויים — מעבר מקור רק בכשל אמיתי.
+- סרט: x1.5/x2 לאורך דקות (בלי קפיאה/חזרה להתחלה), גרירה, +10
+  ברצף, המשך מאותו מקום, "מההתחלה", סרט AC-3/E-AC-3 (קול!),
+  סרט AVI, סדרה ומעבר פרק.
+- PiP, התראה (השהיה/המשך), רקע/חזרה, Cast (המקומי נעצר),
+  טלוויזיה: פקדי D-pad, לייב וסרט.

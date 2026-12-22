@@ -88,18 +88,15 @@ t('המחווה לא נתפסת בלי אורך — גם הקשה בודדת א�
 t('הפס עומם כשאין לאן לגרור',
   /!\(dur > 0\) && styles\.progwrapOff/.test(np) && /progwrapOff: \{opacity/.test(np));
 
-console.log('\n4. נגן ה-WebView היה מוגן כל הזמן — זו האסימטריה שיצרה את הבאג');
+console.log('\n4. [ZV_PLAYER_CORE] אין מנוע WebView');
 const ps = read('src/screens/PlayerScreen.js');
-t('doSeek ב-HTML בודק אורך לפני דילוג',
-  /var dur=usableDur\(vid\);if\(!dur\)return;/.test(ps),
-  'אם השורה הזאת השתנתה, שני הנגנים כבר לא מתנהגים זהה');
+t('אין doSeek/usableDur ב-HTML', !/usableDur|doSeek/.test(ps));
 
 console.log('\n5. [PLAYER_DIAG] החלונית נדלקת בטלפון, ולא כתובה קשיח');
 t('debug כבר אינו false קשיח',
   !/debug=\{false\}/.test(code('src/screens/PlayerScreen.js')));
 t('הנגן בטלפון מקבל את ההגדרה', /debug=\{diagOn\}/.test(ps));
-t('ובטלוויזיה היא מצטרפת למסלול תיקון-הקול',
-  /debug=\{diagOn \|\| !!nativeAudio\}/.test(ps));
+t('וגם בטלוויזיה', (ps.match(/debug=\{diagOn\}/g) || []).length >= 2);
 t('ההגדרה נקראת מהאחסון', /getPlayerDiag\(\)\.then\(setDiagOn\)/.test(ps));
 const st = read('src/screens/SettingsScreen.js');
 t('ויש מתג בהגדרות', /setPlayerDiag\(v\)/.test(st) && /אבחון הנגן/.test(st));
@@ -109,27 +106,9 @@ t('כל שורת אבחון נושאת חותמת זמן',
   /\+\$\{dt\}ש \$\{line\}/.test(np), 'בלי זמן אי אפשר לדעת איפה נבלעו השניות');
 t('ורגע הפתיחה נרשם', /note\(`נפתח · אורך/.test(np));
 
-console.log('\n6. [ONE_VOD_CLOCK] שעון אחד לסרט, לא שניים');
-// נמדד מהקלטת המסך של דוד ("איש זאב בלילה צבע"): 0 → 25ש בנייה מחדש →
-// 50ש מעבר נגן. ובאותו טלפון, אותה כתובת בכרום: 3 שניות, 0:00 / 52:37.
-const num = re => { const m = np.match(re); return m ? Number(m[1]) : NaN; };
-const VOD = num(/const VOD_WAIT_MS = (\d+);/);
-const LIVE = num(/const LIVE_WAIT_MS = (\d+);/);
-t('שומר-הזמן של הסרט כבר לא 25 שניות', VOD !== 25000, `VOD_WAIT_MS=${VOD}`);
-t('והוא לכל היותר 15 שניות', VOD > 0 && VOD <= 15000, `VOD_WAIT_MS=${VOD}`);
-// לא קצר מדי: קובץ אמיתי שמתחיל לאט לא אמור להיקטע.
-t('ולא פחות מ-8 שניות', VOD >= 8000, `VOD_WAIT_MS=${VOD}`);
-t('שידור חי לא נגעו בו', LIVE === 12000, `LIVE_WAIT_MS=${LIVE}`);
-t('אין יותר ניסיון שני זהה בסרט',
-  !/vodRetried/.test(np), 'vodRetried עדיין קיים — כלומר הניסיון הכפול חזר');
-t('הסרט מגיע למדרגה "מוותר" כבר בפעם הראשונה',
-  /const second = isLive \? liveRetried\.current : true;/.test(np));
-t('"מנסה שוב…" מוצג רק בשידור חי',
-  /second && isLive \? 'מנסה שוב…'/.test(np),
-  'בסרט אין ניסיון שני, ולכן ההודעה הזאת הייתה שקר');
-// שתי המדרגות יחד חייבות להישאר קצרות ממה שנמדד בשטח (50 שניות).
-t('הזמן עד המנוע הבא ירד לפחות פי שלושה', VOD * 1 <= 50000 / 3,
-  `${VOD}ms מול 50000ms שנמדדו`);
+console.log('\n6. [ZV_PLAYER_CORE] אין שעוני JS');
+t('אין VOD_WAIT_MS/LIVE_WAIT_MS', !/VOD_WAIT_MS|LIVE_WAIT_MS/.test(np));
+t('התאוששות בנייטיב בלבד', /No JS watchdog/.test(np));
 
 console.log(`\n${pass} עברו, ${fail} נכשלו\n`);
 process.exit(fail ? 1 : 0);

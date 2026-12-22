@@ -48,7 +48,7 @@ t('הניגון רץ → הכתובת מחכה בצד ולא מחליפה כלו
   /if \(\(progressRef\.current\.position \|\| 0\) > EARLY_END_MOVED_S\) \{\n\s*pendingVtRef\.current = d\.url;\n\s*return;\n\s*\}/.test(ps),
   'בלי זה כל AVI בקטלוג נקטע באמצע');
 t('לפני שהניגון התחיל — מעבר מיידי כמו קודם',
-  /pendingVtRef\.current = d\.url;\n\s*return;\n\s*\}\n\s*setNativeAudio\(null\);\n\s*setVtFix\(\{src: d\.url, at: VT_AT\}\);/.test(ps),
+  /pendingVtRef\.current = d\.url;[\s\S]{0,200}?setVtFix\(\{src: d\.url, at: VT_AT\}\);/.test(ps),
   'הניתוב המונע נשאר למקרה שבגללו הוא נבנה');
 t('הכתובת מתאפסת בכל פריט חדש',
   /if \(!info\) return;\n\s*pendingVtRef\.current = null;/.test(ps));
@@ -60,10 +60,10 @@ t('האורך האמיתי מנצח את זה של הנגן',
 t('פער קטן אינו "נקטע"',
   /if \(!real \|\| real - \(position \|\| 0\) <= EARLY_END_GAP_S\) return false;/.test(ps),
   'סרט שנגמר באמת לא אמור לגרור המרה');
-t('ההמרה נורית פעם אחת', /pendingVtRef\.current = null;\n\s*setNativeAudio\(null\);/.test(ps));
-t('שני הנגנים מחוברים לחילוץ',
-  (ps.match(/if \(rescueEarlyEnd\(\)\) return;/g) || []).length === 2,
-  'הטלפון והטלוויזיה — אותו באג בשניהם');
+t('ההמרה נורית פעם אחת', /pendingVtRef\.current = null;\n\s*setVtFix/.test(ps));
+t('שני הנגנים מחוברים לחילוץ דרך handleEnd משותף',
+  /if \(rescueEarlyEnd\(\)\) return;/.test(ps)
+  && (ps.match(/onEnd=\{handleEnd\}/g) || []).length === 2);
 
 // הרצה אמיתית של ההחלטה, על המספרים שבקוד.
 {

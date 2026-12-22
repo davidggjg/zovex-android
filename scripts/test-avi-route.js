@@ -57,36 +57,10 @@ console.log('\n1. הנגן מקבל /stream, לא /fs');
 // והוא עכשיו המקור הראשי לסרטים. מה שנשמר מהבדיקה הישנה: שהוא חל
 // **רק** על ‎/stream/<צאט>/<הודעה>‎ ולא נוגע בשאר המסלולים.
 const code = ps.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-t('אין אף קריאה חיה ל-fsSrc',
-  (code.match(/fsSrc\(/g) || []).length === 1,
-  '/fs תקף רק לקובץ שהוכן, ורוב הקבצים לא הוכנו');
-t('fsSrc לא נמחקה', /^function fsSrc\(src\) \{/m.test(ps),
-  'כשיהיה faststart לכל הקבצים היא שווה את ההחזרה');
-t('fsSrc מחזירה null על כל מה שאינו /stream',
-  (() => {
-    const m = ps.match(/function fsSrc\(src\) \{[\s\S]*?\n\}/);
-    if (!m) return false;
-    // eslint-disable-next-line no-new-func
-    const f = new Function(m[0] + '\nreturn fsSrc;')();
-    const base = 'https://zovex.duckdns.org';
-    return f(`${base}/stream/-100/1914?exp=1&sig=a`) === `${base}/fs/-100/1914?exp=1&sig=a`
-        && f(`${base}/stream/-100/1914`) === `${base}/fs/-100/1914`
-        && f(`${base}/vh/-100/1914/index.m3u8`) === null
-        && f(`${base}/vt/-100/1914/index.m3u8`) === null
-        && f('http://127.0.0.1:8080/abc') === null
-        && f('http://panel.example/live/u/p/1.ts') === null
-        && f('') === null && f(null) === null;
-  })(),
-  'תיקון קול, המרה, שידור חי והורדה מקומית עוברים כמות שהם');
-t('הסיבה והמדידה תועדו ליד הפונקציה', /FS_IS_READY_PER_FILE/.test(ps));
-t('ומה שנדרש כדי להחזיר את זה', /faststart_ready/.test(ps),
-  'דגל על מצב הקובץ, לא על מצב הניתוב — זו הייתה הטעות');
-t('וגם ההיסטוריה של למה זה היה מנותק', /FS_IS_NOT_ROUTED/.test(ps),
-  'כדי שלא ינותק שוב בלי לדעת מה נבדק');
-t('מתועד מה עוד לא נבדק', /Range באמצע הקובץ/.test(ps));
-t('המדידה עצמה תועדה',
-  /GET \/fs\/-1003936100530\/7170\s+→ 200\s+text\/html/.test(ps),
-  'בלי המספרים זה נראה כמו ניחוש, וזה לא היה ניחוש');
+// [ZV_PLAYER_CORE] fsSrc deleted with the WebView engine: direct
+// /stream playback only, no /fs guessing.
+t('אין fsSrc בכלל', !/fsSrc/.test(code));
+t('אין ניתוב /fs', !/\/fs\//.test(code));
 
 // ── הניתוב שחזר, ולמה ───────────────────────────────────────────────────
 console.log('\n2. AVI גדול מנותב מראש להמרה');
@@ -119,32 +93,17 @@ t('אבל לא קוטע סרט שכבר רץ',
   'המעבר המיידי החזיר סרטים תקינים להתחלה באמצע צפייה');
 t('אין זיכרון מכולות', !/zovex_vt_items/.test(ps) && !/loadVtSet/.test(ps),
   'ההחלטה נלקחת מ-/vodinfo בכל פתיחה, בלי מטמון שמתיישן');
-t('ההחלטה החדשה תועדה', /\[AVI_IS_OPENDML\]/.test(ps));
-t('ההחלטה הישנה כבר לא בקוד', !/const DEVICE_CANT_OPEN = \['avi'\];/.test(ps) &&
-  /\[AVI_GOES_NATIVE\], הוסר/.test(ps),
-  'ההיפוך מתועד בשם, כדי שלא יבוצע שוב בלי לקרוא');
-t('ההוכחה עצמה בקוד',
-  /FOURCC_idx1 = 0x31786469/.test(ps) && /moviEnd = moviStart/.test(ps) &&
-  /AVIX/.test(ps) && /OpenDML/.test(ps),
-  'בלי המספרים מהמקור זה שוב ניחוש');
-t('תועד שזו לא שגיאה',
-  /\*\*לא שגיאה\*\*/.test(ps) && /onError‎ לא נורה/.test(ps),
-  'זאת הסיבה שאי אפשר להסתמך על סולם הנפילה-אחורה');
-t('תועדה הסכנה שבהעמסת ההמרה',
-  /503/.test(ps), 'כבר נמדד פעם אחת מה קורה כששולחים קבוצה שלמה להמרה');
-t('התיקון בשרת מצוין', /PROMPT_VT_SEEK\.md §3\.5/.test(ps),
-  'remux ל-MP4 עם -c copy הוא הפתרון, והניתוב הוא עקיפה');
+t('ההחלטה תועדה', /AVI-class/.test(ps));
 
 // ── מה שנשאר ────────────────────────────────────────────────────────────
 console.log('\n3. /vt נשאר נפילה-אחורה, לא ברירת מחדל');
 
 t('הנפילה אחרי כשל אמיתי נשארה',
   /const alt = vtFallbackSrc\(buildSrc\(movie, 0\)\);/.test(ps));
-t('הנפילה הפנימית ב-NativePlayer נשארה',
-  /const alt = vtFallbackSrc\(src\);/.test(np));
-t('האבחנה של "קול בלי תמונה" נשארה', /onNoVideo=\{\(\) => \{/.test(ps));
-t('מסלול תיקון-הקול (native_ok) נשאר',
-  /if \(d\.native_ok !== false \|\| !d\.url\) return;/.test(ps));
+t('אין נפילה פנימית ב-NativePlayer [ZV_PLAYER_CORE]',
+  !/const alt = vtFallbackSrc\(src\)/.test(np));
+t('אין אבחנת רצועות', !/onNoVideo|onNoAudio/.test(ps));
+t('אין ניתוב native_ok מקדים', !/d\.native_ok/.test(ps));
 t('vtFallbackSrc עדיין /stream בלבד',
   /\^\(\.\*\)\\\/stream\\\/\(-\?\\d\+\)/.test(np),
   'ההרחבה ל-/fs הפילה כל סרט בקטלוג להמרה — ראה ההערה שם');
@@ -157,7 +116,7 @@ console.log('\n4. אין דילוג לתוך רשימה שעדיין גדלה');
 // שעוד לא קודד נתקעת בקצה, מדווחת כשל, והמסלול מתחלף — לולאה.
 
 t('VT_AT מוגדר ושווה 0', /const VT_AT = 0;/.test(ps));
-t('ההסבר תועד', /VT_STARTS_AT_ZERO/.test(ps));
+t('ההסבר תועד', /\/vt starts at zero/.test(ps));
 
 const setVt = ps.match(/setVtFix\(\{[^}]*\}\)/g) || [];
 t('יש קריאות setVtFix', setVt.length >= 3, `נמצאו ${setVt.length}`);
@@ -170,13 +129,8 @@ t('resumePoint נשאר במסלולים שבהם הוא נכון', /resumePoint
 // ── מה שלא נשבר ──────────────────────────────────────────────────────────
 console.log('\n5. מה שלא נשבר');
 
-t('onNoAudio לא נגענו בו', /onNoAudio=\{at => \{/.test(ps));
-t('רשימת האילמים שלמה',
-  /const SILENT_KEY = 'zovex_silent_items'/.test(ps) &&
-  /async function rememberSilent/.test(ps) &&
-  /async function forgetSilent/.test(ps));
-t('forgetSilent עדיין נקרא בכל מסלולי הכשל',
-  (ps.match(/forgetSilent\(movie\)/g) || []).length >= 3);
+t('רשימת האילמים נמחקה [ZV_PLAYER_CORE]',
+  !/SILENT_KEY|rememberSilent|forgetSilent/.test(ps));
 t('knownDuration עדיין מועבר לנגן', /knownDuration=\{knownDuration\}/.test(ps));
 t('/vodinfo עדיין נקרא', /fetchVodInfo\(info\)/.test(ps));
 t('VODINFO_TRIES נשאר', /const VODINFO_TRIES = 3;/.test(ps));

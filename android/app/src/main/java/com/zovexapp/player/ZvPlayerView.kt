@@ -1,0 +1,725 @@
+package com.zovexapp.player
+
+import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.SurfaceView
+import android.widget.FrameLayout
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableArray
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.network.OkHttpClientProvider
+import com.facebook.react.uimanager.events.RCTEventEmitter
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+
+/**
+ * [ZV_PLAYER_CORE] One native player core for live + VOD (1.0.150 rebuild).
+ *
+ * Replaces react-native-video + the WebView video engine + every JS
+ * watchdog. The configuration is the proven one from the standalone
+ * "נגן לייב" player and the IPTV app, plus Media3 documented best
+ * practice (see PLAYER-FIXES.md for citations):
+ *
+ *  - Explicit DefaultLoadControl. Live 50/50/2.5/5s with
+ *    prioritizeTimeOverSizeThresholds; VOD 50/90/2.5/5s with a 60s
+ *    back-buffer retained from keyframe. No LoadControl fixes a
+ *    throughput-limited relay at 2x — direct playback is the fix, which
+ *    is why JS no longer routes healthy movies through /vh.
+ *  - EXTENSION_RENDERER_MODE_ON (never PREFER: PREFER software-decoded
+ *    all audio and froze at 2x) + decoder fallback + float output off
+ *    (Sonic time-stretch at 2x).
+ *  - TS extractor flags FLAG_ALLOW_NON_IDR_KEYFRAMES |
+ *    FLAG_DETECT_ACCESS_UNITS unconditionally (progressive and HLS),
+ *    timestampSearchBytes 338400. These used to be CI patches against
+ *    node_modules; now they are first-class code.
+ *  - Explicit mimeType when the JS side knows the type; suffix
+ *    inference otherwise. LiveConfiguration only for HLS (progressive
+ *    TS has no live window), target offset 15s, live speed adjustment
+ *    disabled (1.0/1.0) — live is locked to 1x.
+ *  - Stock DefaultLoadErrorHandlingPolicy (not flattened with an
+ *    explicit retry count). App-level recovery is bounded, on the
+ *    SAME player instance, never a remount: live ENDED/error replays
+ *    the same item up to 5x every 3s, counter reset on READY;
+ *    behind-live-window seeks to the default position and prepares;
+ *    VOD transient errors retry 3x (2/4/8s) resuming position+rate.
+ *    Parse/decoder errors are emitted immediately so JS can route to
+ *    /vh (audio decoder) or /vt (container) exactly once.
+ *  - HTTP through the app OkHttp client (preserves the zv-auth
+ *    interceptor, which only signs protected API paths — stream URLs
+ *    carry their own signature), cloned with real timeouts
+ *    (connect 15s, read 15s live / 20s VOD), cross-protocol redirects
+ *    allowed, explicit User-Agent, cleartext permitted by manifest.
+ *  - Plain SurfaceView, FIT (contain) by default, never resized by
+ *    JS; aspect comes from the video size.
+ */
+class ZvPlayerView(context: Context) : FrameLayout(context) {
+
+    private val surface = SurfaceView(context)
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var player: ExoPlayer? = null
+    private var playerIsLive: Boolean? = null
+
+    // Props (applied in applyProps, after the whole transaction, so
+    // prop order from JS never matters).
+    private var sourceUri: String? = null
+    private var sourceType: String? = null
+    private var sourceHeaders: Map<String, String> = emptyMap()
+    private var sourceKey: String? = null
+    private var isLive = false
+    private var pausedProp = false
+    private var rateProp = 1.0f
+    private var volumeProp = 1.0f
+    private var resizeMode = "contain"
+    private var progressIntervalMs = 500L
+    private var metaTitle: String? = null
+    private var metaSubtitle: String? = null
+    private var metaPoster: String? = null
+    var showNotificationControls = false
+    var playInBackground = false
+
+    private var loadedKey: String? = null
+    private var loadEmitted = false
+    private var firstFrameEmitted = false
+    private var buffering = false
+    private var seeking = false
+    private var videoAspect = 0f
+    private var released = false
+
+    // Bounded same-instance recovery.
+    private var retryCount = 0
+    private var generation = 0
+    private var pendingRetry: Runnable? = null
+
+    private val progressTick = object : Runnable {
+        override fun run() {
+            emitProgress()
+            handler.postDelayed(this, max(100L, progressIntervalMs))
+        }
+    }
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    // ── props ────────────────────────────────────────────────────────
+
+    fun setSource(map: ReadableMap?) {
+        if (map == null) {
+            sourceUri = null; sourceType = null; sourceHeaders = emptyMap()
+            return
+        }
+        sourceUri = if (map.hasKey("uri") && !map.isNull("uri")) map.getString("uri") else null
+        sourceType = if (map.hasKey("type") && !map.isNull("type")) map.getString("type") else null
+        val headers = mutableMapOf<String, String>()
+        if (map.hasKey("headers") && !map.isNull("headers")) {
+            val h = map.getMap("headers")
+            if (h != null) {
+                val it = h.keySetIterator()
+                while (it.hasNextKey()) {
+                    val k = it.nextKey()
+                    h.getString(k)?.let { v -> headers[k] = v }
+                }
+            }
+        }
+        sourceHeaders = headers
+    }
+
+    fun setIsLive(v: Boolean) { isLive = v }
+    fun setPausedProp(v: Boolean) { pausedProp = v }
+    fun setRateProp(v: Double) { rateProp = v.toFloat() }
+    fun setVolumeProp(v: Double) { volumeProp = v.toFloat().coerceIn(0f, 1f) }
+    fun setResizeMode(v: String?) { resizeMode = v ?: "contain"; requestLayout() }
+    fun setProgressInterval(v: Double) { progressIntervalMs = v.toLong().coerceAtLeast(100L) }
+
+    fun setMetadata(map: ReadableMap?) {
+        if (map == null) return
+        metaTitle = if (map.hasKey("title")) map.getString("title") else metaTitle
+        metaSubtitle = if (map.hasKey("subtitle")) map.getString("subtitle") else metaSubtitle
+        metaPoster = if (map.hasKey("imageUri")) map.getString("imageUri") else metaPoster
+    }
+
+    /** Called by the manager after each prop transaction. */
+    fun applyProps() {
+        if (released) return
+        val key = listOf(sourceUri ?: "", sourceType ?: "",
+            sourceHeaders.toSortedMap().toString(), isLive.toString()).joinToString("|")
+        if (key != loadedKey) {
+            loadedKey = key
+            loadSource()
+        }
+        val p = player ?: return
+        p.volume = volumeProp
+        applyRate()
+        p.playWhenReady = !pausedProp
+    }
+
+    // ── commands ─────────────────────────────────────────────────────
+
+    fun seekTo(seconds: Double) {
+        val p = player ?: return
+        if (isLive) return
+        seeking = true
+        emitPlaybackState()
+        p.seekTo((seconds * 1000).toLong().coerceAtLeast(0L))
+    }
+
+    fun setPaused(v: Boolean) {
+        pausedProp = v
+        player?.playWhenReady = !v
+    }
+
+    fun setRate(v: Double) {
+        rateProp = v.toFloat()
+        applyRate()
+    }
+
+    private fun applyRate() {
+        val p = player ?: return
+        // Live is locked to 1x; VOD rate changes happen on the same
+        // instance, pitch 1.0, never a seek or rebuild.
+        p.setPlaybackSpeed(if (isLive) 1.0f else rateProp.coerceIn(0.25f, 2.0f))
+    }
+
+    // ── player construction ──────────────────────────────────────────
+
+    private fun ensurePlayer(): ExoPlayer {
+        val existing = player
+        if (existing != null && playerIsLive == isLive) return existing
+        existing?.let { it.removeListener(listener); it.release() }
+
+        val renderers = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .setEnableAudioFloatOutput(false)
+
+        val loadControl = if (isLive) {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(50_000, 50_000, 2_500, 5_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(50_000, 90_000, 2_500, 5_000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBackBuffer(60_000, true)
+                .build()
+        }
+
+        val p = ExoPlayer.Builder(context, renderers)
+            .setLoadControl(loadControl)
+            .setTrackSelector(DefaultTrackSelector(context))
+            .build()
+        p.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ true,
+        )
+        p.setHandleAudioBecomingNoisy(true)
+        p.setWakeMode(C.WAKE_MODE_NETWORK)
+        p.setVideoSurfaceView(surface)
+        p.addListener(listener)
+        player = p
+        playerIsLive = isLive
+        return p
+    }
+
+    private fun mimeFor(type: String?, uri: String): String? = when (type?.lowercase()) {
+        "m3u8", "hls" -> MimeTypes.APPLICATION_M3U8
+        "mpd", "dash" -> MimeTypes.APPLICATION_MPD
+        "ism", "smoothstreaming" -> MimeTypes.APPLICATION_SS
+        "mp4" -> MimeTypes.VIDEO_MP4
+        "ts" -> MimeTypes.VIDEO_MP2T
+        else -> when {
+            uri.contains(".m3u8", true) -> MimeTypes.APPLICATION_M3U8
+            uri.contains(".mpd", true) -> MimeTypes.APPLICATION_MPD
+            uri.startsWith("rtsp://", true) -> null
+            else -> null // progressive: extractors sniff the container
+        }
+    }
+
+    private fun dataSourceFactory(): DataSource.Factory {
+        val ua = sourceHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", true) }?.value
+            ?: "ZOVEX/1.0.150"
+        val props = sourceHeaders.filterKeys { !it.equals("User-Agent", true) }
+        val readMs = if (isLive) 15_000 else 20_000
+        val http: DataSource.Factory = try {
+            val client = OkHttpClientProvider.getOkHttpClient().newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true) // cross-protocol redirects
+                .build()
+            OkHttpDataSource.Factory(client)
+                .setUserAgent(ua)
+                .setDefaultRequestProperties(props)
+        } catch (_: Throwable) {
+            DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(readMs)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(props)
+        }
+        return DefaultDataSource.Factory(context, http)
+    }
+
+    private fun buildMediaSource(uri: String): MediaSource {
+        val mime = mimeFor(sourceType, uri)
+        val itemBuilder = MediaItem.Builder()
+            .setUri(Uri.parse(uri))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(metaTitle)
+                    .setSubtitle(metaSubtitle)
+                    .setArtworkUri(metaPoster?.let { Uri.parse(it) })
+                    .build()
+            )
+        if (mime != null) itemBuilder.setMimeType(mime)
+        if (isLive && mime == MimeTypes.APPLICATION_M3U8) {
+            itemBuilder.setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(15_000)
+                    .setMinPlaybackSpeed(1.0f)
+                    .setMaxPlaybackSpeed(1.0f)
+                    .build()
+            )
+        }
+        val item = itemBuilder.build()
+        val policy = DefaultLoadErrorHandlingPolicy()
+        val tsFlags = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        return when {
+            uri.startsWith("rtsp://", true) ->
+                RtspMediaSource.Factory()
+                    .setUserAgent(sourceHeaders.entries
+                        .firstOrNull { it.key.equals("User-Agent", true) }?.value
+                        ?: "ZOVEX/1.0.150")
+                    .setTimeoutMs(15_000)
+                    .setLoadErrorHandlingPolicy(policy)
+                    .createMediaSource(item)
+            mime == MimeTypes.APPLICATION_M3U8 ->
+                HlsMediaSource.Factory(dataSourceFactory())
+                    .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, true))
+                    .setLoadErrorHandlingPolicy(policy)
+                    .createMediaSource(item)
+            mime == MimeTypes.APPLICATION_MPD ->
+                DashMediaSource.Factory(dataSourceFactory())
+                    .setLoadErrorHandlingPolicy(policy)
+                    .createMediaSource(item)
+            else -> {
+                val extractors = DefaultExtractorsFactory()
+                    .setTsExtractorFlags(tsFlags)
+                    .setTsExtractorTimestampSearchBytes(338_400)
+                ProgressiveMediaSource.Factory(dataSourceFactory(), extractors)
+                    .setLoadErrorHandlingPolicy(policy)
+                    .createMediaSource(item)
+            }
+        }
+    }
+
+    private fun loadSource(resumePositionMs: Long = 0L) {
+        cancelRetry()
+        generation++
+        retryCount = 0
+        loadEmitted = false
+        firstFrameEmitted = false
+        val uri = sourceUri
+        val p = ensurePlayer()
+        if (uri.isNullOrEmpty()) {
+            p.stop(); p.clearMediaItems()
+            return
+        }
+        val source = buildMediaSource(uri)
+        if (!isLive && resumePositionMs > 0) {
+            p.setMediaSource(source, resumePositionMs)
+        } else {
+            p.setMediaSource(source)
+        }
+        p.prepare()
+        applyRate()
+        p.volume = volumeProp
+        p.playWhenReady = !pausedProp
+        startProgressTicker()
+    }
+
+    // ── recovery (same instance, bounded, no remount) ────────────────
+
+    private fun cancelRetry() {
+        pendingRetry?.let { handler.removeCallbacks(it) }
+        pendingRetry = null
+    }
+
+    private fun scheduleRetry(delayMs: Long, action: () -> Unit) {
+        cancelRetry()
+        val gen = generation
+        val r = Runnable {
+            pendingRetry = null
+            if (released || gen != generation) return@Runnable
+            action()
+        }
+        pendingRetry = r
+        handler.postDelayed(r, delayMs)
+    }
+
+    private fun isTransientError(e: PlaybackException): Boolean {
+        val code = e.errorCode
+        if (code == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return true
+        if (code == PlaybackException.ERROR_CODE_TIMEOUT) return true
+        if (code < 2000 || code >= 3000) return false
+        // Hard IO: wrong content type / no permission / cleartext —
+        // the same request fails the same way.
+        if (code == 2003 || code == 2006 || code == 2007) return false
+        // HTTP 4xx (except 408/429) never heals.
+        val msg = e.cause?.message ?: e.message ?: ""
+        val status = Regex("Response code:\\s*(\\d{3})").find(msg)
+            ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (status in 400..499 && status != 408 && status != 429) return false
+        return true
+    }
+
+    private fun handleError(e: PlaybackException) {
+        val p = player ?: return
+        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            if (retryCount < 5) {
+                retryCount++
+                scheduleRetry(0) { p.seekToDefaultPosition(); p.prepare() }
+                return
+            }
+            emitError(e); return
+        }
+        if (!isTransientError(e)) {
+            // Parse/decoder/container: JS routes once (/vh, /vt,
+            // variant, next live source). Retrying here only delays it.
+            emitError(e); return
+        }
+        if (isLive) {
+            if (retryCount < 5) {
+                retryCount++
+                val pos = 0L
+                scheduleRetry(3_000) {
+                    // Reconnect the same item on the same instance.
+                    val uri = sourceUri ?: return@scheduleRetry
+                    p.setMediaSource(buildMediaSource(uri))
+                    p.prepare()
+                    p.playWhenReady = !pausedProp
+                    @Suppress("UNUSED_EXPRESSION") pos
+                }
+                return
+            }
+        } else {
+            if (retryCount < 3) {
+                val delays = longArrayOf(2_000, 4_000, 8_000)
+                val delay = delays[retryCount]
+                retryCount++
+                val resumeMs = max(0L, p.currentPosition)
+                scheduleRetry(delay) {
+                    val uri = sourceUri ?: return@scheduleRetry
+                    p.setMediaSource(buildMediaSource(uri), resumeMs)
+                    p.prepare()
+                    applyRate()
+                    p.playWhenReady = !pausedProp
+                }
+                return
+            }
+        }
+        emitError(e)
+    }
+
+    private fun handleEnded() {
+        val p = player ?: return
+        if (!isLive) {
+            emit("topZvEnd", Arguments.createMap())
+            return
+        }
+        // Progressive TS providers close the HTTP response every few
+        // seconds; ENDED on live is a reconnect, not an ending.
+        if (retryCount < 5) {
+            retryCount++
+            scheduleRetry(3_000) {
+                val uri = sourceUri ?: return@scheduleRetry
+                p.setMediaSource(buildMediaSource(uri))
+                p.prepare()
+                p.playWhenReady = !pausedProp
+            }
+        } else {
+            val map = Arguments.createMap()
+            val err = Arguments.createMap()
+            err.putInt("errorCode", PlaybackException.ERROR_CODE_UNSPECIFIED)
+        err.putString("errorString", "ERROR_CODE_UNSPECIFIED live stream ended")
+            map.putMap("error", err)
+            emit("topZvError", map)
+        }
+    }
+
+    // ── listener ─────────────────────────────────────────────────────
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            val nowBuffering = state == Player.STATE_BUFFERING
+            if (nowBuffering != buffering) {
+                buffering = nowBuffering
+                val m = Arguments.createMap()
+                m.putBoolean("isBuffering", buffering)
+                emit("topZvBuffer", m)
+            }
+            when (state) {
+                Player.STATE_READY -> {
+                    retryCount = 0
+                    seeking = false
+                    if (!loadEmitted) {
+                        loadEmitted = true
+                        emitLoad()
+                    }
+                    emitProgress()
+                }
+                Player.STATE_ENDED -> handleEnded()
+            }
+            emitPlaybackState()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            emitPlaybackState()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            handleError(error)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            emitTracks()
+            if (loadEmitted) emitLoadTracksOnly()
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.height > 0) {
+                val w = videoSize.width * videoSize.pixelWidthHeightRatio
+                videoAspect = w / videoSize.height
+                requestLayout()
+            }
+        }
+
+        override fun onRenderedFirstFrame() {
+            if (!firstFrameEmitted) {
+                firstFrameEmitted = true
+                emit("topZvReadyForDisplay", Arguments.createMap())
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                seeking = false
+                val m = Arguments.createMap()
+                m.putDouble("currentTime", newPosition.positionMs / 1000.0)
+                m.putDouble("seekTime", newPosition.positionMs / 1000.0)
+                emit("topZvSeek", m)
+                emitPlaybackState()
+            }
+        }
+    }
+
+    // ── events ───────────────────────────────────────────────────────
+
+    private fun emit(name: String, map: WritableMap) {
+        if (released) return
+        val reactContext = context as? ReactContext ?: return
+        try {
+            reactContext.getJSModule(RCTEventEmitter::class.java)
+                .receiveEvent(id, name, map)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun durationSec(): Double {
+        val d = player?.duration ?: C.TIME_UNSET
+        return if (d == C.TIME_UNSET || d < 0) 0.0 else d / 1000.0
+    }
+
+    private fun trackArray(type: Int): WritableArray {
+        val out = Arguments.createArray()
+        val p = player ?: return out
+        var index = 0
+        for (group in p.currentTracks.groups) {
+            if (group.type != type) continue
+            for (i in 0 until group.length) {
+                val f = group.getTrackFormat(i)
+                val m = Arguments.createMap()
+                m.putInt("index", index++)
+                m.putString("type", f.codecs ?: f.sampleMimeType ?: "")
+                m.putString("codecs", f.codecs ?: "")
+                m.putString("language", f.language ?: "")
+                m.putString("title", f.label ?: "")
+                m.putBoolean("selected", group.isTrackSelected(i))
+                m.putBoolean("supported",
+                    group.getTrackSupport(i) == C.FORMAT_HANDLED)
+                if (f.width > 0) m.putInt("width", f.width)
+                if (f.height > 0) m.putInt("height", f.height)
+                if (f.bitrate > 0) m.putInt("bitrate", f.bitrate)
+                if (f.channelCount > 0) m.putInt("channelCount", f.channelCount)
+                if (f.sampleRate > 0) m.putInt("sampleRate", f.sampleRate)
+                out.pushMap(m)
+            }
+        }
+        return out
+    }
+
+    private fun emitLoad() {
+        val m = Arguments.createMap()
+        m.putDouble("duration", durationSec())
+        m.putDouble("currentTime", (player?.currentPosition ?: 0L) / 1000.0)
+        m.putArray("audioTracks", trackArray(C.TRACK_TYPE_AUDIO))
+        m.putArray("videoTracks", trackArray(C.TRACK_TYPE_VIDEO))
+        m.putArray("textTracks", trackArray(C.TRACK_TYPE_TEXT))
+        val size = Arguments.createMap()
+        val vs = player?.videoSize
+        size.putInt("width", vs?.width ?: 0)
+        size.putInt("height", vs?.height ?: 0)
+        size.putString("orientation",
+            if ((vs?.width ?: 0) >= (vs?.height ?: 0)) "landscape" else "portrait")
+        m.putMap("naturalSize", size)
+        emit("topZvLoad", m)
+    }
+
+    private fun emitLoadTracksOnly() {
+        // Keep JS track lists fresh without re-firing onLoad (which
+        // would re-seek). onAudioTracks/onVideoTracks carry updates.
+    }
+
+    private fun emitTracks() {
+        val a = Arguments.createMap()
+        a.putArray("audioTracks", trackArray(C.TRACK_TYPE_AUDIO))
+        emit("topZvAudioTracks", a)
+        val v = Arguments.createMap()
+        v.putArray("videoTracks", trackArray(C.TRACK_TYPE_VIDEO))
+        emit("topZvVideoTracks", v)
+        val t = Arguments.createMap()
+        t.putArray("textTracks", trackArray(C.TRACK_TYPE_TEXT))
+        emit("topZvTextTracks", t)
+    }
+
+    private fun emitProgress() {
+        val p = player ?: return
+        if (released) return
+        val m = Arguments.createMap()
+        m.putDouble("currentTime", max(0L, p.currentPosition) / 1000.0)
+        m.putDouble("playableDuration", max(0L, p.bufferedPosition) / 1000.0)
+        m.putDouble("seekableDuration", durationSec())
+        emit("topZvProgress", m)
+    }
+
+    private fun emitPlaybackState() {
+        val p = player ?: return
+        val m = Arguments.createMap()
+        m.putBoolean("isPlaying", p.isPlaying)
+        m.putBoolean("isSeeking", seeking)
+        emit("topZvPlaybackStateChanged", m)
+    }
+
+    private fun emitError(e: PlaybackException) {
+        val map = Arguments.createMap()
+        val err = Arguments.createMap()
+        err.putInt("errorCode", e.errorCode)
+        // Never leak a stream URL (credentials ride in them) into JS
+        // logs or the error screen.
+        val raw = "${e.errorCodeName} ${e.cause?.message ?: e.message ?: ""}"
+        val cause = e.cause
+        if (cause is MediaCodecDecoderException) {
+            cause.codecInfo?.mimeType?.let { err.putString("mimeType", it) }
+        }
+        err.putString("errorString",
+            raw.replace(Regex("(https?|rtsp)://\\S+"), "<url>").take(300))
+        map.putMap("error", err)
+        emit("topZvError", map)
+    }
+
+    private fun startProgressTicker() {
+        handler.removeCallbacks(progressTick)
+        handler.postDelayed(progressTick, max(100L, progressIntervalMs))
+    }
+
+    // ── layout: SurfaceView FIT, never resized by JS ─────────────────
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val h = b - t
+        if (w <= 0 || h <= 0) return
+        if (videoAspect <= 0f || resizeMode == "stretch") {
+            surface.layout(0, 0, w, h)
+            return
+        }
+        val viewAspect = w.toFloat() / h.toFloat()
+        val sw: Int
+        val sh: Int
+        if (resizeMode == "cover") {
+            if (viewAspect > videoAspect) { sw = w; sh = (w / videoAspect).toInt() }
+            else { sh = h; sw = (h * videoAspect).toInt() }
+        } else { // contain
+            if (viewAspect > videoAspect) { sh = h; sw = (h * videoAspect).toInt() }
+            else { sw = w; sh = (w / videoAspect).toInt() }
+        }
+        val left = (w - sw) / 2
+        val top = (h - sh) / 2
+surface.layout(left, top, left + sw, top + sh)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (!playInBackground) {
+            player?.playWhenReady = false
+        }
+    }
+
+    fun release() {
+        released = true
+        generation++
+        cancelRetry()
+        handler.removeCallbacks(progressTick)
+        player?.let {
+            it.removeListener(listener)
+            it.stop()
+            it.clearVideoSurfaceView(surface)
+            it.release()
+        }
+        player = null
+    }
+}
