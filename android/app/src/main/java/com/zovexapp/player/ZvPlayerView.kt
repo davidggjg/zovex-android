@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import android.widget.FrameLayout
 import androidx.media3.common.AudioAttributes
@@ -23,13 +24,16 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -103,6 +107,13 @@ import kotlin.math.max
  *    browser, then ramps up. Pre-READY live errors fail over after
  *    2 retries instead of 5 (the JS variant/next-source/relay chain
  *    is the faster path); post-READY recovery is unchanged.
+ *  - [FIELD_CODED_LIVE] (1.0.156) Channels that send each picture as
+ *    two H.264 fields behind access unit delimiters were torn into
+ *    pieces by FLAG_DETECT_ACCESS_UNITS: no picture, no error, a
+ *    spinner forever. FieldAwareHlsExtractorFactory reassembles them
+ *    and is inert on every other channel. If such a channel still has
+ *    data but no frame, the hardware decoder cannot do interlaced
+ *    video: rebuild once with Android's software H.264 decoder.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -144,6 +155,25 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private var retryCount = 0
     private var generation = 0
     private var pendingRetry: Runnable? = null
+
+    // [FIELD_CODED_LIVE] Set per loadSource; both stay false on every
+    // channel that is not field-coded.
+    private var fieldCoded = false
+    private var softwareAvc = false
+    private var playerSoftwareAvc = false
+    private var fieldCodedAt = 0L
+    private val fieldCodedWatch = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (released || !fieldCoded || softwareAvc || firstFrameEmitted) return
+            val waited = SystemClock.elapsedRealtime() - fieldCodedAt
+            if (waited >= FIELD_FRAME_WAIT_MS && p.totalBufferedDuration >= FIELD_MIN_BUFFER_MS) {
+                switchToSoftwareAvc()
+                return
+            }
+            handler.postDelayed(this, 1_000)
+        }
+    }
 
     private val progressTick = object : Runnable {
         override fun run() {
@@ -240,13 +270,22 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
 
     private fun ensurePlayer(): ExoPlayer {
         val existing = player
-        if (existing != null && playerIsLive == isLive) return existing
+        if (existing != null && playerIsLive == isLive &&
+            playerSoftwareAvc == softwareAvc) return existing
         existing?.let { it.removeListener(listener); it.release() }
 
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setEnableAudioFloatOutput(false)
+        if (softwareAvc) {
+            // Same decoder list, software H.264 first. Nothing is removed.
+            renderers.setMediaCodecSelector { mime, secure, tunneling ->
+                val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                if (mime == MimeTypes.VIDEO_H264) all.sortedByDescending { it.softwareOnly }
+                else all
+            }
+        }
 
         val loadControl = if (isLive) {
             DefaultLoadControl.Builder()
@@ -287,8 +326,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         p.setWakeMode(C.WAKE_MODE_NETWORK)
         p.setVideoSurfaceView(surface)
         p.addListener(listener)
+        p.addAnalyticsListener(decoderNote)
         player = p
         playerIsLive = isLive
+        playerSoftwareAvc = softwareAvc
         return p
     }
 
@@ -369,7 +410,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                     .createMediaSource(item)
             mime == MimeTypes.APPLICATION_M3U8 ->
                 HlsMediaSource.Factory(dataSourceFactory())
-                    .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags, true))
+                    .setExtractorFactory(hlsExtractorFactory(tsFlags))
                     .setLoadErrorHandlingPolicy(policy)
                     .createMediaSource(item)
             mime == MimeTypes.APPLICATION_MPD ->
@@ -387,8 +428,63 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         }
     }
 
+    // ── [FIELD_CODED_LIVE] ───────────────────────────────────────────
+
+    private fun hlsExtractorFactory(tsFlags: Int): HlsExtractorFactory {
+        val stock = DefaultHlsExtractorFactory(tsFlags, true)
+        if (!isLive) return stock
+        val gen = generation
+        return FieldAwareHlsExtractorFactory(stock) {
+            // Loading thread → main thread.
+            handler.post {
+                if (!released && gen == generation && !fieldCoded) {
+                    fieldCoded = true
+                    fieldCodedAt = SystemClock.elapsedRealtime()
+                    emitNote("שידור שזור (1080i)")
+                    handler.postDelayed(fieldCodedWatch, 1_000)
+                }
+            }
+        }
+    }
+
+    private fun switchToSoftwareAvc() {
+        val uri = sourceUri ?: return
+        cancelRetry()
+        retryCount = 0
+        softwareAvc = true
+        emitNote("אין תמונה מהמפענח של המכשיר, עובר למפענח תוכנה")
+        val p = ensurePlayer()
+        p.setMediaSource(buildMediaSource(uri))
+        p.prepare()
+        applyRate()
+        p.volume = volumeProp
+        p.playWhenReady = !pausedProp
+    }
+
+    private val decoderNote = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            emitNote("מפענח: $decoderName")
+        }
+    }
+
+    // Shown only by the player diagnostics; carries no address.
+    private fun emitNote(text: String) {
+        val v = Arguments.createMap()
+        v.putArray("videoTracks", trackArray(C.TRACK_TYPE_VIDEO))
+        v.putString("note", text)
+        emit("topZvVideoTracks", v)
+    }
+
     private fun loadSource(resumePositionMs: Long = 0L) {
         cancelRetry()
+        handler.removeCallbacks(fieldCodedWatch)
+        fieldCoded = false
+        softwareAvc = false
         generation++
         retryCount = 0
         loadEmitted = false
@@ -457,6 +553,11 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 return
             }
             emitError(e); return
+        }
+        if (isLive && fieldCoded && !softwareAvc && e.errorCode in 4000..4999) {
+            // [FIELD_CODED_LIVE] The device decoder refused interlaced video.
+            switchToSoftwareAvc()
+            return
         }
         if (!isTransientError(e)) {
             // Parse/decoder/container: JS routes once (/vh, /vt,
@@ -811,6 +912,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         released = true
         generation++
         cancelRetry()
+        handler.removeCallbacks(fieldCodedWatch)
         handler.removeCallbacks(progressTick)
         player?.let {
             it.removeListener(listener)
@@ -819,5 +921,12 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             it.release()
         }
         player = null
+    }
+
+    private companion object {
+        // Long enough for a slow playlist, and only counted once the
+        // channel is known to be field-coded and data is buffered.
+        const val FIELD_FRAME_WAIT_MS = 6_000L
+        const val FIELD_MIN_BUFFER_MS = 4_000L
     }
 }

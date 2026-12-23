@@ -31,6 +31,7 @@ export default function TvNativePlayer({
   src,
   isLive,
   startTime = 0,
+  hold = false,
   onProgress,
   onEnd,
   onError,
@@ -97,9 +98,28 @@ export default function TvNativePlayer({
   }, [debug, src]);
 
   const uiLive = effectiveLiveUi({isLive, nativeLive, src});
+  // ── [TV_RESUME_AFTER_LOAD] "המשך מכאן" חייב לקפוץ ───────────────────
+  //
+  // הסרט נטען מאחורי השאלה, ולכן התשובה מגיעה לרוב **אחרי** ‎onLoad‎. שם
+  // ‎startTime‎ נקרא פעם אחת בלבד, והבחירה אבדה: הסרט המשיך מההתחלה. אותו
+  // כלל כבר קיים בטלפון (‎RESUME_DECISION_AFTER_LOAD‎ ב-NativePlayer).
+  const prevStartRef = useRef(startTime || 0);
+  useEffect(() => {
+    const at = startTime || 0;
+    if (isLive || at === prevStartRef.current) return;
+    prevStartRef.current = at;
+    posRef.current = at;
+    setPos(at);
+    if (everReadyRef.current) {
+      try { ref.current && ref.current.seek(at); } catch (_) {}
+    }
+  }, [startTime, isLive]);
+
   const seekBy = d => {
     if (isLive) return;
-    const target = Math.max(0, (posRef.current || 0) + d);
+    // לא עוברים את הסוף: קפיצה אל מעבר לאורך סיימה את הסרט ופתחה את הפרק הבא.
+    const cap = dur > 0 ? Math.max(0, dur - 2) : Infinity;
+    const target = Math.min(cap, Math.max(0, (posRef.current || 0) + d));
     posRef.current = target;
     setPos(target);
     try { ref.current && ref.current.seek(target); } catch (_) {}
@@ -116,7 +136,7 @@ export default function TvNativePlayer({
         style={pic === 1
           ? StyleSheet.absoluteFill
           : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
-        paused={paused}
+        paused={paused || hold}
         resizeMode="contain"
         progressUpdateInterval={1000}
         onBuffer={({isBuffering}) => { bufferingRef.current = !!isBuffering; }}
@@ -147,6 +167,9 @@ export default function TvNativePlayer({
             onProgress(p.currentTime || 0,
               p.seekableDuration || p.playableDuration || 0);
           }
+        }}
+        onVideoTracks={e => {
+          if (debug && e?.note) setDiag(d => `${d}\n${e.note}`);
         }}
         onEnd={() => { if (onEnd) onEnd(); }}
         onPlaybackStateChanged={({isPlaying}) => {

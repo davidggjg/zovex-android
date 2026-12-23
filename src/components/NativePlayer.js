@@ -396,24 +396,6 @@ export default function NativePlayer({
   useEffect(() => { onPlayingChange && onPlayingChange(!paused); }, [paused, onPlayingChange]);
   useEffect(() => { if (externalPaused) setPaused(true); }, [externalPaused]);
 
-  // ── [CAST_BUTTON_FOLLOWS_THE_CONTROLS] ────────────────────────────────
-  //
-  // דווח, עם עיגול אדום סביב הפינה הימנית-עליונה: "למה זה נשאר שאני
-  // באמצע הסרט? זה אמור להיות ביחד עם הנגנים".
-  //
-  // כפתור השידור-לטלוויזיה (CastLayer) הוא רכיב נייטיב שיושב **מעל**
-  // הנגן, ולכן הוא לא נעלם עם סרגל הפקדים מעצמו — המסך מחזיק בשבילו דגל
-  // נפרד, ‎ctrlsVisible‎. את הדגל הזה דיווח רק נגן ה-WebView (הודעת
-  // ‎ctrls‎ שבדף). הנגן הנייטיבי — כלומר **המסלול הרגיל של סרטים בטלפון**
-  // — לא דיווח מעולם, ולכן הדגל נשאר על ערך ההתחלה שלו, true, לנצח:
-  // הפקדים נמוגים אחרי ארבע שניות והכפתור נשאר תלוי באוויר על הסרט.
-  //
-  // ‎!inPip‎ נכנס כאן ולא רק ב-render של המסך, כדי שהשניים לא יוכלו
-  // להיפרד: בחלון צף אין פקדים, ולכן אין גם כפתור שידור.
-  useEffect(() => {
-    onControlsChange && onControlsChange(shown && !inPip);
-  }, [shown, inPip, onControlsChange]);
-
   // מעבר השהיה/ניגון משנה את כלל ההסתרה — מרעננים אותו מיד: עצירה
   // מבטלת טיימר שכבר רץ, והמשך מתחיל אותו מחדש.
   useEffect(() => {
@@ -434,6 +416,9 @@ export default function NativePlayer({
   }, [debug, src]);
 
   const seekTo = t => {
+    // דילוג חדש מבטל את אימות הנחיתה של הקודם. בלי זה, מי שדילג מיד אחרי
+    // הפתיחה הוחזר למקום שממנו הסרט נפתח. ‎onLoad‎ קובע את האימות אחרי הקריאה.
+    verifySeekRef.current = null;
     // [SEEK_CLAMP_SEEKABLE] הגבול הוא מה שקיים בפועל (seekable), לא
     // האורך המוצג: בהמרה חיה (/vt) האורך המלא ידוע מהשרת אבל המקטעים
     // של סוף הסרט עוד לא קיימים, ודילוג לשם הוא באפר אינסופי. וגם
@@ -503,6 +488,26 @@ export default function NativePlayer({
   // אינה מקימה נגן חדש והניגון ממשיך רצוף.
   const [inPip, setInPip] = useState(false);
   useEffect(() => onPipMode(setInPip), []);
+
+  // ── [CAST_BUTTON_FOLLOWS_THE_CONTROLS] ────────────────────────────────
+  //
+  // דווח, עם עיגול אדום סביב הפינה הימנית-עליונה: "למה זה נשאר שאני
+  // באמצע הסרט? זה אמור להיות ביחד עם הנגנים".
+  //
+  // כפתור השידור-לטלוויזיה (CastLayer) הוא רכיב נייטיב שיושב **מעל**
+  // הנגן, ולכן הוא לא נעלם עם סרגל הפקדים מעצמו — המסך מחזיק בשבילו דגל
+  // נפרד, ‎ctrlsVisible‎. את הדגל הזה דיווח רק נגן ה-WebView (הודעת
+  // ‎ctrls‎ שבדף). הנגן הנייטיבי — כלומר **המסלול הרגיל של סרטים בטלפון**
+  // — לא דיווח מעולם, ולכן הדגל נשאר על ערך ההתחלה שלו, true, לנצח:
+  // הפקדים נמוגים אחרי ארבע שניות והכפתור נשאר תלוי באוויר על הסרט.
+  //
+  // ‎!inPip‎ נכנס כאן ולא רק ב-render של המסך, כדי שהשניים לא יוכלו
+  // להיפרד: בחלון צף אין פקדים, ולכן אין גם כפתור שידור.
+  useEffect(() => {
+    onControlsChange && onControlsChange(shown && !inPip);
+  }, [shown, inPip, onControlsChange]);
+  // ‎[PIP_DECLARED_FIRST]‎ האפקט הזה ישב מעל ההצהרה של ‎inPip‎, ולכן רשימת
+  // התלויות קראה ‎undefined‎ והוא לא רץ כשנכנסים לחלון צף או יוצאים ממנו.
 
   useEffect(() => onPipControl(control => {
     if (control === PIP_BACK) { skipRef.current(-10); return; }
@@ -750,7 +755,10 @@ export default function NativePlayer({
         }}
         onSeek={() => { seekingRef.current = false; }}
         onAudioTracks={e => { latestAudioRef.current = e?.audioTracks || []; }}
-        onVideoTracks={e => { latestVideoRef.current = e?.videoTracks || []; }}
+        onVideoTracks={e => {
+          latestVideoRef.current = e?.videoTracks || [];
+          if (e?.note) note(e.note);   // [FIELD_CODED_LIVE] אבחון בלבד
+        }}
         // [SYSTEM_OWNS_PLAYBACK_TOO] ExoPlayer מדווח מה באמת קורה, גם
         // כשההוראה הגיעה מההתראה, מהאוזניות או מהחלון הצף.
         onPlaybackStateChanged={({isPlaying, isSeeking}) => {

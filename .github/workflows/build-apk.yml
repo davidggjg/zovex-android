@@ -194,6 +194,11 @@ jobs:
       - name: סרגל ההתקדמות ואבחון הנגן
         run: node scripts/test-seek-bar.js
 
+      # ערוץ 1080i שנתקע בלי תמונה ובלי שגיאה, ו"המשך מכאן" בטלוויזיה שלא
+      # קפץ. מריץ את נגן הטלוויזיה ואת מסך הנגן האמיתיים.
+      - name: שידור שזור והמשך צפייה
+        run: node scripts/test-field-coded.js
+
       - name: תיקוני נגנים 1.0.147
         run: node scripts/test-player-fixes.js
 

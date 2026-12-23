@@ -676,7 +676,13 @@ export default function PlayerScreen({route, navigation}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, audioFix, vtFix, advanceLiveSource, movie]);
 
+  // [RESUME_POINT_IS_SAFE] כל עוד לא ידוע אם ממשיכים או מתחילים מחדש, מה
+  // שמתנגן מאחורי השאלה אינו צפייה. בלי זה, מי שחשב כמה שניות ויצא דרס את
+  // המקום השמור שלו ב-"שנייה 6".
+  const resumePendingRef = useRef(false);
+  resumePendingRef.current = resumeAt === null;
   const handleProgress = useCallback((pos, dur) => {
+    if (resumePendingRef.current) return;
     progressRef.current = {position: pos, duration: dur || progressRef.current.duration};
     persistProgress(pos, dur);
   }, [persistProgress]);
@@ -761,6 +767,7 @@ export default function PlayerScreen({route, navigation}) {
           src={src}
           isLive={isLive}
           startTime={playerStart}
+          hold={resumeAsk != null}
           debug={diagOn}
           onProgress={handleProgress}
           onEnd={handleEnd}
