@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {View, StyleSheet, ActivityIndicator, Text} from 'react-native';
-import {tvStyles} from '../theme/tvScale';
+import {View, StyleSheet, ActivityIndicator, Image, Text} from 'react-native';
+import {ts, tvStyles} from '../theme/tvScale';
+import {BACK10, FWD10} from './playerIcons';
 import Video from './ZvVideo';
 import TvFocusable from './TvFocusable';
 import {buildStreamSource, variantCount} from '../utils/liveSource';
@@ -195,7 +196,7 @@ export default function TvNativePlayer({
           {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(-10)}
               onFocusChange={f => { if (f) poke(); }}>
-              <Text style={styles.btnTxt}>-10</Text>
+              <Image source={BACK10} style={styles.skipIcon} resizeMode="contain" />
             </TvFocusable>
           )}
           <TvFocusable style={styles.btn} hasFocus
@@ -212,7 +213,7 @@ export default function TvNativePlayer({
           {!uiLive && (
             <TvFocusable style={styles.btn} onPress={() => seekBy(10)}
               onFocusChange={f => { if (f) poke(); }}>
-              <Text style={styles.btnTxt}>+10</Text>
+              <Image source={FWD10} style={styles.skipIcon} resizeMode="contain" />
             </TvFocusable>
           )}
           {uiLive
@@ -242,29 +243,30 @@ const styles = StyleSheet.create(tvStyles({
   err: {color: '#ddd', fontSize: 16},
   dock: {position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 40, paddingBottom: 28, paddingTop: 40},
-  track: {height: 5, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.22)',
+  track: {height: ts(5), borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.22)',
     marginBottom: 18},
-  fill: {position: 'absolute', left: 0, top: 0, height: 5, borderRadius: 5,
+  fill: {position: 'absolute', left: 0, top: 0, height: ts(5), borderRadius: 5,
     backgroundColor: ACCENT},
   bar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 18,
   },
-  // עיגול ולא מלבן, ובגודל שנקרא ממרחק ספה.
+  // בלי עיגול ובלי רקע: מה שמסמן כפתור בטלוויזיה הוא מסגרת ה-focus
+  // הנייטיבית, והיא מלבן ברדיוס 10. עיגול בתוך מלבן נראה כמו טעות.
+  // ‎ts‎: ‎width/height‎ אינם מוכפלים ב-tvStyles.
   btn: {
-    width: 60, height: 60, borderRadius: 30,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    width: ts(76), height: ts(60), borderRadius: 10,
     alignItems: 'center', justifyContent: 'center',
   },
-  btnTxt: {color: '#fff', fontSize: 17, fontWeight: '700'},
+  skipIcon: {width: ts(42), height: ts(42)},
   playTri: {width: 0, height: 0, marginLeft: 5,
-    borderTopWidth: 13, borderBottomWidth: 13, borderLeftWidth: 22,
+    borderTopWidth: ts(14), borderBottomWidth: ts(14), borderLeftWidth: ts(24),
     borderTopColor: 'transparent', borderBottomColor: 'transparent',
     borderRightColor: 'transparent', borderLeftColor: '#fff'},
   pauseRow: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  pauseBar: {width: 5.5, height: 24, borderRadius: 2.5, backgroundColor: '#fff'},
+  pauseBar: {width: ts(6), height: ts(27), borderRadius: 2.5, backgroundColor: '#fff'},
   liveTag: {flexDirection: 'row', alignItems: 'center', gap: 8, marginStart: 14},
-  liveDot: {width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF3B41'},
+  liveDot: {width: ts(8), height: ts(8), borderRadius: 4, backgroundColor: '#FF3B41'},
   liveTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
   time: {color: 'rgba(255,255,255,0.82)', fontSize: 16, marginStart: 14},
   diag: {position: 'absolute', top: 0, left: 0, right: 0,

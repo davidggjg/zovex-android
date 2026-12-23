@@ -9,48 +9,37 @@
 // ממנה בחץ, בלי לכסות את התוכן ובלי "לפתוח" ו"לסגור" שום דבר במפורש.
 //
 // ── איך זה נפתח ונסגר ───────────────────────────────────────────────────
-// לא בלחיצה. הרצועה נפתחת כשה-focus נכנס אליה ונסגרת כשהוא יוצא — בדיוק
-// כמו בנטפליקס, ב-Disney+ וב-Jellyfin. המשתמש לא לומד שום דבר חדש: הוא
-// לוחץ ימינה, התפריט נפתח ומראה שמות; הוא לוחץ שמאלה, הוא חוזר לתוכן
-// והתפריט מצטמצם לרצועת אייקונים.
+// לא בלחיצה. התפריט נפתח כשה-focus נכנס אליו ונסגר כשהוא יוצא — כמו
+// בנטפליקס וב-Disney+. אין כפתור לפתוח ואין כפתור לסגור.
 //
-// ── למה translateX ולא width ────────────────────────────────────────────
-// אנימציה על width רצה על ה-thread של JS (הפריסה מחושבת מחדש בכל פריים),
-// וה-thread הזה בטלוויזיה כבר עמוס בסינון קטלוג ובטעינת פוסטרים. עם
-// translateX כל האנימציה יושבת על ה-thread של ה-UI ולא נוגעת ב-JS בכלל.
-// הרוחב קבוע תמיד; מה שזז זה המיקום.
+// ── [TV_MENU_ON_THE_LEFT] למה בצד שמאל ─────────────────────────────────
 //
-// ── [TV_BACK_OPENS_CATEGORIES] למה חץ לבד לא הספיק ─────────────────────
+// דוד: "הניווט בטלוויזיה להגיע לקטגוריות זה אחד הדברים הכי גרועים שראיתי".
 //
-// דוד: "טלוויזיה זה זוועתי, מסובך מאוד מאוד להגיע לקטגוריות... צריך להגיע
-// לאיזה מקום ספציפי ואז משם ללחוץ".
+// התפריט ישב בקצה הימני, והשורות מתחילות בקצה השמאלי (מנוע הפריסה נעול
+// על LTR — ראה i18n/lockLayoutDirection). כלומר הסמן התחיל בפינה הרחוקה
+// ביותר מהתפריט, ולחיצה ימינה מצאה תמיד את הכרטיס הבא. עכשיו התפריט
+// צמוד למקום שבו השורה מתחילה: מהכרטיס הראשון, לחיצה אחת שמאלה.
 //
-// וזה היה נכון, והסיבה גאומטרית. הרצועה יושבת בקצה **הימני** של המסך,
-// אבל השורות האופקיות רצות משמאל לימין (מנוע הפריסה נעול על LTR — ראה
-// i18n/lockLayoutDirection), כלומר הכרטיס הראשון הוא השמאלי ביותר. ועל
-// טלוויזיה ‎removeClippedSubviews‎ כבוי בכוונה, ולכן כל כרטיס בשורה מחובר
-// לעץ הנייטיבי — גם זה שנמצא 400 מקומות מכאן.
+// מאמצע שורה ארוכה: "אחורה" מביא לכאן בלחיצה אחת ([TV_BACK_OPENS_CATEGORIES]).
 //
-// חיפוש ה-focus של אנדרואיד בוחר את היעד **הקרוב ביותר** בכיוון. לחיצה
-// ימינה מהכרטיס הראשון מוצאת תמיד את הכרטיס הבא, לא את הרצועה. הרצועה
-// היא היעד הימני רק כשעומדים על הכרטיס ה**אחרון** בשורה — ובקטגוריית
-// "הכל" זה אלפי לחיצות. ועוד: ה-focus ההתחלתי יושב על כרטיס 0 של השורה
-// הראשונה, כלומר על הפינה הרחוקה ביותר מהתפריט שיש.
+// ── [FOCUS_IGNORES_TRANSFORMS] למה ‎left‎ שלילי ולא תזוזה החוצה ─────────
 //
-// לכן המקש. "אחורה" הוא הדרך שבה מגיעים לתפריט הניווט בכל אפליקציית
-// טלוויזיה — נטפליקס, יוטיוב, פריים — והוא הכפתור היחיד שקיים בוודאות
-// על כל שלט. לחיצה אחת, מכל מקום בתוכן, בלי קשר לכמה גללת.
+// חיפוש ה-focus של אנדרואיד (FocusFinder) מחשב לפי מיקום ה**פריסה** ומתעלם
+// מ-transform. יעד שמאלה חייב להסתיים לפני שהכרטיס מתחיל. לו הפאנל היה
+// פרוס ב-0 ומוזז החוצה ב-translateX, אנדרואיד היה רואה אותו חופף לכרטיס
+// הראשון ופוסל אותו — והחץ לא היה עושה כלום. לכן במצב סגור הוא *פרוס*
+// מחוץ למסך, ורק הפתיחה היא תזוזה. נעול ב-test-tv-sidebar.
 //
 // ── למה הפריטים קיימים גם כשסגור ────────────────────────────────────────
-// כי אחרת לא היה למה לתת focus, ולחיצה ימינה מהתוכן לא הייתה מגיעה לשום
-// מקום. הם פשוט חתוכים מחוץ למסך. ברגע שהראשון מקבל focus הרצועה נפתחת,
-// ולכן המשתמש אף פעם לא מנווט בתוך משהו שהוא לא רואה.
+// כי אחרת לא היה למה לתת focus. הם שקופים לגמרי, וברגע שאחד מהם מקבל
+// focus התפריט נפתח — המשתמש אף פעם לא מנווט במשהו שהוא לא רואה.
 
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Animated, Easing, ScrollView, StyleSheet, Text, View} from 'react-native';
 import TvFocusable from './TvFocusable';
 import {ts, tvStyles} from '../theme/tvScale';
-import {colors, font, radius, spacing} from '../theme/tokens';
+import {colors, font, spacing} from '../theme/tokens';
 
 // ── [SIDEBAR_WAS_NOT_SCALED] ────────────────────────────────────────────
 // דווח מהטלוויזיה: "התפריט מימין לא ויזבילי".
@@ -61,38 +50,27 @@ import {colors, font, radius, spacing} from '../theme/tokens';
 // פשוט קטן מכדי להיראות כמו תפריט.
 //
 // ‎ts‎ על הרוחבים (שאינם מוכפלים ב-tvStyles) ו-tvStyles על השאר.
-export const RAIL = ts(72);    // מה שנראה כשסגור
-export const PANEL = ts(280);  // הרוחב המלא
+export const RAIL = ts(88);    // העמודה שנשארת כשסגור
+export const PANEL = ts(300);  // הרוחב המלא
 
-// אייקון לכל קטגוריה מיוחדת. לשאר — נקודה. כשסגור רואים רק את העמודה
-// הזאת, ולכן היא חייבת להספיק כדי לדעת איפה אתה.
-const GLYPH = {
-  'הכל': '⌂',
-  'שידורים חיים': '◉',
-  'מועדפים': '♥',
-  'היסטוריה': '↺',
-  'הורדות': '⤓',
-};
-
-function glyphFor(cat) {
-  return GLYPH[cat] || '•';
-}
-
-function Item({cat, label, active, onPress, onFocusChange, grabFocus}) {
+// ── [NO_DOTS] שמות, לא סימנים ───────────────────────────────────────────
+// הרצועה הסגורה הראתה טור של "•", אחת לכל קטגוריה: עשרים עיגולים שאף אחד
+// מהם לא אומר לאן הוא מוביל. עכשיו כשסגור רואים דבר אחד — איפה אתה
+// עומד — וכשפתוח רואים שמות בלבד.
+function Item({label, active, onPress, onFocusChange, grabFocus}) {
+  const [focused, setFocused] = useState(false);
   return (
     <TvFocusable
-      style={[s.item, active && s.itemActive]}
-      focusStyle={s.itemFocus}
-      onFocusChange={onFocusChange}
+      style={[s.item, focused && s.itemFocus]}
+      onFocusChange={f => { setFocused(f); onFocusChange(f); }}
       grabFocus={grabFocus}
       onPress={onPress}>
-      {/* פס הסימון בקצה הימני: בעברית העין מתחילה מימין, ושם גם הקצה
-          שצמוד למסך. כשסגור זה הדבר היחיד שמסמן "אתה כאן". */}
+      {/* פס הסימון בקצה הימני: בעברית העין מתחילה מימין. */}
       <View style={[s.mark, active && s.markActive]} />
-      <Text style={[s.label, active && s.labelActive]} numberOfLines={1}>
+      <Text style={[s.label, active && s.labelActive, focused && s.labelFocus]}
+        numberOfLines={1}>
         {label}
       </Text>
-      <Text style={[s.glyph, active && s.glyphActive]}>{glyphFor(cat)}</Text>
     </TvFocusable>
   );
 }
@@ -103,6 +81,8 @@ export default function TvSidebar({categories, current, catName, onPick,
   const slide = useRef(new Animated.Value(1)).current;  // 1 = סגור
   const inside = useRef(0);
   const timer = useRef(null);
+  const openRef = useRef(false);
+  openRef.current = open;
 
   useEffect(() => {
     Animated.timing(slide, {
@@ -123,13 +103,6 @@ export default function TvSidebar({categories, current, catName, onPick,
   // מעבר בין שני פריטים ברצועה הוא blur על האחד ו-focus על השני, ושני
   // האירועים לא מגיעים באותו רגע. בלי ההשהיה התפריט היה נסגר ונפתח בכל
   // תזוזת חץ בתוכו.
-  const onItemFocus = useCallback(f => {
-    inside.current = Math.max(0, inside.current + (f ? 1 : -1));
-    clearTimeout(timer.current);
-    if (inside.current > 0) { setOpen(true); return; }
-    timer.current = setTimeout(() => setOpen(false), 140);
-  }, []);
-
   const list = useMemo(
     () => (Array.isArray(categories) ? categories : []),
     [categories],
@@ -144,21 +117,55 @@ export default function TvSidebar({categories, current, catName, onPick,
     return list.includes(current) ? current : list[0];
   }, [list, current]);
 
+  // מי צריך לקבל את הסמן עכשיו. ‎seq‎ עולה בכל בקשה, ו-‎cat‎ נקבע ברגע
+  // הבקשה ולא מתעדכן אחריה: אחרת בחירת קטגוריה הייתה הופכת את הפריט שלה
+  // ליעד חדש, והתפריט היה חוטף בחזרה את הסמן שעבר לתוכן.
+  const [target, setTarget] = useState({cat: null, seq: 0});
+  const aim = useCallback(cat => setTarget(p => ({cat, seq: p.seq + 1})), []);
+  const grabCatRef = useRef(grabCat);
+  grabCatRef.current = grabCat;
+  useEffect(() => { if (grab > 0) aim(grabCatRef.current); }, [grab, aim]);
+
+  const onItemFocus = useCallback((cat, f) => {
+    inside.current = Math.max(0, inside.current + (f ? 1 : -1));
+    clearTimeout(timer.current);
+    if (inside.current > 0) {
+      // נכנסו בחץ: אנדרואיד נוחת על הפריט שבגובה הכרטיס, כלומר על
+      // קטגוריה מקרית. מעבירים לזו שהצופה נמצא בה, כדי שכל כניסה לתפריט
+      // תתחיל מאותו מקום צפוי.
+      if (f && !openRef.current && cat !== grabCatRef.current) aim(grabCatRef.current);
+      openRef.current = true;
+      setOpen(true);
+      return;
+    }
+    timer.current = setTimeout(() => setOpen(false), 140);
+  }, [aim]);
+
   const x = slide.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, PANEL - RAIL],
+    outputRange: [PANEL - RAIL, 0],
   });
+  const shown = slide.interpolate({inputRange: [0, 1], outputRange: [1, 0]});
 
   return (
-    <Animated.View
-      style={[s.wrap, {transform: [{translateX: x}]}]}
-      pointerEvents="box-none">
-      {/* שלוש שכבות במקום מעבר צבע: אין כאן ספריית gradient, ושלושה
-          משטחים שקופים עושים את אותו רושם בעלות של שלושה Views. */}
-      <View style={s.bgFar} />
-      <View style={s.bgNear} />
-      <View style={s.edge} />
+    <>
+    {/* מעמעם את התוכן כשהתפריט פתוח, כדי שיהיה ברור איפה הסמן. */}
+    <Animated.View pointerEvents="none" style={[s.scrim, {opacity: shown}]} />
 
+    {/* מה שרואים כשסגור: סימן תפריט אחד, ומתחתיו איפה אתה עומד. */}
+    <Animated.View pointerEvents="none" style={[s.handle, {opacity: slide}]}>
+      <View style={s.bar} />
+      <View style={s.bar} />
+      <View style={s.bar} />
+      <Text style={s.handleTxt} numberOfLines={2}>
+        {!current || current === 'הכל' ? 'קטגוריות'
+          : (catName ? catName(current) : current)}
+      </Text>
+    </Animated.View>
+
+    <Animated.View
+      style={[s.wrap, {opacity: shown, transform: [{translateX: x}]}]}
+      pointerEvents="box-none">
       <Text style={s.title} numberOfLines={1}>קטגוריות</Text>
 
       <ScrollView
@@ -168,105 +175,108 @@ export default function TvSidebar({categories, current, catName, onPick,
         {list.map(c => (
           <Item
             key={c}
-            cat={c}
             label={catName ? catName(c) : c}
             active={c === current}
-            grabFocus={c === grabCat ? grab : 0}
-            onFocusChange={onItemFocus}
+            grabFocus={c === target.cat ? target.seq : 0}
+            onFocusChange={f => onItemFocus(c, f)}
             onPress={() => { onPick(c); }}
           />
         ))}
       </ScrollView>
 
-      {/* רמז קטן בתחתית. פתוח: החץ שמאלה הוא היציאה — בטלוויזיה אין
-          "לחיצה מחוץ לתפריט", ובלי המשפט הזה היציאה היא ניחוש. סגור:
-          רואים רק את רוחב הרצועה, ושם מופיע הכפתור שמביא לכאן. בלי
-          הסימן הזה המקש קיים אבל איש לא יודע עליו, וזה שווה לכלום. */}
-      <Text style={s.hint} numberOfLines={1}>{open ? '◀ חזרה לתוכן' : '↩'}</Text>
+      {/* בטלוויזיה אין "לחיצה מחוץ לתפריט", ובלי המשפט הזה היציאה היא
+          ניחוש. */}
+      <Text style={s.hint} numberOfLines={1}>חץ ימינה לחזרה לתוכן</Text>
     </Animated.View>
+    </>
   );
 }
 
 const s = StyleSheet.create(tvStyles({
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    zIndex: 29,
+  },
+  handle: {
+    position: 'absolute',
+    top: 0, bottom: 0, left: 0,
+    width: RAIL,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: spacing.md,
+    zIndex: 28,
+  },
+  bar: {
+    width: ts(24), height: ts(3),
+    borderRadius: 2,
+    marginBottom: 5,
+    backgroundColor: colors.text,
+  },
+  handleTxt: {
+    marginTop: 5,
+    color: colors.textSecondary,
+    fontSize: font.caption,
+    fontWeight: font.weightMed,
+    textAlign: 'center',
+  },
   wrap: {
     position: 'absolute',
-    top: 0, bottom: 0, right: 0,
+    // [FOCUS_IGNORES_TRANSFORMS] פרוס מחוץ למסך; הפתיחה היא התזוזה.
+    top: 0, bottom: 0, left: RAIL - PANEL,
     width: PANEL,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.md,
+    paddingTop: spacing.xxxl,
+    paddingBottom: spacing.xxl,
+    backgroundColor: colors.surface,
     zIndex: 30,
   },
-  bgFar: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.bg,
-    opacity: 0.86,
-  },
-  bgNear: {
-    position: 'absolute',
-    top: 0, bottom: 0, right: 0, width: RAIL + ts(24),
-    backgroundColor: colors.surface,
-    opacity: 0.96,
-  },
-  // קו דק בקצה השמאלי של הרצועה — ההפרדה בין התפריט לתוכן.
-  edge: {
-    position: 'absolute',
-    top: 0, bottom: 0, left: 0, width: Math.max(1, ts(1)),
-    backgroundColor: colors.glassBorder,
-  },
   title: {
-    color: colors.textMuted,
-    fontSize: font.caption,
+    color: colors.text,
+    fontSize: font.section,
     fontWeight: font.weightBold,
     textAlign: 'right',
-    paddingRight: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingRight: spacing.xxl,
+    paddingBottom: spacing.md,
   },
   scroll: {flex: 1},
-  scrollBody: {paddingBottom: spacing.xl},
+  scrollBody: {paddingVertical: spacing.sm, paddingBottom: spacing.xl},
 
   item: {
     // ‎row-reverse‎: מנוע הפריסה נעול על LTR (ראה i18n/lockLayoutDirection),
-    // ולכן זה מה שמביא את האייקון ואת פס הסימון לקצה הימני.
+    // ולכן זה מה שמביא את פס הסימון לקצה הימני.
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    // ‎ts‎: ‎height‎ אינו ברשימת המאפיינים ש-tvStyles מכפיל (ראה שם),
-    // ולכן שורה בגובה קבוע הייתה נשארת 52dp בזמן שהטקסט שבתוכה הוכפל.
-    height: ts(52),
-    paddingRight: spacing.sm,
-    paddingLeft: spacing.lg,
-    marginBottom: 2,
-    borderTopLeftRadius: radius.pill,
-    borderBottomLeftRadius: radius.pill,
+    // ‎ts‎: ‎height‎ אינו ברשימת המאפיינים ש-tvStyles מכפיל (ראה שם).
+    height: ts(50),
+    marginLeft: spacing.xxl,
+    marginRight: spacing.lg,
+    marginBottom: 4,
+    paddingHorizontal: spacing.md,
+    // 10: בדיוק הרדיוס של מסגרת ה-focus שמצוירת בנייטיב.
+    borderRadius: 10,
   },
-  itemActive: {backgroundColor: colors.focusTint},
-  itemFocus: {backgroundColor: colors.glassActive},
+  itemFocus: {backgroundColor: '#fff'},
   mark: {
-    width: ts(3), height: ts(22),
+    width: ts(4), height: ts(20),
     borderRadius: 2,
     backgroundColor: 'transparent',
-    marginLeft: spacing.sm,
+    marginLeft: spacing.md,
   },
-  markActive: {backgroundColor: colors.primaryHi},
-  glyph: {
-    width: ts(34),
-    textAlign: 'center',
-    color: colors.textMuted,
-    fontSize: font.section,
-  },
-  glyphActive: {color: colors.primaryHi},
+  markActive: {backgroundColor: colors.primary},
   label: {
     flex: 1,
     textAlign: 'right',
     color: colors.textSecondary,
     fontSize: font.body,
     fontWeight: font.weightMed,
-    paddingRight: spacing.sm,
   },
   labelActive: {color: colors.text, fontWeight: font.weightBold},
+  labelFocus: {color: '#000', fontWeight: font.weightBold},
   hint: {
     color: colors.textMuted,
     fontSize: font.caption,
     textAlign: 'right',
-    paddingRight: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingRight: spacing.xxl,
   },
 }));

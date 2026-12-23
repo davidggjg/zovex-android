@@ -102,9 +102,10 @@ t('לשם יש מרווח להתעגלות',
 t('[SIDEBAR_WAS_NOT_SCALED] תפריט הצד עובר ב-tvStyles',
   /StyleSheet\.create\(tvStyles\(\{/.test(side), true);
 t('הרצועה והפאנל מוכפלים',
-  /export const RAIL = ts\(72\);/.test(side) && /export const PANEL = ts\(280\);/.test(side), true);
-t('גובה הפריט מוכפל', /height: ts\(52\),/.test(side), true);
-t('הקו הדק לא נעלם', /width: Math\.max\(1, ts\(1\)\)/.test(side), true);
+  /export const RAIL = ts\(88\);/.test(side) && /export const PANEL = ts\(300\);/.test(side), true);
+t('גובה הפריט מוכפל', /height: ts\(50\),/.test(side), true);
+t('סימן התפריט ופס הסימון מוכפלים',
+  /width: ts\(24\), height: ts\(3\)/.test(side) && /width: ts\(4\), height: ts\(20\)/.test(side), true);
 
 // ── [TV_PICTURE_SIZE] ───────────────────────────────────────────────
 console.log('\nגודל התמונה בנגן');

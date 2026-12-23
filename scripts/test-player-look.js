@@ -75,8 +75,11 @@ console.log('\n4. יעדי מגע — 48 נקודות לפחות');
   const m = np.match(new RegExp(k + ': \\{[^}]*?minHeight: (\\d+)'));
   t(`${k} ≥ ${min}`, !!m && Number(m[1]) >= min, m ? `נמצא ${m[1]}` : 'לא נמצא');
 });
-t('כפתורי השלט בטלוויזיה גדולים יותר',
-  /btn: \{\s*\n\s*width: 60, height: 60/.test(tv));
+t('כפתורי השלט בטלוויזיה גדולים יותר, ומוכפלים לפי המסך',
+  /btn: \{\s*\n\s*width: ts\(76\), height: ts\(60\), borderRadius: 10/.test(tv),
+  'width/height אינם מוכפלים ב-tvStyles, והרדיוס חייב להתאים למסגרת ה-focus');
+t('בטלוויזיה אותם אייקוני דילוג כמו בטלפון, ולא טקסט בתוך עיגול',
+  /source=\{BACK10\}/.test(tv) && /source=\{FWD10\}/.test(tv) && !/>[-+]10</.test(tv));
 
 console.log('\n5. שידור חי');
 t('‎● LIVE‎ באנגלית ירד', !/● LIVE/.test(npCode));

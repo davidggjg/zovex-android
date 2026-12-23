@@ -147,7 +147,11 @@ const OverlayWrap = IS_TV
 // ה-overscan **חייב** להיכנס לנוסחה הזו. בלעדיו שש העמודות מחושבות על
 // רוחב המסך המלא בעוד שהרשת מרופדת פנימה, כלומר השורה רחבה מהמקום שיש
 // לה — האריח השישי נדחף החוצה והרשת נשברת.
-const CARD_W = Math.floor((SW - 16 - 2 * OVERSCAN_X - NUM_COLS * 10) / NUM_COLS);
+//
+// ובטלוויזיה גם עמודת התפריט, שיושבת בצד שמאל במקום השוליים של אותו צד.
+// קודם היא לא נספרה, ולכן שש עמודות היו רחבות מהמקום שנשאר להן.
+const CARD_W = Math.floor(
+  (SW - 16 - (IS_TV ? TV_RAIL + OVERSCAN_X : 0) - NUM_COLS * 10) / NUM_COLS);
 const CARD_H = Math.floor(CARD_W * 1.48);
 
 // ── למה המידות האלה יושבות כאן ולא בתוך הסגנונות ────────────────────
@@ -1264,7 +1268,10 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
           </View>
         </View>
       )}
-      {heroMovies.length > 1 && (
+      {/* [NO_HERO_DOTS_ON_TV] בטלפון נוגעים בנקודה. בשלט כל אחת מהן הייתה
+          תחנת focus בלי מסגרת — הסמן נעלם לשש לחיצות — והבאנר ממילא
+          מתחלף לבדו. */}
+      {!IS_TV && heroMovies.length > 1 && (
         <View style={styles.heroDots}>
           {heroMovies.map((_, i) => (
             <TouchableOpacity key={i} onPress={() => goToIndex(i)}
@@ -1343,7 +1350,7 @@ function buildSeriesMap(movies) {
 
 // ── MovieCard ─────────────────────────────────────────────────────────────────
 
-const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = false, showProgress = false}) {
+const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = false, grabFocus = 0, showProgress = false}) {
   // בטלוויזיה חובה שיהיה סימון ברור לאן ה-focus הגיע — אחרת נראה כאילו השלט
   // "לא עובד". הסימון הזה מצויר עכשיו כולו בצד הנייטיב, ב-TvFocusableView.
   //
@@ -1395,7 +1402,8 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
       <TvFocusable
         style={styles.card}
         onPress={() => onPress(item)}
-        hasFocus={hasTVPreferredFocus}>
+        hasFocus={hasTVPreferredFocus}
+        grabFocus={grabFocus}>
         <View style={[styles.cardImg, {height: CARD_H, borderColor, borderWidth}]}>
           {item.thumbnail_url ? (
             // [tv_perf] ‎resizeMethod="resize"‎ — נמדד: הפוסטרים הם 500x750
@@ -1452,7 +1460,7 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
 
 // ── NetflixRow ────────────────────────────────────────────────────────────────
 
-const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, showProgress = false, firstRow = false}) {
+const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, showProgress = false, firstRow = false, grabFocus = 0}) {
   if (!items || items.length === 0) return null;
   // ── מתי מותר ליישר את התוכן ───────────────────────────────────────────
   //
@@ -1468,7 +1476,10 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
   //
   // לכן היישור מופעל רק כששורה שלמה באמת נכנסת למסך — בדיוק המקרה
   // שבשבילו הוא נכתב, והמקרה היחיד שבו יש מקום פנוי חיובי ליישר בתוכו.
-  const fits = items.length * CARD_STRIDE <= SW - 2 * (10 + OVERSCAN_X);
+  // בלי עמודת התפריט בחשבון, שורה של שישה נחשבה "נכנסת" כשלא נכנסה,
+  // והכרטיס הראשון שלה נדחף אל מתחת לתפריט.
+  const fits = items.length * CARD_STRIDE
+    <= SW - 20 - (IS_TV ? TV_RAIL + OVERSCAN_X : 0);
   return (
     <View style={styles.rowWrap}>
       <View style={styles.rowHeader}>
@@ -1521,6 +1532,7 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
         renderItem={({item, index}) => (
           <MovieCard item={item} onPress={onPress}
             hasTVPreferredFocus={IS_TV && firstRow && index === 0}
+            grabFocus={firstRow && index === 0 ? grabFocus : 0}
             showProgress={showProgress} />
         )}
       />
@@ -1549,6 +1561,23 @@ export default function HomeScreen({navigation, route}) {
   // חוזרת — ראה grabFocusNow בצד הנייטיב.
   const [tvMenuOpen, setTvMenuOpen] = useState(false);
   const [tvMenuGrab, setTvMenuGrab] = useState(0);
+  // [PICK_GOES_TO_CONTENT] בחירת קטגוריה מעבירה את הסמן לכרטיס הראשון
+  // שלה, והתפריט נסגר מעצמו. קודם הסמן נשאר בתפריט והיה צריך עוד לצאת.
+  // המספר חי רק כל עוד התפריט פתוח: אחרת כל הרכבה מחדש של הכרטיס הראשון
+  // בגלילה הייתה גונבת את הסמן.
+  const [tvPick, setTvPick] = useState(0);
+  const tvPickSeq = useRef(0);
+  const tvListRef = useRef(null);
+  const goToTvContent = useCallback(() => {
+    // הרשת משותפת לכל הקטגוריות, ובלי זה הקטגוריה החדשה נפתחת באמצע.
+    tvListRef.current?.scrollToOffset({offset: 0, animated: false});
+    tvPickSeq.current += 1;
+    setTvPick(tvPickSeq.current);
+  }, []);
+  const onTvMenuOpen = useCallback(o => {
+    setTvMenuOpen(o);
+    if (!o) setTvPick(0);
+  }, []);
   // חיפוש בטלוויזיה: המרובע נעצר על העטיפה, ולחיצה מרכזית מרימה את החסימה
   // ומעבירה focus לתיבה — כך המקלדת נפתחת דרך RN, שאמין יותר מפתיחה ידנית.
   const searchRef = useRef(null);
@@ -2178,9 +2207,9 @@ export default function HomeScreen({navigation, route}) {
       if (search) { clearSearch(); return true; }
       // ── [TV_BACK_OPENS_CATEGORIES] אחורה = תפריט הקטגוריות ───────────
       //
-      // זו הדרך להגיע לקטגוריות מכל מקום בתוכן. החץ ימינה לא יכול לעשות
-      // את זה — הרצועה בקצה הימני והשורות רצות שמאלה-ימינה, ולכן היעד
-      // הקרוב ימינה הוא תמיד הכרטיס הבא ולא התפריט (ההסבר המלא
+      // זו הדרך להגיע לקטגוריות מאמצע שורה ארוכה. מתחילת השורה מספיק חץ
+      // שמאלה ([TV_MENU_ON_THE_LEFT]), אבל מהכרטיס העשירי היעד
+      // הקרוב שמאלה הוא תמיד הכרטיס הקודם ולא התפריט (ההסבר המלא
       // ב-TvSidebar). "אחורה" קיים על כל שלט וזו הדרך המקובלת בכל
       // אפליקציית טלוויזיה.
       //
@@ -2792,9 +2821,10 @@ export default function HomeScreen({navigation, route}) {
     ({item: row, index}) => (
       <NetflixRow title={row.title} items={row.items} isLiveRow={row.isLiveRow}
                   showProgress={row.showProgress}
-                  onPress={handleItemPress} firstRow={index === 0} />
+                  onPress={handleItemPress} firstRow={index === 0}
+                  grabFocus={index === 0 ? tvPick : 0} />
     ),
-    [handleItemPress],
+    [handleItemPress, tvPick],
   );
   const renderGridItem = useCallback(
     ({item, index}) => (
@@ -2803,9 +2833,10 @@ export default function HomeScreen({navigation, route}) {
         // מתחלפת בכל אות, הכרטיס הראשון הוא תצוגה חדשה, ובקשת focus
         // ממנו לוקחת את הסמן מתיבת החיפוש וסוגרת את המקלדת. הצד הנייטיב
         // חוסם את זה בכל מקרה; כאן זה נאמר במפורש גם ב-JS.
-        hasTVPreferredFocus={IS_TV && index === 0 && !searchTyping} />
+        hasTVPreferredFocus={IS_TV && index === 0 && !searchTyping}
+        grabFocus={index === 0 ? tvPick : 0} />
     ),
-    [handleItemPress, searchTyping],
+    [handleItemPress, searchTyping, tvPick],
   );
 
   // ── מצב התצוגה ו-gridItems ──────────────────────────────────────────────
@@ -3432,6 +3463,7 @@ export default function HomeScreen({navigation, route}) {
         // מפתח נפרד לכל מצב: שתי הרשימות מחזיקות שורות שונות לגמרי, ובלי
         // זה ה-FlatList היה משמר מיחזור תאים ומיקום גלילה מהמצב הקודם.
         <FlatList
+          ref={tvListRef}
           key={isLiveMode ? 'live-genre-rows' : 'netflix-rows'}
           data={isLiveMode ? liveGenreRows : netflixRows}
           keyExtractor={row => row.title}
@@ -3487,6 +3519,7 @@ export default function HomeScreen({navigation, route}) {
         />
       ) : (
         <FlatList
+            ref={tvListRef}
             key={`search-grid-${NUM_COLS}`}
             data={Array.isArray(gridItems) ? gridItems.filter(item => item && item.id) : []}
             keyExtractor={item => String(item?.id || '')}
@@ -3563,8 +3596,8 @@ export default function HomeScreen({navigation, route}) {
           current={category}
           catName={catName}
           grab={tvMenuGrab}
-          onOpenChange={setTvMenuOpen}
-          onPick={c => { setCategory(c); clearSearchRef.current?.(); }}
+          onOpenChange={onTvMenuOpen}
+          onPick={c => { setCategory(c); clearSearchRef.current?.(); goToTvContent(); }}
         />
       )}
 
@@ -3740,8 +3773,9 @@ const styles = StyleSheet.create(tvStyles({
   topBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8,
-    // אותו ריפוד כמו לתוכן: אחרת האווטאר יושב מתחת לתפריט הצד.
-    paddingRight: IS_TV ? 16 + TV_RAIL : 16,
+    // אותו ריפוד כמו לתוכן: אחרת הלוגו יושב מתחת לתפריט הצד.
+    paddingRight: IS_TV ? OVERSCAN_X : 16,
+    paddingLeft: IS_TV ? 16 + TV_RAIL : 16,
   },
   appTitle: {color: colors.primary, fontSize: Math.round(24 * UI_SCALE), fontWeight: '900',
              letterSpacing: Math.round(7 * UI_SCALE), flexShrink: 1,
@@ -3942,7 +3976,7 @@ const styles = StyleSheet.create(tvStyles({
   // BOTTOM_CHROME: באנר (50) + הסרגל הצף (bottom:56 וגובהו ~62) + אוויר.
   // מרוכז כאן כדי שלא יתפזרו מספרי קסם שמתיישנים בנפרד.
   rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME,
-                    paddingRight: IS_TV ? TV_RAIL : 0},
+                    paddingLeft: IS_TV ? TV_RAIL : 0},
   rowWrap: {marginBottom: 24},
   // ‎+OVERSCAN_X‎: טלוויזיות רבות חותכות את שולי התמונה. גוגל מנחה
   // להשאיר 48dp בצדדים ו-27dp למעלה/למטה לכל מה שחייב להיראות.
@@ -3973,8 +4007,9 @@ const styles = StyleSheet.create(tvStyles({
   //
   // ‎rowListFit‎ בלבד, ולא ברירת המחדל: בשורה שגולשת מהמסך היישור הזה
   // דוחף את הכרטיסים הראשונים אל מחוץ למיכל (ראו ההערה ב-NetflixRow).
-  rowList: {paddingHorizontal: 10 + OVERSCAN_X},
-  rowListFit: {paddingHorizontal: 10 + OVERSCAN_X, flexGrow: 1,
+  // בשמאל אין צורך ב-OVERSCAN: עמודת התפריט כבר מרחיקה מהקצה.
+  rowList: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X},
+  rowListFit: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X, flexGrow: 1,
                justifyContent: 'flex-end'},
 
   // ── Card ──
@@ -4036,7 +4071,7 @@ const styles = StyleSheet.create(tvStyles({
   grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
          paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME,
          // רוחב הרצועה הסגורה. ראה TvSidebar.
-         paddingRight: IS_TV ? TV_RAIL + 8 + OVERSCAN_X : 8 + OVERSCAN_X},
+         paddingLeft: IS_TV ? TV_RAIL + 8 : 8},
   empty: {color: colors.textSecondary, textAlign: 'center', marginTop: 60, fontSize: font.body},
   emptyWhy: {color: colors.textMuted, textAlign: 'center', marginTop: 10,
              fontSize: font.caption, lineHeight: 20, paddingHorizontal: 24},

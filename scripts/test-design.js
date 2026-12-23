@@ -169,13 +169,13 @@ t('הגבהים מוכפלים בטלוויזיה',
 // שתי הבדיקות כאן שומרות על שני הצדדים גם יחד.
 console.log('\n7. השורה הקצרה לא קופצת, והארוכה לא נעלמת');
 t('שורה שנכנסת למסך מיושרת ותופסת את כל הרוחב',
-  /rowListFit: \{paddingHorizontal: 10 \+ OVERSCAN_X, flexGrow: 1,\s*\n\s*justifyContent: 'flex-end'\}/.test(home),
+  /rowListFit: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X, flexGrow: 1,\s*\n\s*justifyContent: 'flex-end'\}/.test(home),
   'בלי flexGrow נשאר אוויר, והיישור בתוכו משתנה בכל בנייה מחדש של הרשימה');
 t('ברירת המחדל של שורה היא ריווח בלבד',
-  /rowList: \{paddingHorizontal: 10 \+ OVERSCAN_X\},/.test(home),
+  /rowList: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X\},/.test(home),
   'יישור על שורה שגולשת מהמסך חותך את הכרטיסים הראשונים');
 t('היישור מותנה במדידה אמיתית של רוחב השורה',
-  /const fits = items\.length \* CARD_STRIDE <= SW - 2 \* \(10 \+ OVERSCAN_X\);/.test(home),
+  /const fits = items\.length \* CARD_STRIDE\s+<= SW - 20 - \(IS_TV \? TV_RAIL \+ OVERSCAN_X : 0\);/.test(home),
   'בלי התנאי אי אפשר לדעת אם יש מקום פנוי חיובי ליישר בתוכו');
 t('השורה בוחרת את הסגנון לפי התנאי',
   /contentContainerStyle={fits \? styles\.rowListFit : styles\.rowList}/.test(home),
