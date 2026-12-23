@@ -210,7 +210,7 @@ t('playInBackground לא נגעו בו', /playInBackground=\{!isLive\}/.test(np)
 t('הפקדים עדיין נעלמים אחרי זמן בלי PiP', /\{shown && \(/.test(np));
 t('אין שעוני JS [ZV_PLAYER_CORE]', !/VOD_WAIT_MS/.test(np));
 t('סרגל הגרירה של [SEEK_WITHOUT_DURATION] לא זז',
-  /seekTargetFor\(e\.nativeEvent\.locationX/.test(np));
+  /const dragTarget = e => seekTargetFor\(/.test(np));
 
 console.log(fail === 0
   ? `\n✓ pip-controls: ${pass} עברו, 0 נכשלו`

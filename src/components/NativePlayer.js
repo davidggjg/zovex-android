@@ -49,7 +49,9 @@ import {seekTargetFor} from '../utils/seekBar';
 // extractor flags, renderer mode, error policy or DataSource, and its
 // source-identity/remount behavior caused the field failures.
 import Video from './ZvVideo';
-import {BACK10, FS_ENTER, FS_EXIT, FWD10} from './playerIcons';
+import {
+  BACK10, FS_ENTER, FS_EXIT, FWD10, SHADE_BOTTOM, SHADE_TOP,
+} from './playerIcons';
 import {buildStreamSource, variantCount, variantLabel} from '../utils/liveSource';
 import {onPipControl, onPipMode, PIP_BACK, PIP_FWD, PIP_TOGGLE} from '../api/pip';
 import {srcTag} from '../utils/srcTag';
@@ -545,6 +547,22 @@ export default function NativePlayer({
   // התיקון: בלי אורך אין גרירה בכלל. לא נתפסת המחווה, לא זזה הנקודה,
   // ולא נשלחת בקשת דילוג. הדילוגים של ±10 ממשיכים לעבוד כרגיל — הם
   // יחסיים למיקום הנוכחי ולא לאורך, ולכן מעולם לא היו תלויים בו.
+  //
+  // ── [DRAG_MEASURED_FROM_THE_BAR] למה גרירה קדימה חזרה לתחילת הסרט ─────
+  //
+  // ‎locationX‎ אינו "המיקום על הפס". JSTouchDispatcher של אנדרואיד מחשב
+  // אותו מחדש בכל תזוזה מול הרכיב **העמוק ביותר שמתחת לאצבע באותו רגע**.
+  // הנקודה הלבנה עוקבת אחרי האצבע, ולכן כמעט תמיד הוא נמדד מהקצה של
+  // הנקודה: 0 עד 20, כלומר השניות הראשונות של הסרט. ואצבע שגלשה מעט
+  // מתחת לפס נמדדה מול הטקסט שם.
+  //
+  // לכן ‎locationX‎ נקרא פעם אחת, בתחילת הגרירה, רק כדי לדעת היכן הפס
+  // מתחיל במסך; משם מודדים לפי ‎pageX‎, שאינו תלוי במה שמתחת לאצבע.
+  // ילדי הפס מוגדרים ‎pointerEvents="none"‎ כדי שגם הקריאה הראשונה תהיה
+  // מול הפס עצמו.
+  const barLeftRef = useRef(0);
+  const dragTarget = e => seekTargetFor(
+    e.nativeEvent.pageX - barLeftRef.current, barWRef.current, durRef.current);
   const pan = useRef(
     PanResponder.create({
       // המחווה לא נתפסת בכלל בלי אורך — כך גם הקשה בודדת על הפס אינה
@@ -552,7 +570,8 @@ export default function NativePlayer({
       onStartShouldSetPanResponder: () => durRef.current > 0,
       onMoveShouldSetPanResponder: () => durRef.current > 0,
       onPanResponderGrant: e => {
-        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        barLeftRef.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+        const at = dragTarget(e);
         if (at == null) return;
         dragging.current = true;
         setScrub(true);          // [LOOK_ONLY]
@@ -560,7 +579,7 @@ export default function NativePlayer({
         setPos(at);
       },
       onPanResponderMove: e => {
-        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        const at = dragTarget(e);
         if (at == null) return;
         previewRef.current = at;
         setPos(at);
@@ -569,7 +588,7 @@ export default function NativePlayer({
         dragging.current = false;
         setScrub(false);         // [LOOK_ONLY]
         previewRef.current = null;
-        const at = seekTargetFor(e.nativeEvent.locationX, barWRef.current, durRef.current);
+        const at = dragTarget(e);
         if (at == null) return;
         seekTo(at);
         poke();
@@ -635,12 +654,13 @@ export default function NativePlayer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTime, isLive]);
 
-  // [LOOK_ONLY] מעבר רך בלי ספריית גרדיאנט: שמונה פסים עם אלפא יורדת.
-  // קודם היו כאן שני מלבנים שחורים עם קצה חד באמצע התמונה.
-  const fadeRows = (alpha, top) => Array.from({length: 8}, (_, i) => (
-    <View key={i} style={{flex: 1, backgroundColor:
-      `rgba(0,0,0,${(alpha * (top ? 8 - i : i + 1) / 8).toFixed(3)})`}} />
-  ));
+  // [LOOK_ONLY] הצללה חלקה מאחורי הפקדים. קודם היו כאן שמונה פסים שחורים
+  // עם אלפא יורדת, ועל תמונה בהירה ראו כל פס בנפרד. עכשיו זו תמונה אחת
+  // של 256 מדרגות אלפא שנמתחת על השטח. ‎fadeDuration=0‎: בלעדיו אנדרואיד
+  // מציג אותה באיחור של 300ms אחרי הפקדים.
+  const shade = src => (
+    <Image source={src} style={styles.shade} resizeMode="stretch" fadeDuration={0} />
+  );
 
   const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
   // [LOOK_ONLY] כמה כבר נטען. לעולם לא פחות מהמיקום עצמו, אחרת בגרירה
@@ -1015,7 +1035,7 @@ export default function NativePlayer({
           style={[styles.topbar, ltrRow()]}
           pointerEvents="box-none">
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              {fadeRows(0.72, true)}
+              {shade(SHADE_TOP)}
             </View>
             <TouchableOpacity style={styles.xbtn} onPress={onClose} hitSlop={12}>
               <Text style={styles.xtxt}>✕</Text>
@@ -1086,7 +1106,7 @@ export default function NativePlayer({
 
           <View style={styles.bottombar} pointerEvents="box-none">
             <View style={StyleSheet.absoluteFill} pointerEvents="none">
-              {fadeRows(0.8, false)}
+              {shade(SHADE_BOTTOM)}
             </View>
             {!uiLive && (
               <View style={[styles.progwrap, !(dur > 0) && styles.progwrapOff]}
@@ -1105,7 +1125,8 @@ export default function NativePlayer({
                     <Text style={styles.bubbleTxt}>{fmt(pos)}</Text>
                   </View>
                 )}
-                <View style={[styles.track, scrub && styles.trackFat]}>
+                <View pointerEvents="none"
+                  style={[styles.track, scrub && styles.trackFat]}>
                   {/* [LOOK_ONLY] כמה נטען — מאחורי הכחול, לפניו הרקע. */}
                   <View style={[styles.buf, scrub && styles.bufFat, pinLeft(0),
                                 {width: `${bufFrac * 100}%`}]} />
@@ -1262,8 +1283,9 @@ const styles = StyleSheet.create(tvStyles({
   liveMsg: {color: 'rgba(255,255,255,0.72)', fontSize: 13.5, marginTop: 16,
     fontWeight: '500'},
 
-  // [LOOK_ONLY] הרקע השחור האטום ירד. במקומו ‎fadeRows‎ מאחורי התוכן,
+  // [LOOK_ONLY] הרקע השחור האטום ירד. במקומו ‎shade‎ מאחורי התוכן,
   // שנמוג לתוך התמונה במקום להיחתך בקו ישר באמצע המסך.
+  shade: {position: 'absolute', top: 0, left: 0, width: '100%', height: '100%'},
   topbar: {
     position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 10,
     paddingTop: 8, paddingBottom: 40,

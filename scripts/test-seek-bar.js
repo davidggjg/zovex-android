@@ -79,8 +79,37 @@ t('החישוב הישן נמחק מכל שלושת המטפלים',
   !/f \* \(durRef\.current \|\| 0\)/.test(code('src/components/NativePlayer.js')),
   'נשאר שימוש חי ב-f * (durRef.current || 0)');
 t('שלושת המטפלים קוראים לחישוב',
-  (np.match(/seekTargetFor\(e\.nativeEvent\.locationX, barWRef\.current, durRef\.current\)/g) || [])
-    .length === 3);
+  (np.match(/const at = dragTarget\(e\);/g) || []).length === 3);
+t('ילדי הפס לא תופסים מגע', /<View pointerEvents="none"\s*\n\s*style=\{\[styles\.track,/.test(np));
+
+// [DRAG_MEASURED_FROM_THE_BAR] מריצים את המטפלים האמיתיים מול מה
+// שאנדרואיד באמת שולח: locationX נמדד מהרכיב שמתחת לאצבע באותו רגע.
+{
+  const a = np.indexOf('const barLeftRef = useRef(0);');
+  const b = np.indexOf(').current;', np.indexOf('PanResponder.create({', a));
+  const drag = path => {
+    const st = {seek: null, pos: []};
+    const ref = v => ({current: v});
+    const h = new Function('useRef', 'PanResponder', 'seekTargetFor', 'barWRef', 'durRef',
+      'dragging', 'setScrub', 'previewRef', 'setPos', 'seekTo', 'poke', 'posRef',
+      np.slice(a, b) + ').current; return pan;')(
+      ref, {create: x => x}, seekTargetFor, ref(300), ref(3600), ref(false),
+      () => {}, ref(null), v => st.pos.push(v), v => { st.seek = v; }, () => {}, ref(0));
+    // הפס מתחיל ב-18. [x במסך, הקצה השמאלי של הרכיב שמתחת לאצבע]
+    const ev = ([x, left]) => ({nativeEvent: {pageX: x, locationX: x - left}});
+    h.onPanResponderGrant(ev(path[0]));
+    path.slice(1).forEach(q => h.onPanResponderMove(ev(q)));
+    h.onPanResponderRelease(ev(path[path.length - 1]));
+    return st;
+  };
+  t('גרירה קדימה כשהנקודה מתחת לאצבע נוחתת איפה ששחררו',
+    drag([[48, 18], [120, 112], [168, 158]]).seek === 1800);
+  t('אצבע שגלשה אל הטקסט שמתחת לפס לא משנה את היעד',
+    drag([[48, 18], [168, 140]]).seek === 1800);
+  t('גרירה קדימה לעולם לא מראה מיקום אחורה בדרך',
+    drag([[48, 18], [90, 82], [120, 112], [168, 158]]).pos.every((v, i, l) => !i || v >= l[i - 1]));
+  t('הקשה בודדת על הפס עדיין מדלגת לשם', drag([[93, 18]]).seek === 900);
+}
 t('וכולם יוצאים על null', (np.match(/if \(at == null\) return;/g) || []).length === 3);
 t('המחווה לא נתפסת בלי אורך — גם הקשה בודדת אינה דילוג',
   /onStartShouldSetPanResponder: \(\) => durRef\.current > 0/.test(np) &&

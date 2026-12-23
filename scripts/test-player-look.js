@@ -95,10 +95,11 @@ console.log('\n6. המסגרת השחורה הפכה לדהייה');
 t('הרקע האטום ירד מהסרגל העליון',
   !/topbar: \{[\s\S]{0,260}backgroundColor: 'rgba\(0,0,0,0\.55\)'/.test(np));
 t('וגם מהתחתון', !/bottombar: \{[\s\S]{0,200}backgroundColor: 'rgba\(0,0,0,0\.45\)'/.test(np));
-t('ובמקומם שמונה פסים עם אלפא יורדת',
-  /const fadeRows = \(alpha, top\) => Array\.from\(\{length: 8\}/.test(np));
+t('ובמקומם תמונת הצללה אחת, לא פסים',
+  /const shade = src => \(\s*<Image source=\{src\}[^>]*resizeMode="stretch"/.test(np)
+  && !/fadeRows|Array\.from\(\{length: 8\}/.test(np));
 t('הדהייה מצוירת בשני הסרגלים',
-  (np.match(/fadeRows\(0\.\d+, (?:true|false)\)/g) || []).length === 2);
+  /\{shade\(SHADE_TOP\)\}/.test(np) && /\{shade\(SHADE_BOTTOM\)\}/.test(np));
 t('והיא לא בולעת מגע',
   (np.match(/<View style=\{StyleSheet\.absoluteFill\} pointerEvents="none">/g) || [])
     .length === 2);
