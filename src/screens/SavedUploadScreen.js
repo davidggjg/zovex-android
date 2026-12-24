@@ -13,6 +13,9 @@ import {
   ActivityIndicator, TextInput, Alert, NativeModules, Image,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {MetalFill} from '../theme/metal';
+import {BTN_R} from '../theme/tokens';
+import {AuroraBackdrop} from '../theme/components';
 
 // בורר משלנו ולא react-native-image-picker: זה פתח את גוגל תמונות, שמציג
 // פריטים שיושבים בענן ולא במכשיר — וסרט שהורדת יושב ב"הורדות" ובכלל לא מופיע
@@ -23,7 +26,7 @@ import {
   fetchJobStatus, fmtBytes, fmtEta,
 } from '../api/savedUpload';
 
-const RED = '#E50924';
+const RED = '#E01019';
 
 function Bar({pct, color}) {
   return (
@@ -216,6 +219,7 @@ export default function SavedUploadScreen({route, navigation}) {
 
   return (
     <View style={styles.container}>
+      <AuroraBackdrop height={320} />
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => {
@@ -245,7 +249,7 @@ export default function SavedUploadScreen({route, navigation}) {
       <ScrollView contentContainerStyle={styles.body}>
         <TouchableOpacity style={styles.pickBtn} onPress={pick} disabled={busy}>
           <Text style={styles.pickTxt}>
-            {file ? '🎬 בחר סרטון אחר' : '🎬 בחר סרטון מהמכשיר'}
+            {file ? 'בחר סרטון אחר' : 'בחר סרטון מהמכשיר'}
           </Text>
         </TouchableOpacity>
 
@@ -276,7 +280,7 @@ export default function SavedUploadScreen({route, navigation}) {
               <>
                 <Image source={{uri: poster.uri}} style={styles.posterImg} resizeMode="cover" />
                 <View style={styles.posterInfo}>
-                  <Text style={styles.stage}>🖼 הפוסטר שלך</Text>
+                  <Text style={styles.stage}>הפוסטר שלך</Text>
                   <Text style={styles.meta} numberOfLines={1}>{poster.name}</Text>
                   <Text style={styles.meta}>יוטמע בקובץ במקום החיפוש האוטומטי</Text>
                   {!busy && (
@@ -293,7 +297,7 @@ export default function SavedUploadScreen({route, navigation}) {
               </>
             ) : (
               <TouchableOpacity onPress={pickPoster} disabled={busy} style={styles.posterPick}>
-                <Text style={styles.pickTxt}>🖼 פוסטר משלי (לא חובה)</Text>
+                <Text style={styles.pickTxt}>פוסטר משלי (לא חובה)</Text>
                 <Text style={styles.meta}>בלי — השרת ימצא פוסטר לפי השם בכיתוב</Text>
               </TouchableOpacity>
             )}
@@ -358,9 +362,9 @@ export default function SavedUploadScreen({route, navigation}) {
 
         {phase === 'done' && (
           <View style={[styles.card, styles.okCard]}>
-            <Text style={styles.okTxt}>✅ הסרטון בהודעות השמורות</Text>
+            <Text style={styles.okTxt}>הסרטון בהודעות השמורות</Text>
             {tg?.poster === 'embedded' && (
-              <Text style={styles.meta}>🖼 הפוסטר מוטמע בתוך הקובץ</Text>
+              <Text style={styles.meta}>הפוסטר מוטמע בתוך הקובץ</Text>
             )}
             {!!poster && posterState === 'sent' && tg?.poster !== 'embedded' && (
               <Text style={[styles.meta, {color: '#f0b429'}]}>
@@ -401,8 +405,9 @@ export default function SavedUploadScreen({route, navigation}) {
           style={[styles.go, (!file || busy || blocked) && styles.goOff]}
           onPress={start}
           disabled={!file || busy || blocked}>
+          {!(!file || busy || blocked) && <MetalFill />}
           {busy ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.goTxt}>{phase === 'done' ? 'העלה עוד סרטון' : 'העלה'}</Text>}
+                : <Text style={[styles.goTxt, (!file || blocked) && styles.goTxtOff]}>{phase === 'done' ? 'העלה עוד סרטון' : 'העלה'}</Text>}
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -410,44 +415,45 @@ export default function SavedUploadScreen({route, navigation}) {
 }
 
 const styles = StyleSheet.create(tvStyles({
-  container: {flex: 1, backgroundColor: '#0a0a0a'},
+  container: {flex: 1, backgroundColor: '#0A0A0C'},
   header: {flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
-           padding: 16, borderBottomWidth: 1, borderBottomColor: '#1c1c1e'},
-  back: {width: 36, height: 36, borderRadius: 18, backgroundColor: '#1c1c1e',
+           padding: 16, borderBottomWidth: 1, borderBottomColor: '#17181C'},
+  back: {width: 36, height: 36, borderRadius: 18, backgroundColor: '#17181C',
          alignItems: 'center', justifyContent: 'center'},
   backTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
   title: {color: '#fff', fontSize: 17, fontWeight: '800', textAlign: 'right'},
-  sub: {color: '#888', fontSize: 12, textAlign: 'right', marginTop: 2},
+  sub: {color: '#A9ACB6', fontSize: 12, textAlign: 'right', marginTop: 2},
   body: {padding: 16, paddingBottom: 40, gap: 14},
-  pickBtn: {backgroundColor: '#1c1c1e', borderRadius: 14, paddingVertical: 18,
-            alignItems: 'center', borderWidth: 1, borderColor: '#2c2c2e'},
+  pickBtn: {backgroundColor: '#17181C', borderRadius: 24, paddingVertical: 18,
+            alignItems: 'center', borderWidth: 1, borderColor: '#2C2E35'},
   pickTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
-  card: {backgroundColor: '#141416', borderRadius: 14, padding: 14,
-         borderWidth: 1, borderColor: '#232326', gap: 8},
+  card: {backgroundColor: '#111216', borderRadius: 24, padding: 14,
+         borderWidth: 1, borderColor: '#2C2E35', gap: 8},
   fileName: {color: '#fff', fontSize: 14, fontWeight: '700', textAlign: 'right'},
-  meta: {color: '#9a9aa2', fontSize: 12, textAlign: 'right'},
+  meta: {color: '#A9ACB6', fontSize: 12, textAlign: 'right'},
   stage: {color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'right'},
-  input: {backgroundColor: '#141416', borderRadius: 12, borderWidth: 1,
-          borderColor: '#232326', color: '#fff', paddingHorizontal: 14,
+  input: {backgroundColor: '#111216', borderRadius: 24, borderWidth: 1,
+          borderColor: '#2C2E35', color: '#fff', paddingHorizontal: 14,
           paddingVertical: 12, textAlign: 'right', fontSize: 14},
   posterRow: {flexDirection: 'row-reverse', gap: 12, alignItems: 'center'},
-  posterPick: {flex: 1, backgroundColor: '#141416', borderRadius: 14, paddingVertical: 14,
-               alignItems: 'center', borderWidth: 1, borderColor: '#232326',
+  posterPick: {flex: 1, backgroundColor: '#111216', borderRadius: 24, paddingVertical: 14,
+               alignItems: 'center', borderWidth: 1, borderColor: '#2C2E35',
                borderStyle: 'dashed', gap: 4},
-  posterImg: {width: 72, height: 108, borderRadius: 8, backgroundColor: '#1c1c1e'},
+  posterImg: {width: 72, height: 108, borderRadius: 16, backgroundColor: '#17181C'},
   posterInfo: {flex: 1, gap: 4},
   posterBtns: {flexDirection: 'row-reverse', gap: 8, marginTop: 4},
-  smallBtn: {backgroundColor: '#1c1c1e', borderRadius: 8, paddingHorizontal: 14,
-             paddingVertical: 6, borderWidth: 1, borderColor: '#2c2c2e'},
+  smallBtn: {backgroundColor: '#17181C', borderRadius: BTN_R, paddingHorizontal: 14,
+             paddingVertical: 6, borderWidth: 1, borderColor: '#2C2E35'},
   smallTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
-  barBg: {height: 8, borderRadius: 4, backgroundColor: '#242428', overflow: 'hidden'},
+  barBg: {height: 8, borderRadius: 4, backgroundColor: '#24262C', overflow: 'hidden'},
   barFill: {height: '100%', borderRadius: 4},
   okCard: {borderColor: '#2b5d3a', backgroundColor: '#12301d'},
   okTxt: {color: '#7ee2a0', fontSize: 14, fontWeight: '800', textAlign: 'right'},
   errCard: {borderColor: '#5d2b2b', backgroundColor: '#301212'},
   errTxt: {color: '#ff9b9b', fontSize: 13, textAlign: 'right'},
-  go: {backgroundColor: RED, borderRadius: 14, paddingVertical: 16,
+  go: {backgroundColor: '#C9CCD4', overflow: 'hidden', borderRadius: BTN_R, paddingVertical: 16,
        alignItems: 'center', marginTop: 4},
-  goOff: {backgroundColor: '#3a2023'},
-  goTxt: {color: '#fff', fontSize: 16, fontWeight: '800'},
+  goOff: {backgroundColor: '#1E2026'},
+  goTxtOff: {color: '#858893'},
+  goTxt: {color: '#0C0C0E', fontSize: 16, fontWeight: '800'},
 }));

@@ -1071,7 +1071,7 @@ export default function AdminDashboardScreen({navigation}) {
 }
 
 const styles = StyleSheet.create({
-  container: {flex: 1, backgroundColor: '#0a0a0a'},
+  container: {flex: 1, backgroundColor: '#0A0A0C'},
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1080,10 +1080,10 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: '#17181C',
   },
   headerTitle: {color: '#fff', fontSize: 16, fontWeight: '700'},
   backBtn: {padding: 4},
-  backTxt: {color: '#aaa', fontSize: 20},
+  backTxt: {color: '#A9ACB6', fontSize: 20},
   webview: {flex: 1, backgroundColor: '#F5F5F7'},
 });

@@ -91,7 +91,12 @@ const mocks = [
   [/\/tvPicture$/, {__esModule: true, getPictureSize: async () => 1, PICTURE_DEFAULT: 1}],
 ];
 const cache = new Map();
+const isImage = f => /\.(png|webp|jpe?g)$/.test(f);
 function load(abs) {
+  if (isImage(abs)) {
+    if (!fs.existsSync(abs)) throw new Error('חסרה תמונה ' + abs);
+    return 1;
+  }
   const f = [abs, abs + '.js', path.join(abs, 'index.js')].find(x => fs.existsSync(x) && fs.statSync(x).isFile());
   if (!f) throw new Error('חסר ' + abs);
   if (cache.has(f)) return cache.get(f).exports;

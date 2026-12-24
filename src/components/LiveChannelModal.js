@@ -4,6 +4,8 @@ import {
   View, Text, Image, ScrollView, StyleSheet, Modal, ActivityIndicator,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {MetalFill, PlayTri} from '../theme/metal';
+import {BTN_R} from '../theme/tokens';
 import TvFocusable from './TvFocusable';
 import {fetchChannelSchedule, splitNowNext, channelSlug} from '../api/epg';
 import {
@@ -105,12 +107,14 @@ export default function LiveChannelModal({channel, onPlay, onClose}) {
             )}
 
             <TvFocusable style={s.playBtn} onPress={play} hasFocus>
-              <Text style={s.playTxt}>▶ צפה בשידור החי</Text>
+              <MetalFill />
+              <PlayTri size={13} />
+              <Text style={s.playTxt}>צפה בשידור החי</Text>
             </TvFocusable>
 
             {programs === null ? (
               <View style={s.loading}>
-                <ActivityIndicator color="#E50924" />
+                <ActivityIndicator color="#E01019" />
                 <Text style={s.loadingTxt}>טוען לוח שידורים…</Text>
               </View>
             ) : upcoming.length > 0 ? (
@@ -153,54 +157,55 @@ export default function LiveChannelModal({channel, onPlay, onClose}) {
 }
 
 const s = StyleSheet.create(tvStyles({
-  overlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#0a0a0a'},
+  overlay: {...StyleSheet.absoluteFillObject, backgroundColor: '#0A0A0C'},
   closeBtn: {
     // שמאל, כמו בשאר המסכים — ראה ההערה ב-LegalScreen.
     position: 'absolute', top: 14, left: 14, zIndex: 10,
-    backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 20,
-    width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+    width: 44, height: 44, justifyContent: 'center', alignItems: 'center',
   },
   closeTxt: {color: '#fff', fontSize: 14, fontWeight: '700'},
-  thumb: {width: '100%', height: 260, resizeMode: 'cover'},
-  noThumb: {width: '100%', height: 160, backgroundColor: '#1c1c1e'},
+  thumb: {width: '100%', height: 260, resizeMode: 'contain', backgroundColor: '#111216'},
+  noThumb: {width: '100%', height: 160, backgroundColor: '#17181C'},
   body: {padding: 18},
   title: {color: '#fff', fontSize: 20, fontWeight: '800', textAlign: 'right', marginBottom: 8},
   liveTag: {
     flexDirection: 'row-reverse', alignItems: 'center', alignSelf: 'flex-end',
-    backgroundColor: '#E50924', borderRadius: 20, paddingHorizontal: 12,
+    backgroundColor: '#E01019', borderRadius: 20, paddingHorizontal: 12,
     paddingVertical: 4, marginBottom: 14, gap: 6,
   },
   liveDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff'},
   liveTxt: {color: '#fff', fontSize: 12, fontWeight: '700'},
   nowBox: {marginBottom: 16},
-  nowLabel: {color: '#ddd', fontSize: 13, fontWeight: '700', textAlign: 'right', marginBottom: 4},
+  nowLabel: {color: '#A9ACB6', fontSize: 13, fontWeight: '700', textAlign: 'right', marginBottom: 4},
   nowTitle: {color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'right'},
-  nowTime: {color: '#E50924', fontSize: 13, textAlign: 'right', marginTop: 2},
-  nowDesc: {color: '#bbb', fontSize: 13, lineHeight: 20, textAlign: 'right', marginTop: 6},
-  playBtn: {backgroundColor: '#E50924', borderRadius: 12, paddingVertical: 14, alignItems: 'center'},
-  playTxt: {color: '#fff', fontSize: 16, fontWeight: '800'},
+  nowTime: {color: '#FF3A3C', fontSize: 13, textAlign: 'right', marginTop: 2},
+  nowDesc: {color: '#A9ACB6', fontSize: 13, lineHeight: 20, textAlign: 'right', marginTop: 6},
+  playBtn: {backgroundColor: '#C9CCD4', overflow: 'hidden', borderRadius: BTN_R, paddingVertical: 15,
+            flexDirection: 'row-reverse', gap: 9, alignItems: 'center', justifyContent: 'center'},
+  playTxt: {color: '#0C0C0E', fontSize: 16, fontWeight: '800'},
   loading: {flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginTop: 22},
-  loadingTxt: {color: '#888', fontSize: 13},
+  loadingTxt: {color: '#858893', fontSize: 13},
   sched: {marginTop: 24},
   schedHead: {color: '#fff', fontSize: 14, fontWeight: '900', textAlign: 'right', marginBottom: 10},
   row: {
     flexDirection: 'row-reverse', alignItems: 'center', gap: 12,
-    backgroundColor: '#1a1a1a', borderRadius: 12, padding: 10, marginBottom: 8,
-    borderWidth: 1, borderColor: '#2a2a2a',
+    backgroundColor: '#17181C', borderRadius: 20, padding: 12, marginBottom: 8,
+    borderWidth: 1, borderColor: '#2C2E35',
   },
-  rowNow: {backgroundColor: 'rgba(229,9,36,0.12)', borderColor: '#E50924'},
-  rowTime: {color: '#888', fontSize: 14, fontWeight: '800', width: 46, textAlign: 'center'},
-  rowTimeNow: {color: '#E50924'},
+  rowNow: {backgroundColor: 'rgba(224,16,25,0.12)', borderColor: '#E01019'},
+  rowTime: {color: '#858893', fontSize: 14, fontWeight: '800', width: 46, textAlign: 'center'},
+  rowTimeNow: {color: '#FF3A3C'},
   rowBody: {flex: 1},
   rowTitle: {color: '#fff', fontSize: 14, fontWeight: '700', textAlign: 'right'},
   rowTitleNow: {fontWeight: '800'},
-  rowDesc: {color: '#888', fontSize: 12, textAlign: 'right', marginTop: 2},
-  rowLive: {color: '#E50924', fontSize: 12, fontWeight: '800'},
+  rowDesc: {color: '#858893', fontSize: 12, textAlign: 'right', marginTop: 2},
+  rowLive: {color: '#FF3A3C', fontSize: 12, fontWeight: '800'},
   remindBtn: {
-    borderWidth: 1, borderColor: '#444', borderRadius: 8,
-    paddingHorizontal: 10, paddingVertical: 6,
+    borderWidth: 1, borderColor: '#3A3D46', borderRadius: BTN_R,
+    paddingHorizontal: 12, paddingVertical: 6,
   },
-  remindBtnOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
-  remindTxt: {color: '#bbb', fontSize: 12, fontWeight: '700'},
+  remindBtnOn: {backgroundColor: '#E01019', borderColor: '#E01019'},
+  remindTxt: {color: '#A9ACB6', fontSize: 12, fontWeight: '700'},
   remindTxtOn: {color: '#fff'},
 }));

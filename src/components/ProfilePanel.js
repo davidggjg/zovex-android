@@ -16,9 +16,12 @@ import React from 'react';
 import {View, Text, Image, StyleSheet, ScrollView, Linking} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import TvFocusable from './TvFocusable';
-import {colors, font} from '../theme/tokens';
+import {colors, font, IS_TV} from '../theme/tokens';
+import {Ico, Flare} from '../theme/metal';
 
-function Row({label, hint, onPress, danger, last}) {
+const GLOW = require('../../assets/ui-glow.png');
+
+function Row({icon, label, hint, onPress, danger, last}) {
   return (
     <TvFocusable style={[s.row, last && s.rowLast]} onPress={onPress}>
       <Text style={s.chev}>‹</Text>
@@ -26,6 +29,19 @@ function Row({label, hint, onPress, danger, last}) {
         <Text style={[s.rowTxt, danger && s.rowDanger]}>{label}</Text>
         {!!hint && <Text style={s.rowHint}>{hint}</Text>}
       </View>
+      <View style={[s.rowIcon, danger && s.rowIconDanger]}>
+        <Ico name={icon} size={20} color={danger ? colors.primaryHi : colors.silver} />
+      </View>
+    </TvFocusable>
+  );
+}
+
+/** ריבוע גדול לדברים שנכנסים אליהם הכי הרבה. */
+function Tile({icon, label, onPress}) {
+  return (
+    <TvFocusable style={s.tile} onPress={onPress}>
+      <View style={s.tileIcon}><Ico name={icon} size={24} color={colors.primaryHi} /></View>
+      <Text style={s.tileTxt} numberOfLines={2}>{label}</Text>
     </TvFocusable>
   );
 }
@@ -44,56 +60,55 @@ export default function ProfilePanel({
       contentContainerStyle={[s.body, contentStyle]}
       showsVerticalScrollIndicator={false}>
       {/* הכרטיס העליון: מי אתה. */}
-      <View style={s.card}>
-        <View style={s.head}>
-          <View style={s.headTxt}>
-            <Text style={s.name} numberOfLines={1}>
-              {user?.name || user?.given_name || 'אורח'}
+      <View style={[s.card, s.userCard]}>
+        <Image source={GLOW} resizeMode="stretch" fadeDuration={0} style={s.userGlow} />
+        <Flare style={s.userFlare} />
+        {user?.picture ? (
+          <Image source={{uri: user.picture}} style={s.avatar} />
+        ) : (
+          <View style={s.avatarFallback}>
+            <Text style={s.avatarLetter}>
+              {(user?.given_name || user?.name || '?')[0]}
             </Text>
-            {!!user?.email && (
-              <Text style={s.email} numberOfLines={1}>{user.email}</Text>
-            )}
           </View>
-          {user?.picture ? (
-            <Image source={{uri: user.picture}} style={s.avatar} />
-          ) : (
-            <View style={s.avatarFallback}>
-              <Text style={s.avatarLetter}>
-                {(user?.given_name || user?.name || '?')[0]}
-              </Text>
-            </View>
-          )}
-        </View>
+        )}
+        <Text style={s.name} numberOfLines={1}>
+          {user?.name || user?.given_name || 'אורח'}
+        </Text>
+        {!!user?.email && (
+          <Text style={s.email} numberOfLines={1}>{user.email}</Text>
+        )}
       </View>
 
       <Text style={s.section}>הצפייה שלי</Text>
-      <View style={s.card}>
-        <Row label="היסטוריית צפייה" onPress={() => onPick('history')} />
-        <Row label="המועדפים שלי" onPress={() => onPick('favorites')} />
-        <Row label="ההורדות שלי" onPress={() => onPick('downloads')} last />
+      {/* מימין לשמאל, באותו סדר כמו שהיה: היסטוריה, מועדפים, הורדות. */}
+      <View style={s.tiles}>
+        <Tile icon="history" label="היסטוריית צפייה" onPress={() => onPick('history')} />
+        <Tile icon="heart" label="המועדפים שלי" onPress={() => onPick('favorites')} />
+        <Tile icon="down" label="ההורדות שלי" onPress={() => onPick('downloads')} />
       </View>
 
       <Text style={s.section}>האפליקציה</Text>
       <View style={s.card}>
-        <Row label="הגדרות" onPress={() => onNavigate('Settings')} />
+        <Row icon="gear" label="הגדרות" onPress={() => onNavigate('Settings')} />
         {/* תמיכה וביקורות — אותו עמוד שהסרגל התחתון מוביל אליו.
             שתי דרכים לאותו מקום הן לא כפילות: מי שמחפש "איפה מדווחים על
             תקלה" מחפש את זה בפרופיל, ומי שרוצה לקרוא דעות נתקל בזה
             בסרגל. */}
         {onSupport ? (
-          <Row label="תמיכה וביקורות" hint="דעות המשתמשים, דירוג ודיווח תקלות"
+          <Row icon="chat" label="תמיכה וביקורות" hint="דעות המשתמשים, דירוג ודיווח תקלות"
                onPress={onSupport} />
         ) : null}
         {/* מדיניות הפרטיות קיבלה שורה משלה.
             היא הייתה קבורה בתוך "מידע ותנאים" — מסך עם ארבע לשוניות שצריך
             לדעת מראש שהיא שם. זכות של המשתמש לא אמורה לדרוש חיפוש, ולכן
             היא כאן בשמה המלא ונפתחת ישירות על הלשונית הנכונה. */}
-        <Row label="מדיניות פרטיות" hint="איזה מידע נשמר ומה נעשה בו"
+        <Row icon="shield" label="מדיניות פרטיות" hint="איזה מידע נשמר ומה נעשה בו"
              onPress={() => onNavigate('Legal', {doc: 'privacy'})} />
-        <Row label="תנאי שימוש" onPress={() => onNavigate('Legal', {doc: 'terms'})} />
-        <Row label="זכויות יוצרים והסרת תוכן"
+        <Row icon="doc" label="תנאי שימוש" onPress={() => onNavigate('Legal', {doc: 'terms'})} />
+        <Row icon="copyright" label="זכויות יוצרים והסרת תוכן"
              onPress={() => onNavigate('Legal', {doc: 'copyright'})} />
-        <Row label="שרת הדיסקורד"
+        <Row icon="community" label="שרת הדיסקורד"
              onPress={() => discordUrl && Linking.openURL(discordUrl).catch(() => {})} last />
       </View>
 
@@ -105,9 +120,9 @@ export default function ProfilePanel({
           <Text style={s.section}>חשבון</Text>
           <View style={s.card}>
             {historyCount > 0 && (
-              <Row label="נקה היסטוריית צפייה" onPress={() => onPick('clearHistory')} danger />
+              <Row icon="trash" label="נקה היסטוריית צפייה" onPress={() => onPick('clearHistory')} danger />
             )}
-            <Row label="יציאה מהחשבון" onPress={() => onPick('signOut')} danger last />
+            <Row icon="exit" label="יציאה מהחשבון" onPress={() => onPick('signOut')} danger last />
           </View>
         </>
       )}
@@ -116,30 +131,44 @@ export default function ProfilePanel({
 }
 
 const s = StyleSheet.create(tvStyles({
-  body: {padding: 16, paddingBottom: 40},
-  section: {color: colors.textMuted, fontSize: font.caption, fontWeight: '700',
-            textAlign: 'right', marginTop: 20, marginBottom: 8, marginRight: 4},
-  card: {backgroundColor: colors.surfaceElevated, borderRadius: 14, overflow: 'hidden'},
+  body: {padding: 16, paddingBottom: 40, width: '100%', maxWidth: 640, alignSelf: 'center'},
+  section: {color: colors.text, fontSize: font.cardTitle + 1, fontWeight: '800',
+            textAlign: 'right', marginTop: 24, marginBottom: 11, marginRight: 6},
+  card: {backgroundColor: colors.surface, borderRadius: 26, overflow: 'hidden',
+         borderWidth: 1, borderColor: colors.hairline},
 
-  head: {flexDirection: 'row-reverse', alignItems: 'center', gap: 12, padding: 16},
-  headTxt: {flex: 1, alignItems: 'flex-end'},
-  name: {color: colors.text, fontSize: 17, fontWeight: '800'},
-  email: {color: colors.textMuted, fontSize: 13, marginTop: 3},
-  avatar: {width: 52, height: 52, borderRadius: 26},
-  avatarFallback: {width: 52, height: 52, borderRadius: 26,
-                   backgroundColor: colors.primary,
+  userCard: {alignItems: 'center', paddingTop: 26, paddingBottom: 22, paddingHorizontal: 18},
+  userGlow: {position: 'absolute', top: -150, left: '8%', width: '84%', height: 300,
+             tintColor: colors.auroraRed, opacity: 0.42},
+  userFlare: {position: 'absolute', top: 0, left: '30%', width: '40%', height: 3},
+  avatar: {width: 88, height: 88, borderRadius: 44, borderWidth: 2.5, borderColor: colors.primary},
+  avatarFallback: {width: 88, height: 88, borderRadius: 44,
+                   backgroundColor: colors.surfaceElevated,
+                   borderWidth: 2.5, borderColor: colors.primary,
                    alignItems: 'center', justifyContent: 'center'},
-  avatarLetter: {color: '#fff', fontSize: 22, fontWeight: '800'},
+  avatarLetter: {color: colors.text, fontSize: 36, fontWeight: '800'},
+  name: {color: colors.text, fontSize: 23, fontWeight: '900', marginTop: 13, textAlign: 'center'},
+  email: {color: colors.textSecondary, fontSize: 14, marginTop: 3, textAlign: 'center'},
 
-  // ‎row-reverse‎: הטקסט נצמד לימין והשברון לשמאל, באותו מקום בכל שורה.
-  row: {flexDirection: 'row-reverse', alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingVertical: 15, paddingHorizontal: 16,
+  tiles: {flexDirection: 'row-reverse', gap: 10},
+  tile: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10,
+         minHeight: 116, paddingVertical: 15, paddingHorizontal: 6,
+         backgroundColor: colors.surface, borderRadius: IS_TV ? 12 : 24,
+         borderWidth: 1, borderColor: colors.hairline},
+  tileIcon: {width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center',
+             backgroundColor: colors.focusTint},
+  tileTxt: {color: colors.text, fontSize: 13.5, lineHeight: 18, fontWeight: '700', textAlign: 'center'},
+
+  row: {flexDirection: 'row', alignItems: 'center', gap: 13,
+        minHeight: 64, paddingVertical: 10, paddingHorizontal: 15,
         borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border},
   rowLast: {borderBottomWidth: 0},
+  rowIcon: {width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: colors.surfaceElevated},
+  rowIconDanger: {backgroundColor: colors.focusTint},
   rowTxtWrap: {flex: 1, alignItems: 'flex-end'},
-  rowTxt: {color: colors.text, fontSize: 15, fontWeight: '600'},
-  rowHint: {color: colors.textMuted, fontSize: 12, marginTop: 2},
-  rowDanger: {color: colors.primary},
-  chev: {color: colors.textMuted, fontSize: 20, lineHeight: 22},
+  rowTxt: {color: colors.text, fontSize: 15.5, fontWeight: '700', textAlign: 'right'},
+  rowHint: {color: colors.textMuted, fontSize: 12.5, marginTop: 1, textAlign: 'right'},
+  rowDanger: {color: colors.primaryHi},
+  chev: {color: colors.textMuted, fontSize: 22, lineHeight: 24, width: 14, textAlign: 'center'},
 }));

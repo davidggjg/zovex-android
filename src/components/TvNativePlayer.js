@@ -258,7 +258,7 @@ export default function TvNativePlayer({
 }
 
 // הכחול של ZOVEX, כמו בנגן הטלפון.
-const ACCENT = '#1D5CFF';
+const ACCENT = '#E01019';
 
 const styles = StyleSheet.create(tvStyles({
   wrap: {flex: 1, backgroundColor: '#000'},
@@ -289,10 +289,10 @@ const styles = StyleSheet.create(tvStyles({
   pauseRow: {flexDirection: 'row', alignItems: 'center', gap: 6},
   pauseBar: {width: ts(6), height: ts(27), borderRadius: 2.5, backgroundColor: '#fff'},
   liveTag: {flexDirection: 'row', alignItems: 'center', gap: 8, marginStart: 14},
-  liveDot: {width: ts(8), height: ts(8), borderRadius: 4, backgroundColor: '#FF3B41'},
+  liveDot: {width: ts(8), height: ts(8), borderRadius: 4, backgroundColor: '#FF3A3C'},
   liveTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
   time: {color: 'rgba(255,255,255,0.82)', fontSize: 16, marginStart: 14},
   diag: {position: 'absolute', top: 0, left: 0, right: 0,
     backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 8, paddingVertical: 6},
-  diagTxt: {color: '#9ad', fontSize: 11, textAlign: 'left'},
+  diagTxt: {color: '#C9CCD4', fontSize: 11, textAlign: 'left'},
 }));

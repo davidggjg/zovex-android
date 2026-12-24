@@ -87,7 +87,7 @@ export default function HomeSkeleton({heroHeight, cardWidth, cardHeight}) {
   const cards = Math.ceil(W / (cardWidth + spacing.sm)) + 1;
   return (
     <View style={s.wrap} pointerEvents="none">
-      <SkeletonBox width="100%" height={heroHeight} radius={radius.hero} />
+      <SkeletonBox width={W} height={heroHeight} radius={0} style={s.hero} />
       <SkeletonRow cardW={cardWidth} cardH={cardHeight} count={cards} />
       <SkeletonRow cardW={cardWidth} cardH={cardHeight} count={cards} />
       <SkeletonRow cardW={cardWidth} cardH={cardHeight} count={cards} />
@@ -98,6 +98,7 @@ export default function HomeSkeleton({heroHeight, cardWidth, cardHeight}) {
 const s = StyleSheet.create(tvStyles({
   wrap: {flex: 1, paddingTop: spacing.lg, paddingHorizontal: spacing.lg,
          gap: spacing.xl},
+  hero: {marginHorizontal: -spacing.lg, marginTop: -spacing.lg},
   box: {backgroundColor: colors.surfaceElevated, overflow: 'hidden'},
   // פס האור. רחב, ובנוי מפרוסות כדי שלא יהיו לו קצוות — ראה SLICES.
   shine: {position: 'absolute', top: 0, bottom: 0, left: 0, flexDirection: 'row'},

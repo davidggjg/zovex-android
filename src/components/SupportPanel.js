@@ -32,8 +32,10 @@ import {
   StyleSheet, Linking, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import TvFocusable from './TvFocusable';
+import {MetalFill} from '../theme/metal';
+import {claimTouch, edgeFlick} from './SwipePager';
 import {StarRow, StarPicker, Histogram} from './Stars';
-import {colors, font, radius, spacing, topLight, IS_TV} from '../theme/tokens';
+import {colors, font, radius, spacing, topLight, IS_TV, BTN_R} from '../theme/tokens';
 import {tvStyles} from '../theme/tvScale';
 import {TELEGRAM_URL, DISCORD_URL} from '../config/links';
 import {sendFeedback, fetchMyFeedback} from '../api/movies';
@@ -60,6 +62,7 @@ export default function SupportPanel({
   // גובה הסרגל התחתון. התוכן חייב להיגמר מעליו, אחרת השורה האחרונה
   // יושבת מתחתיו ואי אפשר להגיע אליה.
   bottomInset = 0,
+  active = true,   // הדף מוצג עכשיו; כשהוא מחוץ למסך לא פונים לשרת
 }) {
   const uid = reviewUserId(user);
   const [tab, setTab] = useState(initialTab);
@@ -97,7 +100,9 @@ export default function SupportPanel({
   // שהמשתמש נוגע: מי שגורר הולך להגיע לשם בעוד 200ms, ועמוד ריק באמצע
   // ההחלקה גרוע בהרבה מבקשה אחת מוקדמת.
   const [seen, setSeen] = useState(() => ({[initialTab]: true}));
-  const onBeginDrag = useCallback(() => {
+  const dragFrom = useRef(0);
+  const onBeginDrag = useCallback(e => {
+    dragFrom.current = e.nativeEvent.contentOffset.x;
     setSeen(v => (TABS.every(t => v[t.k])
       ? v
       : TABS.reduce((acc, t) => { acc[t.k] = true; return acc; }, {})));
@@ -115,6 +120,9 @@ export default function SupportPanel({
     setSeen(v => (v[k] ? v : {...v, [k]: true}));
     setTab(k);
   }, []);
+
+  // בלשונית הראשונה החלקה שמאלה יוצאת לדף הפרופיל; בתוך הדפדוף הוא קודם.
+  const edge = useMemo(() => claimTouch(dir => dir < 0 && tabRef.current === TABS[0].k), []);
 
   const pickTab = useCallback(k => {
     const i = TABS.findIndex(t => t.k === k);
@@ -139,6 +147,13 @@ export default function SupportPanel({
   // ‎useMemo‎ ולא יצירה מחדש בכל רינדור: ‎Animated.event‎ עם מנוע מקורי
   // מחבר צומת מקורי לכל מופע, ושרשרת של מופעים מתים היא בדיוק הדליפה
   // שמאטה גלילה אחרי כמה מעברים.
+  const onEndDrag = useCallback(e => {
+    onTick(e);
+    const n = e.nativeEvent;
+    if (tabRef.current === TABS[0].k && Math.abs(n.contentOffset.x - dragFrom.current) < 2 &&
+        Math.abs((n.velocity && n.velocity.x) || 0) > 0.25) edgeFlick(-1);
+  }, [onTick]);
+
   const onScroll = useMemo(() => Animated.event(
     [{nativeEvent: {contentOffset: {x: scrollX}}}],
     {useNativeDriver: true, listener: onTick},
@@ -167,6 +182,7 @@ export default function SupportPanel({
     <View style={styles.root}>
       <TabBar tab={tab} onTab={pickTab} scrollX={scrollX} pagerW={w} />
       <KeyboardAvoidingView
+        {...edge}
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.ScrollView
@@ -187,18 +203,18 @@ export default function SupportPanel({
           scrollEventThrottle={16}
           onScroll={onScroll}
           onScrollBeginDrag={onBeginDrag}
-          onScrollEndDrag={onTick}
+          onScrollEndDrag={onEndDrag}
           onMomentumScrollEnd={onTick}>
           {pages.map(t => (
             <View key={t.k} style={{width: w || 1}}>
               {!seen[t.k] ? null
-                : t.k === 'reviews' ? <ReviewsTab uid={uid} bottomInset={bottomInset} />
+                : t.k === 'reviews' ? <ReviewsTab uid={uid} bottomInset={bottomInset} active={active} />
                 : t.k === 'write' ? (
                   <WriteTab user={user} uid={uid} onNeedLogin={onNeedLogin}
                             bottomInset={bottomInset} />
                 ) : (
                   <BugTab user={user} uid={uid} onNeedLogin={onNeedLogin}
-                          bottomInset={bottomInset} />
+                          bottomInset={bottomInset} active={active} />
                 )}
             </View>
           ))}
@@ -246,8 +262,9 @@ function TabBar({tab, onTab, scrollX, pagerW}) {
         {seg ? (
           <Animated.View
             pointerEvents="none"
-            style={[styles.pill, {width: seg, transform: [{translateX: x}]}]}
-          />
+            style={[styles.pill, {width: seg - 8, transform: [{translateX: x}]}]}>
+            <MetalFill />
+          </Animated.View>
         ) : null}
         {TABS.map(t => (
           <TvFocusable
@@ -268,7 +285,7 @@ function TabBar({tab, onTab, scrollX, pagerW}) {
 }
 
 // ── לשונית 1: הביקורות של כולם ──────────────────────────────────────────
-const ReviewsTab = memo(function ReviewsTab({uid, bottomInset}) {
+const ReviewsTab = memo(function ReviewsTab({uid, bottomInset, active}) {
   const [state, setState] = useState('loading');
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState(emptySummary());
@@ -281,6 +298,16 @@ const ReviewsTab = memo(function ReviewsTab({uid, bottomInset}) {
     setState(r.status === 'ok' ? 'ok' : r.status);
   }, []);
   useEffect(() => { load(); }, [load]);
+  // הדף נשאר טעון בין ביקורים, ולכן בכל כניסה חוזרת מרעננים בשקט.
+  const visited = useRef(active);
+  useEffect(() => {
+    if (!active) return;
+    if (!visited.current) { visited.current = true; return; }
+    fetchReviews({limit: 100}).then(r => {
+      if (r.status !== 'ok') return;
+      setItems(r.items); setSummary(r.summary); setState('ok');
+    }).catch(() => {});
+  }, [active]);
 
   if (state === 'loading') {
     return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
@@ -368,7 +395,7 @@ function SummaryCard({summary}) {
 // מקבל תמיד את אותו צבע, בכל מכשיר ובכל פתיחה, בלי שום נתון חדש
 // ובלי שמירה של כלום. כל הגוונים כהים דיים כדי שאות לבנה תיקרא עליהם.
 const AVATAR_COLORS = [
-  '#3B5BDB', '#2F9E44', '#9C36B5', '#0B7285', '#B35C00', '#C2255C',
+  '#8E0B12', '#3A3D46', '#1E3A5C', '#6B2A22', '#4A4C54', '#2F4A63',
 ];
 function avatarColor(name) {
   const t = String(name || '');
@@ -558,7 +585,8 @@ const WriteTab = memo(function WriteTab({user, uid, onNeedLogin, bottomInset}) {
           style={[styles.primaryBtn, (saving || rating < 1) && styles.primaryBtnOff]}
           onPress={save}
           disabled={saving || rating < 1}>
-          <Text style={styles.primaryTxt}>
+          {!(saving || rating < 1) && <MetalFill />}
+          <Text style={[styles.primaryTxt, (saving || rating < 1) && styles.primaryTxtOff]}>
             {saving ? 'שומר…' : existing ? 'עדכון הביקורת' : 'פרסום הביקורת'}
           </Text>
         </TvFocusable>
@@ -582,7 +610,7 @@ const WriteTab = memo(function WriteTab({user, uid, onNeedLogin, bottomInset}) {
 // זהו פאנל התמיכה הקיים, באותו יעד בדיוק: אותו ‎sendFeedback‎, אותו
 // ‎kind: 'support'‎, אותו ‎g:<email>‎. מה שהשתנה הוא איפה הוא יושב ואיך
 // הוא נראה.
-const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset}) {
+const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset, active}) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
@@ -599,10 +627,11 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset}) {
 
   useEffect(() => {
     if (!uid) { setLoading(false); return undefined; }
+    if (!active) return undefined;
     refresh();
     pollRef.current = setInterval(refresh, 15000);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
-  }, [uid, refresh]);
+  }, [uid, refresh, active]);
 
   const send = useCallback(async () => {
     const t = text.trim();
@@ -663,7 +692,7 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset}) {
           </TvFocusable>
           <TvFocusable style={styles.tgRow}
             onPress={() => Linking.openURL(TELEGRAM_URL).catch(() => {})}>
-            <Text style={styles.tgTxt}>או פנו אלינו בטלגרם ➤</Text>
+            <Text style={styles.tgTxt}>או פנו אלינו בטלגרם</Text>
           </TvFocusable>
         </View>
       </ScrollView>
@@ -682,7 +711,8 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset}) {
           style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnOff]}
           onPress={send}
           disabled={!text.trim() || sending}>
-          <Text style={styles.sendTxt}>{sending ? '…' : 'שלח'}</Text>
+          {!(!text.trim() || sending) && <MetalFill />}
+          <Text style={[styles.sendTxt, (!text.trim() || sending) && styles.sendTxtOff]}>{sending ? '…' : 'שלח'}</Text>
         </TvFocusable>
       </View>
     </View>
@@ -700,6 +730,7 @@ function LoginGate({onNeedLogin, what}) {
         {'הקריאה פתוחה לכולם. הכתיבה דורשת חשבון, כדי שכל ביקורת תהיה של מישהו.'}
       </Text>
       <TvFocusable style={styles.primaryBtnWide} onPress={onNeedLogin}>
+        <MetalFill />
         <Text style={styles.primaryTxt}>להתחברות</Text>
       </TvFocusable>
     </View>
@@ -729,11 +760,11 @@ const styles = StyleSheet.create(tvStyles({
          backgroundColor: colors.glass,
          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   pill: {position: 'absolute', top: 4, bottom: 4, left: 4,
-         borderRadius: radius.pill, backgroundColor: colors.primary},
+         borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.silver},
   tab: {flex: 1, paddingVertical: 11, alignItems: 'center', justifyContent: 'center',
         borderRadius: radius.pill},
   tabTxt: {color: colors.textSecondary, fontSize: font.label, fontWeight: font.weightMed},
-  tabTxtOn: {color: '#fff', fontWeight: font.weightBold},
+  tabTxtOn: {color: colors.ink, fontWeight: font.weightBold},
 
   // מחוון העמודים. יושב מעל התוכן, בלי לתפוס גובה בפריסה.
   dots: {position: 'absolute', left: 0, right: 0, flexDirection: 'row-reverse',
@@ -761,7 +792,7 @@ const styles = StyleSheet.create(tvStyles({
 
   // ── הדירוג הכללי ──────────────────────────────────────────────────
   sumCard: {flexDirection: 'row-reverse', alignItems: 'center',
-            backgroundColor: colors.surface, borderRadius: 18,
+            backgroundColor: colors.surface, borderRadius: 26,
             padding: spacing.lg, gap: spacing.lg,
             borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
             ...topLight(0.08)},
@@ -788,7 +819,7 @@ const styles = StyleSheet.create(tvStyles({
   // בלי ‎topLight‎ כאן, בכוונה: על כרטיס אחד זה עומק, על עשרים כרטיסים
   // זהים זה עשרים משטחים מוארים שמתחרים על אותה תשומת לב. ההארה נשארת
   // על כרטיס הסיכום בלבד, וזה מה שאומר "זה הכרטיס החשוב".
-  card: {backgroundColor: colors.surface, borderRadius: 16,
+  card: {backgroundColor: colors.surface, borderRadius: 26,
          padding: spacing.lg,
          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   cardMine: {borderColor: colors.primary, backgroundColor: colors.surfaceElevated},
@@ -817,7 +848,7 @@ const styles = StyleSheet.create(tvStyles({
   cardTxt: {color: colors.textSecondary, fontSize: font.body, lineHeight: 23,
             textAlign: 'right', marginTop: spacing.md},
 
-  emptyCard: {backgroundColor: colors.surface, borderRadius: 18,
+  emptyCard: {backgroundColor: colors.surface, borderRadius: 26,
               padding: spacing.xxl, alignItems: 'center', gap: 10,
               borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
               ...topLight(0.07)},
@@ -837,7 +868,7 @@ const styles = StyleSheet.create(tvStyles({
   ratingWord: {color: colors.primaryHi, fontSize: font.label,
                fontWeight: font.weightBold, height: 20},
   ratingWordOff: {color: colors.textMuted, fontWeight: font.weightMed},
-  area: {backgroundColor: colors.bg, borderRadius: 14,
+  area: {backgroundColor: colors.bg, borderRadius: 20,
          color: colors.text, fontSize: font.body, padding: spacing.md,
          minHeight: 120, maxHeight: 220, marginTop: spacing.sm, lineHeight: 21,
          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
@@ -851,15 +882,16 @@ const styles = StyleSheet.create(tvStyles({
   hintBelow: {color: colors.textMuted, fontSize: font.caption, textAlign: 'center',
               marginTop: 6},
 
-  primaryBtn: {backgroundColor: colors.primary, borderRadius: 14,
+  primaryBtn: {backgroundColor: colors.silver, overflow: 'hidden', borderRadius: BTN_R,
                paddingVertical: 15, alignItems: 'center', marginTop: spacing.md},
-  primaryBtnWide: {backgroundColor: colors.primary, borderRadius: 14,
+  primaryBtnWide: {backgroundColor: colors.silver, overflow: 'hidden', borderRadius: BTN_R,
                    paddingVertical: 15, alignItems: 'center',
                    paddingHorizontal: spacing.xxxl, marginTop: spacing.sm},
-  primaryBtnOff: {backgroundColor: '#3a1416'},
-  primaryTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
+  primaryBtnOff: {backgroundColor: colors.surfaceElevated},
+  primaryTxtOff: {color: colors.textMuted},
+  primaryTxt: {color: colors.ink, fontSize: font.body, fontWeight: font.weightBold},
   dangerBtn: {paddingVertical: 12, alignItems: 'center', marginTop: 2},
-  dangerTxt: {color: '#FF6A75', fontSize: font.label, fontWeight: font.weightMed},
+  dangerTxt: {color: colors.primaryHi, fontSize: font.label, fontWeight: font.weightMed},
 
   // ── שיחת התמיכה ───────────────────────────────────────────────────
   bubbleRow: {flexDirection: 'row'},
@@ -877,25 +909,27 @@ const styles = StyleSheet.create(tvStyles({
   bubbleTxtMine: {color: '#fff'},
 
   channels: {gap: spacing.sm, marginTop: spacing.lg},
-  dcRow: {backgroundColor: '#5865F2', borderRadius: 14, paddingVertical: 13,
+  dcRow: {backgroundColor: colors.surfaceElevated, borderRadius: BTN_R, paddingVertical: 14,
+          borderWidth: 1, borderColor: colors.glassBorder,
           alignItems: 'center'},
   dcTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
   tgRow: {alignItems: 'center', paddingVertical: 8},
-  tgTxt: {color: '#5b9bd5', fontSize: font.label, fontWeight: font.weightMed},
+  tgTxt: {color: colors.textSecondary, fontSize: font.label, fontWeight: font.weightMed},
 
   inputRow: {flexDirection: 'row-reverse', alignItems: 'flex-end', gap: spacing.sm,
              paddingHorizontal: spacing.lg, paddingTop: spacing.md,
              width: '100%', maxWidth: COL, alignSelf: 'center',
              borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.glassBorder,
              backgroundColor: colors.bg},
-  input: {flex: 1, backgroundColor: colors.surfaceElevated, borderRadius: 14,
-          color: colors.text, paddingHorizontal: spacing.md, paddingVertical: 11,
+  input: {flex: 1, backgroundColor: colors.surfaceElevated, borderRadius: 24,
+          color: colors.text, paddingHorizontal: spacing.lg, paddingVertical: 11,
           maxHeight: 110, fontSize: font.body, lineHeight: 20,
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border},
-  sendBtn: {backgroundColor: colors.primary, borderRadius: 14,
+  sendBtn: {backgroundColor: colors.silver, overflow: 'hidden', borderRadius: BTN_R,
             paddingHorizontal: spacing.xl, paddingVertical: 13},
-  sendBtnOff: {backgroundColor: '#3a1416'},
-  sendTxt: {color: '#fff', fontWeight: font.weightBold, fontSize: font.body},
+  sendBtnOff: {backgroundColor: colors.surfaceElevated},
+  sendTxtOff: {color: colors.textMuted},
+  sendTxt: {color: colors.ink, fontWeight: font.weightBold, fontSize: font.body},
 }));
 
 export {IS_TV};

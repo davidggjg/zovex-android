@@ -100,8 +100,10 @@ console.log('\n5. הגובה זהה לתמונה');
 
 {
   const hero = /trailerHero: \{[^}]*height: (\d+)/.exec(hs);
-  const thumb = /thumbWrap: \{[^}]*height: (\d+)/.exec(hs);
-  t('trailerHero בגובה thumbWrap',
+  // בעיצוב האדום התמונה בטלפון גבוהה יותר. בטלוויזיה השוויון נשאר חובה:
+  // שם גובה אחר מוציא את כפתורי הניגון מהתצוגה ומהשלט.
+  const thumb = /thumbWrap: \{[^}]*height: IS_TV \? (\d+)/.exec(hs);
+  t('בטלוויזיה trailerHero בגובה thumbWrap',
     !!hero && !!thumb && hero[1] === thumb[1],
     'אחרת סגירת הטריילר מקפיצה את כל המסך');
 }

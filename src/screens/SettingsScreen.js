@@ -3,7 +3,9 @@ import {View, Text, TouchableOpacity, StyleSheet, ScrollView, StatusBar, NativeM
 import {tvStyles} from '../theme/tvScale';
 import {LANGS, getLanguage, setLanguage, t} from '../i18n';
 import TvFocusable from '../components/TvFocusable';
-import {colors} from '../theme/tokens';
+import {colors, BTN_R} from '../theme/tokens';
+import {MetalFill} from '../theme/metal';
+import {AuroraBackdrop} from '../theme/components';
 import {APP_VERSION} from '../api/movies';
 import {getPictureSize, setPictureSize, PICTURE_SIZES, PICTURE_LABEL,
         PICTURE_DEFAULT} from '../utils/tvPicture';
@@ -49,9 +51,10 @@ export default function SettingsScreen({navigation}) {
 
   return (
     <View style={s.wrap}>
-      <StatusBar barStyle="light-content" backgroundColor="#0f1115" />
+      <AuroraBackdrop height={320} />
+      <StatusBar barStyle="light-content" backgroundColor="#0A0A0C" />
       <View style={s.top}>
-        <TvFocusable style={s.back} onPress={() => navigation.goBack()} hitSlop={12}>
+        <TvFocusable style={[s.back, s.backOn]} onPress={() => navigation.goBack()} hitSlop={12}>
           <Text style={s.backTxt}>✕</Text>
         </TvFocusable>
         <Text style={s.topTtl}>{t('settings.title')}</Text>
@@ -91,7 +94,7 @@ export default function SettingsScreen({navigation}) {
             <Text style={s.freeTxt}>{t('free.paid')}</Text>
             <TvFocusable style={s.freeBtn}
               onPress={() => navigation.navigate('Home', {openSupport: true})}>
-              <Text style={s.freeBtnTxt}>{t('free.cta')}</Text>
+              <MetalFill /><Text style={s.freeBtnTxt}>{t('free.cta')}</Text>
             </TvFocusable>
           </View>
         </View>
@@ -114,7 +117,7 @@ export default function SettingsScreen({navigation}) {
               {!zv.blocked && (
                 <TvFocusable style={s.freeBtn}
                   onPress={() => { setZv(null); ZvAuth?.handshake?.().finally?.(refreshZv) || refreshZv(); }}>
-                  <Text style={s.freeBtnTxt}>נסה שוב</Text>
+                  <MetalFill /><Text style={s.freeBtnTxt}>נסה שוב</Text>
                 </TvFocusable>
               )}
             </View>
@@ -148,7 +151,7 @@ export default function SettingsScreen({navigation}) {
                   CrashLog?.clearLastCrash?.().catch(() => {});
                   setCrash('');
                 }}>
-                <Text style={s.freeBtnTxt}>נקה את הדוח</Text>
+                <MetalFill /><Text style={s.freeBtnTxt}>נקה את הדוח</Text>
               </TvFocusable>
             </View>
           </>
@@ -232,7 +235,7 @@ const s = StyleSheet.create(tvStyles({
   // טקסט טכני: LTR, קטן, ולא נחתך — הוא נקרא רק במצב בדיקה.
   crashTxt: {color: '#c9ccd4', fontSize: 11, lineHeight: 16, padding: 12,
              writingDirection: 'ltr', textAlign: 'left'},
-  diagTxt: {color: '#9aa0a6', fontSize: 11, lineHeight: 17, padding: 12,
+  diagTxt: {color: colors.textSecondary, fontSize: 11, lineHeight: 17, padding: 12,
             writingDirection: 'ltr', textAlign: 'left'},
   // טקסט למשתמש: בגודל קריא, בעברית, עם אוויר.
   connTxt: {color: colors.text, fontSize: 15, lineHeight: 23,
@@ -241,26 +244,28 @@ const s = StyleSheet.create(tvStyles({
   top: {flexDirection: 'row', alignItems: 'center', paddingTop: 14, paddingBottom: 12,
         paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth,
         borderBottomColor: 'rgba(255,255,255,0.08)'},
-  back: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-  backTxt: {color: '#e8eaed', fontSize: 20},
-  topTtl: {flex: 1, color: '#fff', fontSize: 18, fontWeight: '700', textAlign: 'center'},
+  back: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
+  backOn: {backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder},
+  backTxt: {color: colors.text, fontSize: 15, fontWeight: '700'},
+  topTtl: {flex: 1, color: colors.text, fontSize: 19, fontWeight: '900', textAlign: 'center'},
   body: {padding: 16, paddingBottom: 40},
-  section: {color: '#9aa0a6', fontSize: 13, marginTop: 14, marginBottom: 8,
+  section: {color: colors.textSecondary, fontSize: 13, marginTop: 14, marginBottom: 8,
             marginHorizontal: 4},
-  card: {backgroundColor: colors.surfaceElevated, borderRadius: 14, overflow: 'hidden'},
+  card: {backgroundColor: colors.surfaceElevated, borderRadius: 26, overflow: 'hidden',
+         borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   row: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingVertical: 15, paddingHorizontal: 16},
-  rowTxt: {color: '#e8eaed', fontSize: 16},
-  rowTxtSel: {color: '#8db4ff', fontWeight: '700'},
-  check: {color: '#8db4ff', fontSize: 16, fontWeight: '700'},
-  dim: {color: '#7c8288', fontSize: 14},
-  hint: {color: '#7c8288', fontSize: 12.5, lineHeight: 18, marginTop: 10, marginHorizontal: 4},
+        paddingVertical: 17, paddingHorizontal: 20},
+  rowTxt: {color: colors.text, fontSize: 16},
+  rowTxtSel: {color: colors.primaryHi, fontWeight: '700'},
+  check: {color: colors.primaryHi, fontSize: 16, fontWeight: '700'},
+  dim: {color: colors.textMuted, fontSize: 14},
+  hint: {color: colors.textMuted, fontSize: 12.5, lineHeight: 18, marginTop: 10, marginHorizontal: 4},
   free: {borderTopWidth: StyleSheet.hairlineWidth,
          borderTopColor: 'rgba(255,255,255,0.08)',
-         paddingVertical: 14, paddingHorizontal: 16},
-  freeTtl: {color: colors.success, fontSize: 14, fontWeight: '700', marginBottom: 6},
-  freeTxt: {color: '#9aa0a6', fontSize: 13, lineHeight: 19, marginBottom: 4},
-  freeBtn: {alignSelf: 'flex-start', marginTop: 8, paddingVertical: 8,
-            paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.primary},
-  freeBtnTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
+         paddingVertical: 17, paddingHorizontal: 20},
+  freeTtl: {color: colors.primaryHi, fontSize: 14, fontWeight: '700', marginBottom: 6},
+  freeTxt: {color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 4},
+  freeBtn: {alignSelf: 'flex-start', marginTop: 8, paddingVertical: 11,
+            paddingHorizontal: 20, borderRadius: BTN_R, overflow: 'hidden', backgroundColor: colors.silver},
+  freeBtnTxt: {color: colors.ink, fontSize: 13, fontWeight: '700'},
 }));

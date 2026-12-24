@@ -335,7 +335,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x android/gradlew
 
+      # כבוי מ-1.0.157: האייקון החדש הוא שכבות מוכנות תחת res/mipmap-*, והשלב
+      # הזה היה דורס את ic_launcher ואת ic_launcher_round בגרסה חתוכה מ-icon.png.
       - name: Generate app icons
+        if: ${{ false }}
         run: |
           pip install Pillow --quiet
           python3 -c "

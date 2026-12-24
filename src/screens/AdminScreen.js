@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import {Ico} from '../theme/metal';
 
 const ADMIN_PIN = 'ZovexAdmin2026';
 const REPO = 'davidggjg/zovex-android';
@@ -92,7 +93,7 @@ export default function AdminScreen({navigation}) {
 
       {!unlocked ? (
         <View style={styles.pinContainer}>
-          <Text style={styles.lockIcon}>🔐</Text>
+          <View style={styles.lockIcon}><Ico name="lock" size={28} color="#C9CCD4" /></View>
           <Text style={styles.pinTitle}>ZOVEX Admin</Text>
           <Text style={styles.pinSub}>הכנס PIN כדי להמשיך</Text>
           <TextInput
@@ -111,7 +112,7 @@ export default function AdminScreen({navigation}) {
         </View>
       ) : (
         <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.sectionTitle}>📱 שליחת התראה לכולם</Text>
+          <Text style={styles.sectionTitle}>שליחת התראה לכולם</Text>
 
           <Text style={styles.label}>GitHub Token</Text>
           <TextInput
@@ -156,7 +157,7 @@ export default function AdminScreen({navigation}) {
             {sending ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.btnText}>📤 שלח לכולם</Text>
+              <Text style={styles.btnText}>שלח לכולם</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -166,7 +167,7 @@ export default function AdminScreen({navigation}) {
 }
 
 const styles = StyleSheet.create({
-  container: {flex: 1, backgroundColor: '#0a0a0a'},
+  container: {flex: 1, backgroundColor: '#0A0A0C'},
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -175,20 +176,21 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1a1a1a',
+    borderBottomColor: '#17181C',
   },
   headerTitle: {color: '#fff', fontSize: 16, fontWeight: '700'},
   backBtn: {padding: 4},
-  backTxt: {color: '#aaa', fontSize: 20},
+  backTxt: {color: '#A9ACB6', fontSize: 20},
   pinContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 32,
   },
-  lockIcon: {fontSize: 52, marginBottom: 16},
+  lockIcon: {width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#1E2026', marginBottom: 16},
   pinTitle: {color: '#fff', fontSize: 24, fontWeight: '800', marginBottom: 4},
-  pinSub: {color: '#aaa', fontSize: 14, marginBottom: 28},
+  pinSub: {color: '#A9ACB6', fontSize: 14, marginBottom: 28},
   scroll: {flex: 1, padding: 16},
   sectionTitle: {
     color: '#fff',
@@ -198,7 +200,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   label: {
-    color: '#aaa',
+    color: '#A9ACB6',
     fontSize: 12,
     fontWeight: '700',
     marginBottom: 6,
@@ -206,23 +208,23 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   input: {
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#17181C',
     borderWidth: 1.5,
-    borderColor: '#333',
-    borderRadius: 12,
+    borderColor: '#2C2E35',
+    borderRadius: 24,
     padding: 12,
     color: '#fff',
     fontSize: 15,
   },
   textarea: {minHeight: 90},
   btn: {
-    backgroundColor: '#e50914',
-    borderRadius: 14,
+    backgroundColor: '#C9CCD4',
+    borderRadius: 999,
     padding: 16,
     alignItems: 'center',
     marginTop: 24,
     marginBottom: 40,
   },
   btnDisabled: {opacity: 0.5},
-  btnText: {color: '#fff', fontSize: 16, fontWeight: '700'},
+  btnText: {color: '#0C0C0E', fontSize: 16, fontWeight: '800'},
 });

@@ -22,7 +22,8 @@
 import React, {useCallback, useEffect, useRef, useMemo, useState} from 'react';
 import {View, Text, StyleSheet, StatusBar, NativeModules, AppState} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
-import {colors} from '../theme/tokens';
+import {colors, BTN_R} from '../theme/tokens';
+import {MetalFill} from '../theme/metal';
 import {WebView} from 'react-native-webview';
 import TvNativePlayer from '../components/TvNativePlayer';
 import NativePlayer, {vtFallbackSrc} from '../components/NativePlayer';
@@ -323,8 +324,8 @@ function buildIframeHtml(movie, src) {
 #top{color:#fff;font-family:sans-serif;padding:10px 14px;display:flex;gap:10px;align-items:center}
 #top .t{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #top .ep{color:#bbb;font-size:13px;white-space:nowrap}
-#close{background:rgba(255,255,255,.12);color:#fff;border:none;border-radius:10px;
-width:36px;height:36px;font-size:16px;flex:none}
+#close{background:rgba(255,255,255,.12);color:#fff;border:none;border-radius:50%;
+width:44px;height:44px;font-size:16px;flex:none}
 iframe{flex:1;border:none;width:100%;min-height:0}</style></head>
 <body><div id="wrap">
 <div id="top"><button id="close" onclick="postMsg({type:'close'})">✕</button>
@@ -693,6 +694,7 @@ export default function PlayerScreen({route, navigation}) {
         <Text style={styles.errorTitle}>לא נמצא קישור לניגון</Text>
         <Text style={styles.errorBody}>{movie.title || ''}</Text>
         <TvFocusable style={styles.errorBtn} hasFocus onPress={() => navigation.goBack()}>
+          <MetalFill />
           <Text style={styles.errorBtnTxt}>חזרה</Text>
         </TvFocusable>
       </View>
@@ -723,6 +725,7 @@ export default function PlayerScreen({route, navigation}) {
               dimUnfocused
               style={[styles.resumeBtn, styles.resumeBtnMain]}
               onPress={() => answerResume(resumeAsk)}>
+              <MetalFill />
               <Text style={styles.resumeBtnMainTxt}>המשך מכאן</Text>
             </TvFocusable>
             <TvFocusable dimUnfocused style={styles.resumeBtn}
@@ -758,6 +761,7 @@ export default function PlayerScreen({route, navigation}) {
           </Text>
           <TvFocusable style={styles.dlErrBtn} hasFocus
             onPress={() => navigation.goBack()}>
+            <MetalFill />
             <Text style={styles.dlErrBtnTxt}>חזרה</Text>
           </TvFocusable>
         </View>
@@ -832,7 +836,7 @@ const styles = StyleSheet.create(tvStyles({
   },
   liveSwitchTxt: {
     color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center',
-    backgroundColor: 'rgba(0,0,0,0.78)', borderRadius: 10,
+    backgroundColor: 'rgba(10,10,12,0.86)', borderRadius: BTN_R,
     paddingHorizontal: 14, paddingVertical: 8, overflow: 'hidden',
   },
   resumeWrap: {
@@ -841,18 +845,19 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 24,
   },
   resumeCard: {
-    width: '100%', maxWidth: 380, backgroundColor: '#15181f', borderRadius: 18,
+    width: '100%', maxWidth: 380, backgroundColor: colors.surface, borderRadius: 32,
+    borderWidth: 1, borderColor: colors.rimHi,
     paddingVertical: 26, paddingHorizontal: 22, alignItems: 'center',
   },
   resumeTitle: {color: '#fff', fontSize: 19, fontWeight: '700', textAlign: 'center'},
-  resumeSub: {color: '#9aa0a6', fontSize: 13, marginTop: 6, textAlign: 'center'},
-  resumeTime: {color: '#4d8dff', fontSize: 30, fontWeight: '800', marginTop: 12,
+  resumeSub: {color: colors.textSecondary, fontSize: 13, marginTop: 6, textAlign: 'center'},
+  resumeTime: {color: colors.primaryHi, fontSize: 30, fontWeight: '800', marginTop: 12,
                marginBottom: 20, fontVariant: ['tabular-nums']},
-  resumeBtn: {width: '100%', paddingVertical: 14, borderRadius: 12, marginTop: 10,
+  resumeBtn: {width: '100%', paddingVertical: 15, borderRadius: BTN_R, overflow: 'hidden', marginTop: 10,
               alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.09)'},
-  resumeBtnMain: {backgroundColor: '#2f6df6', marginTop: 0},
-  resumeBtnMainTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
-  resumeBtnTxt: {color: '#e8eaed', fontSize: 15, fontWeight: '600'},
+  resumeBtnMain: {backgroundColor: colors.silver, marginTop: 0},
+  resumeBtnMainTxt: {color: colors.ink, fontSize: 16, fontWeight: '800'},
+  resumeBtnTxt: {color: colors.text, fontSize: 15, fontWeight: '600'},
   container: {flex: 1, backgroundColor: '#000'},
   player: {flex: 1, backgroundColor: '#000'},
   dlErr: {flex: 1, backgroundColor: '#000', alignItems: 'center',
@@ -861,15 +866,15 @@ const styles = StyleSheet.create(tvStyles({
              textAlign: 'center', marginBottom: 12},
   dlErrSub: {color: 'rgba(255,255,255,0.7)', fontSize: 14, lineHeight: 22,
              textAlign: 'center', marginBottom: 26},
-  dlErrBtn: {paddingHorizontal: 30, paddingVertical: 12, borderRadius: 12,
-             backgroundColor: 'rgba(255,255,255,0.12)'},
-  dlErrBtnTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
+  dlErrBtn: {paddingHorizontal: 30, paddingVertical: 14, borderRadius: BTN_R, overflow: 'hidden',
+             backgroundColor: colors.silver},
+  dlErrBtnTxt: {color: colors.ink, fontSize: 15, fontWeight: '800'},
   error: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000', padding: 28},
   errorTitle: {color: '#fff', fontSize: 20, fontWeight: '800', marginBottom: 10, textAlign: 'center'},
   errorBody: {color: '#bbb', fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 20},
   errorBtn: {
-    backgroundColor: colors.primary, borderRadius: 10,
-    paddingHorizontal: 30, paddingVertical: 11, marginTop: 8,
+    backgroundColor: colors.silver, borderRadius: BTN_R, overflow: 'hidden',
+    paddingHorizontal: 32, paddingVertical: 14, marginTop: 8,
   },
-  errorBtnTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
+  errorBtnTxt: {color: colors.ink, fontSize: 15, fontWeight: '800'},
 }));

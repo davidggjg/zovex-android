@@ -25,7 +25,7 @@ export default function AccountScreen({navigation, route}) {
     <View style={s.wrap}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bg} />
       <View style={s.top}>
-        <TvFocusable style={s.back} onPress={() => navigation.goBack()} hitSlop={12}>
+        <TvFocusable style={[s.back, s.backOn]} onPress={() => navigation.goBack()} hitSlop={12}>
           <Text style={s.backTxt}>✕</Text>
         </TvFocusable>
         <Text style={s.topTtl}>פרופיל</Text>
@@ -50,8 +50,9 @@ const s = StyleSheet.create(tvStyles({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.glassBorder,
   },
-  back: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-  backTxt: {color: colors.text, fontSize: 22, lineHeight: 24},
+  back: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
+  backOn: {backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder},
+  backTxt: {color: colors.text, fontSize: 15, fontWeight: '700'},
   topTtl: {flex: 1, textAlign: 'center', color: colors.text,
            fontSize: font.section, fontWeight: '800'},
 }));

@@ -11,6 +11,8 @@ import {
   StyleSheet, Linking, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {MetalFill, Ico} from '../theme/metal';
+import {BTN_R} from '../theme/tokens';
 import {TELEGRAM_URL, DISCORD_URL} from '../config/links';
 import {sendFeedback, fetchMyFeedback} from '../api/movies';
 
@@ -105,13 +107,14 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
 
           {!userId ? (
             <View style={styles.gateBox}>
-              <Text style={styles.gateIcon}>🔒</Text>
+              <View style={styles.gateIcon}><Ico name="lock" size={28} color="#C9CCD4" /></View>
               <Text style={styles.gateTitle}>אנא התחברו עם Google כדי לכתוב</Text>
               <Text style={styles.gateSub}>
                 {'תמיכה, חוות דעת וטיפ פתוחים רק למחוברים - כדי שנוכל לענות לכם אישית.'}
               </Text>
               {onLoginWithGoogle && (
                 <TvFocusable style={styles.googleBtn} onPress={onLoginWithGoogle}>
+                  <MetalFill />
                   <Text style={styles.googleTxt}>התחבר עם Google</Text>
                 </TvFocusable>
               )}
@@ -125,6 +128,7 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
                     key={x.k}
                     style={[styles.kindBtn, kind === x.k && styles.kindBtnOn]}
                     onPress={() => setKind(x.k)}>
+                    {kind === x.k && <MetalFill />}
                     <Text style={[styles.kindTxt, kind === x.k && styles.kindTxtOn]}>{x.label()}</Text>
                   </TvFocusable>
                 ))}
@@ -132,12 +136,12 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
 
               {/* היסטוריית ההודעות */}
               {loading ? (
-                <View style={styles.loadingBox}><ActivityIndicator color="#E50924" /></View>
+                <View style={styles.loadingBox}><ActivityIndicator color="#E01019" /></View>
               ) : (
                 <ScrollView ref={scrollRef} style={styles.chat} contentContainerStyle={{paddingVertical: 8}}>
                   {messages.length === 0 ? (
                     <Text style={styles.empty}>
-                      {'כתבו לנו כל דבר — בעיה, חוות דעת או רעיון לשיפור.\nנקרא ונחזור אליכם כאן 💙'}
+                      {'כתבו לנו כל דבר — בעיה, חוות דעת או רעיון לשיפור.\nנקרא ונחזור אליכם כאן'}
                     </Text>
                   ) : (
                     messages.map((m, i) => {
@@ -173,7 +177,8 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
                   style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnOff]}
                   onPress={send}
                   disabled={!text.trim() || sending}>
-                  <Text style={styles.sendTxt}>{sending ? '...' : t('support.send')}</Text>
+                  {!(!text.trim() || sending) && <MetalFill />}
+                  <Text style={[styles.sendTxt, (!text.trim() || sending) && styles.sendTxtOff]}>{sending ? '...' : t('support.send')}</Text>
                 </TvFocusable>
               </View>
             </>
@@ -188,7 +193,7 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
           <TvFocusable
             style={styles.tgRow}
             onPress={() => Linking.openURL(TELEGRAM_URL).catch(() => {})}>
-            <Text style={styles.tgTxt}>או פנו אלינו בטלגרם ➤</Text>
+            <Text style={styles.tgTxt}>או פנו אלינו בטלגרם</Text>
           </TvFocusable>
         </View>
       </KeyboardAvoidingView>
@@ -199,54 +204,56 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
 const styles = StyleSheet.create(tvStyles({
   overlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end'},
   sheet: {
-    backgroundColor: '#141414', borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    backgroundColor: '#111216', borderTopLeftRadius: 32, borderTopRightRadius: 32,
     paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, maxHeight: '88%',
   },
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10},
   title: {color: '#fff', fontSize: 16, fontWeight: '800'},
-  close: {color: '#aaa', fontSize: 20, fontWeight: '700', width: 22, textAlign: 'center'},
+  close: {color: '#C9CCD4', fontSize: 20, fontWeight: '700', width: 22, textAlign: 'center'},
   kinds: {flexDirection: 'row', gap: 8, marginBottom: 8, justifyContent: 'center'},
   kindBtn: {
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
-    backgroundColor: '#222', borderWidth: 1, borderColor: '#333',
+    paddingHorizontal: 12, paddingVertical: 9, borderRadius: BTN_R, overflow: 'hidden',
+    backgroundColor: '#17181C', borderWidth: 1, borderColor: '#2C2E35',
   },
-  kindBtnOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
-  kindTxt: {color: '#bbb', fontSize: 13, fontWeight: '600'},
-  kindTxtOn: {color: '#fff'},
+  kindBtnOn: {backgroundColor: '#C9CCD4', borderColor: '#C9CCD4'},
+  kindTxt: {color: '#A9ACB6', fontSize: 13, fontWeight: '600'},
+  kindTxtOn: {color: '#0C0C0E'},
   gateBox: {alignItems: 'center', paddingVertical: 34, paddingHorizontal: 20, gap: 12},
-  gateIcon: {fontSize: 38},
+  gateIcon: {width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center',
+             backgroundColor: '#1E2026', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'},
   gateTitle: {color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center'},
-  gateSub: {color: '#9a9aa5', fontSize: 13, lineHeight: 20, textAlign: 'center', maxWidth: 300},
+  gateSub: {color: '#A9ACB6', fontSize: 13, lineHeight: 20, textAlign: 'center', maxWidth: 300},
   googleBtn: {
-    marginTop: 4, backgroundColor: '#fff', borderRadius: 12,
+    marginTop: 4, backgroundColor: '#C9CCD4', overflow: 'hidden', borderRadius: BTN_R,
     paddingHorizontal: 22, paddingVertical: 12,
   },
-  googleTxt: {color: '#3c3c3c', fontSize: 14, fontWeight: '700'},
+  googleTxt: {color: '#0C0C0E', fontSize: 14, fontWeight: '700'},
   loadingBox: {height: 160, justifyContent: 'center', alignItems: 'center'},
   chat: {maxHeight: 340, minHeight: 140},
-  empty: {color: '#888', fontSize: 14, textAlign: 'center', paddingVertical: 30, lineHeight: 22},
+  empty: {color: '#858893', fontSize: 14, textAlign: 'center', paddingVertical: 30, lineHeight: 22},
   bubbleRow: {marginVertical: 4, flexDirection: 'row'},
   rowRight: {justifyContent: 'flex-end'},
   rowLeft: {justifyContent: 'flex-start'},
-  bubble: {maxWidth: '82%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8},
-  bubbleMine: {backgroundColor: '#E50924', borderBottomRightRadius: 4},
-  bubbleAdmin: {backgroundColor: '#262626', borderBottomLeftRadius: 4},
+  bubble: {maxWidth: '82%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8},
+  bubbleMine: {backgroundColor: '#E01019', borderBottomRightRadius: 4},
+  bubbleAdmin: {backgroundColor: '#1E2026', borderBottomLeftRadius: 4},
   bubbleKind: {color: 'rgba(255,255,255,0.75)', fontSize: 11, marginBottom: 2, textAlign: 'right'},
-  adminName: {color: '#E50924', fontSize: 11, fontWeight: '700', marginBottom: 2},
+  adminName: {color: '#FF3A3C', fontSize: 11, fontWeight: '700', marginBottom: 2},
   bubbleTxt: {color: '#eee', fontSize: 14, textAlign: 'right', lineHeight: 20},
   bubbleTxtMine: {color: '#fff'},
   inputRow: {flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 8},
   input: {
-    flex: 1, backgroundColor: '#1e1e1e', borderRadius: 14, color: '#fff',
+    flex: 1, backgroundColor: '#17181C', borderRadius: 24, color: '#fff',
     paddingHorizontal: 14, paddingVertical: 10, maxHeight: 100, fontSize: 14,
-    borderWidth: 1, borderColor: '#2a2a2a',
+    borderWidth: 1, borderColor: '#2C2E35',
   },
-  sendBtn: {backgroundColor: '#E50924', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12},
-  sendBtnOff: {backgroundColor: '#3a1416'},
-  sendTxt: {color: '#fff', fontWeight: '800', fontSize: 14},
+  sendBtn: {backgroundColor: '#C9CCD4', overflow: 'hidden', borderRadius: BTN_R, paddingHorizontal: 18, paddingVertical: 12},
+  sendBtnOff: {backgroundColor: '#1E2026'},
+  sendTxtOff: {color: '#858893'},
+  sendTxt: {color: '#0C0C0E', fontWeight: '800', fontSize: 14},
   tgRow: {alignItems: 'center', paddingTop: 12},
-  tgTxt: {color: '#5b9bd5', fontSize: 13, fontWeight: '600'},
-  dcRow: {backgroundColor: '#5865F2', borderRadius: 14, paddingVertical: 12,
+  tgTxt: {color: '#A9ACB6', fontSize: 13, fontWeight: '600'},
+  dcRow: {backgroundColor: '#1E2026', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', borderRadius: BTN_R, paddingVertical: 12,
     alignItems: 'center', marginTop: 14},
   dcTxt: {color: '#fff', fontSize: 14, fontWeight: '800'},
 }));

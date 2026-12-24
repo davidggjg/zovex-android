@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import {Ico} from '../theme/metal';
 
 const PIN_CODE = '123456';
 const LETTERS_CODE = 'zovix';
@@ -36,7 +37,7 @@ export default function AdminEntryScreen({navigation}) {
       </TouchableOpacity>
 
       <View style={styles.card}>
-        <Text style={styles.icon}>🔐</Text>
+        <View style={styles.icon}><Ico name="lock" size={28} color="#C9CCD4" /></View>
         <Text style={styles.title}>ZOVEX Admin</Text>
         <Text style={styles.sub}>הכנס קודי גישה</Text>
 
@@ -77,7 +78,7 @@ export default function AdminEntryScreen({navigation}) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: '#0A0A0C',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 28,
@@ -89,26 +90,27 @@ const styles = StyleSheet.create({
     padding: 8,
     zIndex: 10,
   },
-  backTxt: {color: '#aaa', fontSize: 20},
+  backTxt: {color: '#A9ACB6', fontSize: 20},
   card: {
     width: '100%',
-    backgroundColor: '#111',
-    borderRadius: 22,
+    backgroundColor: '#111216',
+    borderRadius: 32,
     padding: 28,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: '#2C2E35',
   },
-  icon: {fontSize: 52, marginBottom: 14},
+  icon: {width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#1E2026', marginBottom: 14},
   title: {
     color: '#fff',
     fontSize: 22,
     fontWeight: '800',
     marginBottom: 4,
   },
-  sub: {color: '#666', fontSize: 13, marginBottom: 24},
+  sub: {color: '#A9ACB6', fontSize: 13, marginBottom: 24},
   label: {
-    color: '#aaa',
+    color: '#A9ACB6',
     fontSize: 12,
     fontWeight: '700',
     alignSelf: 'flex-end',
@@ -117,28 +119,28 @@ const styles = StyleSheet.create({
   },
   input: {
     width: '100%',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#17181C',
     borderWidth: 1.5,
-    borderColor: '#333',
-    borderRadius: 12,
+    borderColor: '#2C2E35',
+    borderRadius: 24,
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: '#fff',
     fontSize: 15,
   },
   error: {
-    color: '#ff453a',
+    color: '#FF3A3C',
     fontSize: 13,
     marginTop: 10,
     textAlign: 'center',
   },
   btn: {
     width: '100%',
-    backgroundColor: '#e50914',
-    borderRadius: 14,
+    backgroundColor: '#C9CCD4',
+    borderRadius: 999,
     paddingVertical: 15,
     alignItems: 'center',
     marginTop: 24,
   },
-  btnText: {color: '#fff', fontSize: 16, fontWeight: '700'},
+  btnText: {color: '#0C0C0E', fontSize: 16, fontWeight: '800'},
 });

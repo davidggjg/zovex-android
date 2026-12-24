@@ -5,9 +5,13 @@
 // (TvFocusable) וגם במגע, עם אזור לחיצה נדיב ו-RTL.
 
 import React from 'react';
-import {View, Text, ActivityIndicator, Animated, StyleSheet} from 'react-native';
+import {View, Text, Image, ActivityIndicator, Animated, StyleSheet} from 'react-native';
 import TvFocusable from '../components/TvFocusable';
 import {colors, spacing, radius, font, IS_TV} from './tokens';
+import {MetalFill, Ico} from './metal';
+
+const FADE = require('../../assets/ui-fade.png');
+const GLOW = require('../../assets/ui-glow.png');
 
 // ── כפתור ראשי ─────────────────────────────────────────────────────────
 export function PrimaryButton({label, onPress, icon, style, hasFocus, disabled}) {
@@ -19,6 +23,7 @@ export function PrimaryButton({label, onPress, icon, style, hasFocus, disabled})
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}>
+      <MetalFill />
       <Text style={s.primaryTxt} numberOfLines={1}>
         {icon ? icon + '  ' : ''}{label}
       </Text>
@@ -58,7 +63,7 @@ export function SectionHeader({title, accent = true}) {
 export function EmptyState({emoji = '🎬', title, desc}) {
   return (
     <View style={s.state}>
-      <Text style={s.stateEmoji}>{emoji}</Text>
+      <View style={s.stateIcon}><Ico name={emoji === '📡' ? 'live' : 'film'} size={30} color={colors.textSecondary} /></View>
       <Text style={s.stateTitle}>{title}</Text>
       {desc ? <Text style={s.stateDesc}>{desc}</Text> : null}
     </View>
@@ -80,7 +85,7 @@ export function LoadingState({text = 'טוען…'}) {
 export function ErrorState({title = 'משהו השתבש', desc, onRetry, retryLabel = 'נסה שוב'}) {
   return (
     <View style={s.state}>
-      <Text style={s.stateEmoji}>⚠️</Text>
+      <View style={s.stateIcon}><Ico name="alert" size={30} color={colors.primaryHi} /></View>
       <Text style={s.stateTitle}>{title}</Text>
       {desc ? <Text style={s.stateDesc}>{desc}</Text> : null}
       {onRetry ? (
@@ -98,34 +103,13 @@ export function ErrorState({title = 'משהו השתבש', desc, onRetry, retryL
 // המקובל בלי תלות, והיא מספיק טובה בתור מסך (scrim) מאחורי טקסט. סטטי
 // לגמרי — בלי JS, בלי focus — ולכן חינם לשים בכל מקום, כולל hero.
 //
-// "קווים" שנראו על הפוסטרים: הגרסה הקודמת הייתה 6 פסים שווים בשקיפויות
-// קבועות, ובין פס לפס רואים קצה ברור. עכשיו: שכבות מצטברות. כל שכבה מתחילה
-// ב-i/N מהגובה וממשיכה עד **התחתית** (לא פס בודד), בשקיפות קטנה מאוד, כך
-// שהשקיפות הכוללת עולה בצעדים זעירים (עד ~3.5% בנקודה התחתונה) בלי שום תפר בין פסים. הערך
-// הכולל בכל נקודה הוא 0.86·t² (t=0 למעלה, 1 למטה) — אותה צורה כמו קודם.
-// בטלוויזיה פחות שכבות (מעבד חלש); עדיין הרבה יותר מ-6.
-const GRADIENT_N = IS_TV ? 20 : 48;
-const GRADIENT_ALPHAS = (() => {
-  const out = [];
-  let prev = 0;
-  for (let i = 0; i < GRADIENT_N; i++) {
-    const t = (i + 1) / GRADIENT_N;
-    const target = 0.86 * t * t;                       // שקיפות כוללת רצויה
-    out.push(Math.max(0, 1 - (1 - target) / (1 - prev))); // תרומת השכבה הזו
-    prev = target;
-  }
-  return out;
-})();
+// תמונת PNG אחת (ui-fade) שבה השקיפות עולה כמו t², באותה צורה שהייתה כאן
+// קודם בערימת שכבות. בלי תפרים, וציור אחד במקום 48.
 export function DarkGradient({style, tint = colors.bg}) {
   return (
     <View style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
-      {GRADIENT_ALPHAS.map((a, i) => (
-        <View key={i} style={{
-          position: 'absolute', left: 0, right: 0, bottom: 0,
-          top: `${(i / GRADIENT_N) * 100}%`,
-          backgroundColor: tint, opacity: a,
-        }} />
-      ))}
+      <Image source={FADE} resizeMode="stretch" fadeDuration={0}
+        style={[StyleSheet.absoluteFill, {width: '100%', height: '100%', tintColor: tint}]} />
     </View>
   );
 }
@@ -135,22 +119,10 @@ export function DarkGradient({style, tint = colors.bg}) {
 // (ראה AmbientGlow: אין תלות נייטיבית חדשה) מקרבים זוהר רדיאלי בעיגולים
 // קונצנטריים בשקיפות נמוכה — קצוות רכים, אפס JS, אפס אנימציה.
 // לא בטלוויזיה: שם כל View נוסף עולה מעבד חלש.
-const GLOW_RINGS = 7;
-function GlowBlob({size, color, style}) {
+function GlowBlob({size, color, opacity = 0.4, style}) {
   return (
-    <View style={[{position: 'absolute', width: size, height: size}, style]}>
-      {Array.from({length: GLOW_RINGS}, (_, i) => {
-        const k = (i + 1) / GLOW_RINGS;           // 1/7 … 1
-        const d = size * (1 - i / GLOW_RINGS);    // קוטר יורד
-        return (
-          <View key={i} style={{
-            position: 'absolute', width: d, height: d, borderRadius: d / 2,
-            left: (size - d) / 2, top: (size - d) / 2,
-            backgroundColor: color, opacity: 0.045 + k * 0.012,
-          }} />
-        );
-      })}
-    </View>
+    <Image source={GLOW} resizeMode="stretch" fadeDuration={0}
+      style={[{position: 'absolute', width: size, height: size, tintColor: color, opacity}, style]} />
   );
 }
 export const AuroraBackdrop = React.memo(function AuroraBackdrop({height = 520}) {
@@ -158,9 +130,9 @@ export const AuroraBackdrop = React.memo(function AuroraBackdrop({height = 520})
   return (
     <View pointerEvents="none"
       style={{position: 'absolute', top: 0, left: 0, right: 0, height, overflow: 'hidden'}}>
-      <GlowBlob size={520} color={colors.auroraViolet} style={{top: -200, left: -160}} />
-      <GlowBlob size={460} color={colors.auroraRed} style={{top: -170, right: -190}} />
-      <GlowBlob size={420} color={colors.auroraBlue} style={{top: 120, left: -230}} />
+      <GlowBlob size={560} color={colors.auroraRed} opacity={0.34} style={{top: -330, right: -230}} />
+      <GlowBlob size={420} color={colors.auroraViolet} opacity={0.3} style={{top: -230, left: -120}} />
+      <GlowBlob size={460} color={colors.auroraBlue} opacity={0.22} style={{top: 130, left: -300}} />
     </View>
   );
 });
@@ -200,11 +172,11 @@ export function Badge({text, tone = 'default'}) {
 const s = StyleSheet.create({
   gradientCol: {flexDirection: 'column'},
   primary: {
-    backgroundColor: colors.primary, borderRadius: radius.button,
+    backgroundColor: colors.silver, borderRadius: radius.button, overflow: 'hidden',
     paddingVertical: 14, paddingHorizontal: spacing.xl,
     alignItems: 'center', justifyContent: 'center', minHeight: 48,
   },
-  primaryTxt: {color: '#fff', fontSize: font.body, fontWeight: font.weightBold},
+  primaryTxt: {color: colors.ink, fontSize: font.body, fontWeight: font.weightBold},
   secondary: {
     backgroundColor: colors.glass, borderRadius: radius.button,
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
@@ -223,14 +195,17 @@ const s = StyleSheet.create({
 
   state: {alignItems: 'center', justifyContent: 'center',
           paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl},
-  stateEmoji: {fontSize: 40, marginBottom: spacing.md},
+  stateIcon: {width: 68, height: 68, borderRadius: 34, marginBottom: spacing.md,
+              alignItems: 'center', justifyContent: 'center',
+              backgroundColor: colors.surfaceElevated,
+              borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   stateTitle: {color: colors.text, fontSize: font.section,
                fontWeight: font.weightBold, textAlign: 'center'},
   stateDesc: {color: colors.textSecondary, fontSize: font.body,
               textAlign: 'center', marginTop: spacing.xs, lineHeight: 20},
 
-  badge: {backgroundColor: colors.overlay, borderRadius: 6,
-          paddingHorizontal: 6, paddingVertical: 2},
+  badge: {backgroundColor: colors.overlay, borderRadius: radius.pill,
+          paddingHorizontal: 8, paddingVertical: 2},
   badgeLive: {backgroundColor: colors.primary},
   badgeTxt: {color: '#fff', fontSize: 9, fontWeight: font.weightBold},
 });

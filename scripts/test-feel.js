@@ -66,7 +66,9 @@ t('השלד הוא לטלפון בלבד', /IS_TV \? \([\s\S]{0,400}HomeSkeleton
 t('מעבר המסכים קצר יותר בטלוויזיה', /animationDuration: IS_TV \? 160/.test(app));
 
 console.log('\n6. הפריט הפעיל בסרגל נראה מבלי להתאמץ');
-t('גלולה מאחורי הפעיל', /bottomNavItemActive: \{backgroundColor: colors\.focusTint\}/.test(home));
+// העיצוב האדום (1.0.157): הבזק מעל הפעיל במקום גלולה, בכל חמש הלשוניות.
+t('הבזק אדום מעל הפעיל, בכל חמש הלשוניות',
+  (home.match(/\{is(Support|Mine|Fav|Search|Home)Active && <Flare style=\{styles\.bottomNavFlare\} \/>\}/g) || []).length, 5);
 t('ולא שקוף כמו קודם', !/bottomNavItemActive: \{backgroundColor: 'transparent'\}/.test(home));
 
 
@@ -86,7 +88,7 @@ t('והביטול באמת משאיר במקום',
   /const cancelDonation = useCallback\(\(\) => \{\s*\n\s*setShowDonation\(false\);\s*\n\s*donationCallback\.current = null;\s*\n\s*\}, \[\]\);/
     .test(home));
 t('"המשך לצפייה" לא נגע',
-  /onPress=\{handleDonationContinue\}>\s*\n\s*<Text style=\{styles\.donContinueTxt\}>המשך לצפייה<\/Text>/
+  /onPress=\{handleDonationContinue\}>\s*\n\s*(?:<MetalFill \/>\s*\n\s*)?<Text style=\{styles\.donContinueTxt\}>המשך לצפייה<\/Text>/
     .test(home));
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} ${pass} עברו, ${fail} נכשלו\n`);

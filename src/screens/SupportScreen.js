@@ -67,7 +67,7 @@ const styles = StyleSheet.create(tvStyles({
   header: {flexDirection: 'row-reverse', alignItems: 'center',
            paddingHorizontal: spacing.md, paddingTop: IS_TV ? spacing.xl : spacing.xxl,
            paddingBottom: spacing.md},
-  backBtn: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
+  backBtn: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
   backTxt: {color: colors.text, fontSize: 30, fontWeight: '700', lineHeight: 32},
   headerMid: {flex: 1, alignItems: 'center'},
   headerTitle: {color: colors.text, fontSize: font.screenTitle, fontWeight: font.weightBold},

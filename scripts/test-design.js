@@ -51,7 +51,7 @@ for (const f of files) {
   });
 }
 t('אין #e50914 בשום מקום', reds, []);
-t('הפלטה מגדירה #E50924', /primary: '#E50924'/.test(read(path.join(root, 'src/theme/tokens.js'))), true);
+t('הפלטה מגדירה את האדום של הלוגו החדש, #E01019', /primary: '#E01019'/.test(read(path.join(root, 'src/theme/tokens.js'))), true);
 
 console.log('\n2. ה-✕ באותה פינה בכל מסך');
 // המשתמש לומד איפה סוגרים. כשזה זז בין מסכים הוא מפסיק לסמוך על מה

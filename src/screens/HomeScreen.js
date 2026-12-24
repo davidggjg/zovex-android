@@ -67,13 +67,16 @@ import {
 import {useIsFocused} from '@react-navigation/native';
 import {verifyPanelCode} from '../api/savedUpload';
 import TvFocusable from '../components/TvFocusable';
-import {colors, font, elevation, radius, topLight, UI_SCALE} from '../theme/tokens';
+import {colors, font, elevation, radius, topLight, UI_SCALE, BTN_R} from '../theme/tokens';
 import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/components';
 import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
 import ProfilePanel from '../components/ProfilePanel';
-import EdgeSwipe from '../components/EdgeSwipe';
+import {useSwipePager, SwipePane, RowScroll, RowList, claimTouch} from '../components/SwipePager';
+import {MetalFill, Flare, ZovexMark, ZovexLogo, TopShade, Ico, PlayTri, G_ICON} from '../theme/metal';
+import CinemaWall from '../components/CinemaWall';
+import {refreshWall} from '../api/wall';
 import TvSidebar, {RAIL as TV_RAIL} from '../components/TvSidebar';
 import SupportPanel from '../components/SupportPanel';
 import HomeSkeleton from '../components/Skeleton';
@@ -210,10 +213,15 @@ const CARD_TEXT_H = CARD_TITLE_H + CARD_META_H;
 // מסכים צרים לא יאבדו את שאר הדף.
 // בטלפון הבאנר הוא כרטיס מעוגל עם שוליים (כמו נטפליקס לנייד), ולכן קצת נמוך
 // יותר מרצועה במסך מלא — נשאר מקום להצצה לשורה הראשונה מתחתיו.
-const HERO_MARGIN = IS_TV ? 0 : 14;
+const HERO_MARGIN = 0;
 const HERO_H = IS_TV
   ? Math.round(SH * 0.58)
   : Math.min(Math.round((SW - HERO_MARGIN * 2) * 1.3), Math.round(SH * 0.62));
+
+// מסך הכניסה: הלוגו יושב במרכז הקיר, 31% מהגובה.
+const SIGNIN_Y = 0.31;
+const SIGNIN_LOGO = IS_TV ? Math.round(SH * 0.42)
+  : Math.round(Math.min(SW * 0.86, SH * 0.44, 460));
 
 const USER_KEY = 'zovex_google_user';
 const SEEN_LOGIN_KEY = 'zovex_seen_login';
@@ -319,7 +327,8 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
       style={[mdStyles.dlBtn, compact && mdStyles.dlBtnCompact]}
       activeOpacity={0.8}
       onPress={() => onDownload(item)}>
-      <Text style={mdStyles.dlBtnTxt}>{compact ? '⬇' : '⬇ הורדה'}</Text>
+      <Ico name="down" size={compact ? 19 : 17} color={colors.primaryHi} />
+      {!compact && <Text style={mdStyles.dlBtnTxt}>הורדה</Text>}
     </TvFocusable>
   );
 }
@@ -598,7 +607,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
             </View>
           ) : (
             <View style={mdStyles.noThumb}>
-              <Text style={{fontSize: 52}}>{item.is_live ? '📡' : '🎬'}</Text>
+              <Ico name={item.is_live ? 'live' : 'film'} size={54} color={colors.textMuted} />
             </View>
           )}
           <View style={mdStyles.body}>
@@ -625,8 +634,10 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
               <TvFocusable style={mdStyles.playBtn} activeOpacity={0.8}
                 hasFocus={IS_TV}
                 onPress={() => onPlayDirect(tappedEp || firstEp || item)}>
+                <MetalFill />
+                <PlayTri size={13} />
                 <Text style={mdStyles.playTxt}>
-                  {tappedEp ? `▶ פרק ${tappedEp.episode_number}` : '▶ הפעל'}
+                  {tappedEp ? `פרק ${tappedEp.episode_number}` : 'הפעל'}
                 </Text>
               </TvFocusable>
               {onToggleFavorite && (
@@ -704,7 +715,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                         <Image source={{uri: c.photo}} style={mdStyles.castPhoto} />
                       ) : (
                         <View style={mdStyles.castPhotoEmpty}>
-                          <Text style={{fontSize: 20}}>🎭</Text>
+                          <Ico name="person" size={26} color={colors.textMuted} />
                         </View>
                       )}
                       <Text style={mdStyles.castName} numberOfLines={2}>{c.name}</Text>
@@ -753,7 +764,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                       <Image source={{uri: ep.thumbnail_url}} style={mdStyles.epThumb} />
                     ) : (
                       <View style={mdStyles.epThumbEmpty}>
-                        <Text style={{fontSize: 16, color: '#aaa'}}>▶</Text>
+                        <PlayTri size={14} color={colors.textMuted} />
                       </View>
                     )}
                     <View style={mdStyles.epInfo}>
@@ -774,7 +785,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                       onDeleteDownload={onDeleteDownload}
                       onCancelDownload={onCancelDownload}
                     />
-                    <Text style={mdStyles.epPlayIcon}>▶</Text>
+                    <View style={mdStyles.epPlay}><PlayTri size={10} color={colors.primaryHi} style={mdStyles.epPlayIcon} /></View>
                   </TvFocusable>
                 ))
               )}
@@ -887,8 +898,8 @@ const mdStyles = StyleSheet.create(tvStyles({
   // פינה הם מלכודת — אחד סוגר טריילר ואחד סוגר את כל המסך.
   trailerX: {
     position: 'absolute', top: 12, right: 12, zIndex: 12,
-    backgroundColor: colors.overlay, borderRadius: 18,
-    width: 34, height: 34, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: 'rgba(10,10,12,0.72)', borderRadius: 21, borderWidth: 1, borderColor: colors.glassBorder,
+    width: 42, height: 42, justifyContent: 'center', alignItems: 'center',
   },
   trailerXTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
   overlay: {
@@ -898,35 +909,34 @@ const mdStyles = StyleSheet.create(tvStyles({
   },
   sheet: {flex: 1, overflow: 'hidden', backgroundColor: colors.bg},
   closeBtn: {
-    // שמאל, כמו בנגן ובהגדרות — ראה ההערה ב-LegalScreen.
     position: 'absolute', top: 14, left: 14, zIndex: 10,
-    backgroundColor: colors.overlay, borderRadius: 20,
-    width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: 'rgba(10,10,12,0.72)', borderRadius: 22, borderWidth: 1, borderColor: colors.glassBorder,
+    width: 44, height: 44, justifyContent: 'center', alignItems: 'center',
   },
   closeTxt: {color: '#fff', fontSize: 14, fontWeight: '700'},
   // hero עם gradient (SCREEN_BY_SCREEN §3): thumbWrap הוא ה-view הממוקם,
   // thumb ממלא אותו לגמרי, ו-thumbTitleWrap יושב מעליו בתחתית — בדיוק
   // מבנה ה-hero שבמסך הבית, רק עם padding-bottom קטן יותר כי אין כאן
   // שני כפתורים גדולים מתחת לכותרת.
-  thumbWrap: {width: '100%', height: 260},
+  thumbWrap: {width: '100%', height: IS_TV ? 260 : Math.round(SW * 1.02)},
   thumb: {...StyleSheet.absoluteFillObject, resizeMode: 'cover'},
   thumbTitleWrap: {position: 'absolute', left: 0, right: 0, bottom: 0, padding: 18, paddingBottom: 14},
   noThumb: {width: '100%', height: 200, backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center'},
   body: {padding: 18},
   year: {
-    color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '700', textAlign: 'right',
+    color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: '700', textAlign: IS_TV ? 'right' : 'center',
     marginBottom: 2, textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: {width: 0, height: 1},
     textShadowRadius: 6,
   },
   title: {
-    color: '#fff', fontSize: 20, fontWeight: '800', textAlign: 'right', marginBottom: 8,
+    color: colors.text, fontSize: IS_TV ? 20 : 27, fontWeight: '900', textAlign: IS_TV ? 'right' : 'center', marginBottom: 8,
     textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: {width: 0, height: 2}, textShadowRadius: 8,
   },
   epHeading: {
-    color: '#ddd', fontSize: 14, fontWeight: '700', textAlign: 'right', marginTop: -4, marginBottom: 8,
+    color: colors.textSecondary, fontSize: 14, fontWeight: '700', textAlign: IS_TV ? 'right' : 'center', marginTop: -4, marginBottom: 8,
     textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: {width: 0, height: 1}, textShadowRadius: 6,
   },
-  desc: {color: colors.textSecondary, fontSize: 13, lineHeight: 20, textAlign: 'right', marginBottom: 16},
+  desc: {color: colors.textSecondary, fontSize: 14, lineHeight: 22, textAlign: 'right', marginBottom: 18},
   // טלפון: "הפעל" ברוחב מלא בשורה משלו, ומתחתיו שורת כפתורים משניים
   // **שווים** (כולם flexGrow:1 עם flexBasis:0, אותו גובה) — לא חמישה כפתורים
   // בגדלים שונים בשורה אחת. flexWrap מעביר אותם לשורה השנייה אוטומטית, בלי
@@ -934,14 +944,16 @@ const mdStyles = StyleSheet.create(tvStyles({
   actionsRow: IS_TV ? {flexDirection: 'row', gap: 10}
                     : {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   playBtn: IS_TV
-    ? {flex: 1, backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 14, alignItems: 'center'}
-    : {flexBasis: '100%', backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 15,
+    ? {flex: 1, flexDirection: 'row-reverse', gap: 9, justifyContent: 'center', overflow: 'hidden',
+       backgroundColor: colors.silver, borderRadius: radius.button, paddingVertical: 14, alignItems: 'center'}
+    : {flexBasis: '100%', flexDirection: 'row-reverse', gap: 9, justifyContent: 'center', overflow: 'hidden',
+       backgroundColor: colors.silver, borderRadius: radius.button, paddingVertical: 15,
        alignItems: 'center', elevation: 8, shadowColor: colors.auroraRed},
   // לב ריק/מלא. רוחב קבוע בטלוויזיה כדי שהמעבר בין ♡ ל-❤ לא יזיז את שאר הכפתורים.
   favBtn: IS_TV
-    ? {width: 52, marginRight: 8, borderRadius: 12, paddingVertical: 14,
+    ? {width: 52, marginRight: 8, borderRadius: radius.button, paddingVertical: 14,
        alignItems: 'center', justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: radius.button,
        alignItems: 'center', justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   favBtnOn: {backgroundColor: colors.focusTint},
@@ -949,24 +961,24 @@ const mdStyles = StyleSheet.create(tvStyles({
   favTxtOn: {color: colors.primaryHi},
   rmBtn: IS_TV
     // היה width: 52 — רוחב של אימוג'י בודד. עכשיו יש כאן מילים.
-    ? {borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18,
+    ? {borderRadius: radius.button, paddingVertical: 14, paddingHorizontal: 18,
        alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.hairline}
-    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: radius.button,
        paddingHorizontal: 4, alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   rmTxt: {fontSize: 12.5, fontWeight: '700', color: colors.text,
           textAlign: 'center', lineHeight: 15},
   shareBtn: IS_TV
-    ? {backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14,
+    ? {backgroundColor: colors.surfaceElevated, borderRadius: radius.button, paddingVertical: 14,
        paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center'}
-    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: 12,
+    : {flexGrow: 1, flexBasis: 0, minWidth: SEC_BTN_MIN, minHeight: 48, borderRadius: radius.button,
        alignItems: 'center',
        justifyContent: 'center', backgroundColor: colors.glass,
        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
-  shareTxt: {color: '#fff', fontSize: 15, fontWeight: '700'},
-  playTxt: {color: '#fff', fontSize: 16, fontWeight: '800'},
+  shareTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
+  playTxt: {color: colors.ink, fontSize: 16, fontWeight: '800'},
   // ── שחקנים ──
   castSection: {marginTop: 18},
   castHeader: {color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'right', marginBottom: 10},
@@ -980,7 +992,7 @@ const mdStyles = StyleSheet.create(tvStyles({
   castName: {color: colors.textSecondary, fontSize: 11, fontWeight: '600', textAlign: 'center', marginTop: 6},
   dlBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: colors.surfaceElevated, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16,
+    backgroundColor: colors.surfaceElevated, borderRadius: radius.button, paddingVertical: 14, paddingHorizontal: 16,
     // טלפון: חולק את שורת הכפתורים המשניים שווה בשווה עם השאר (ראה actionsRow).
     // דחוס עם flexShrink כדי שטקסט התקדמות ארוך ("מוריד 40% · 3MB/s…") לא ידחוף החוצה.
     ...(IS_TV ? {} : {flexGrow: 1.4, flexBasis: 0, minWidth: SEC_BTN_MIN + 12,
@@ -989,17 +1001,19 @@ const mdStyles = StyleSheet.create(tvStyles({
                       borderColor: colors.glassBorder}),
   },
   dlBtnCompact: {
-    paddingVertical: 6, paddingHorizontal: 8, borderRadius: 16, marginHorizontal: 6, minWidth: 34,
+    paddingVertical: 6, paddingHorizontal: 8, borderRadius: BTN_R, marginHorizontal: 6, minWidth: 40,
+    ...(IS_TV ? {} : {flexGrow: 0, flexBasis: 'auto', minHeight: 40}),
   },
   dlBtnTxt: {color: colors.text, fontSize: 13, fontWeight: '700'},
   // ירוק נשאר פונקציונלי (סטטוס "הורד") ולא הופך לאדום המותג — אדום כאן
   // היה מתפרש כשגיאה/אזהרה, לא כהצלחה.
-  dlBtnDone: {backgroundColor: 'rgba(60,191,138,0.16)'},
+  dlBtnDone: {backgroundColor: 'rgba(60,191,138,0.14)'},
   dlBtnDoneTxt: {color: colors.success},
   dlCancelTxt: {color: colors.textSecondary, fontSize: 14, fontWeight: '800'},
   epsSection: {paddingHorizontal: 16, paddingBottom: 24},
   seasonRow: {flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 4, borderTopWidth: 1, borderTopColor: colors.border},
-  seasonBtn: {backgroundColor: colors.surfaceElevated, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8},
+  seasonBtn: {backgroundColor: colors.surfaceElevated, borderRadius: BTN_R, paddingHorizontal: 20, paddingVertical: 11,
+              borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   // עונה יחידה — נראית כתווית ולא ככפתור, כדי שלא תזמין לחיצה שלא תעשה כלום
   seasonBtnStatic: {backgroundColor: colors.surfaceElevated, opacity: 0.85},
   seasonBtnTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
@@ -1011,7 +1025,8 @@ const mdStyles = StyleSheet.create(tvStyles({
   // [fix_season_scroll] maxHeight כדי שהתיבה לא תגלוש מעבר לקצה המסך
   // בסדרה עם הרבה עונות. 70% ולא 100%: צריך להישאר ברור שזו שכבה מעל
   // חלון הפרטים ולא מסך חדש.
-  seasonPickerBox: {backgroundColor: colors.surfaceElevated, borderRadius: 16, overflow: 'hidden', minWidth: 180},
+  seasonPickerBox: {backgroundColor: colors.surfaceElevated, borderRadius: 26, overflow: 'hidden', minWidth: 200,
+                    borderWidth: 1, borderColor: colors.glassBorder},
   // [fix_season_scroll2] הגובה המרבי חייב לשבת על ה-ScrollView עצמו.
   //
   // בגרסה הקודמת הוא ישב על התיבה, ול-ScrollView ניתן flexGrow: 0 בלבד.
@@ -1030,15 +1045,19 @@ const mdStyles = StyleSheet.create(tvStyles({
   seasonPickerTxt: {color: colors.textSecondary, fontSize: 16, fontWeight: '600'},
   seasonPickerTxtActive: {color: colors.primaryHi, fontSize: 17, fontWeight: '800'},
   epsHeader: {color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'right', marginBottom: 10, paddingTop: 10},
-  epRow: {flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border},
+  epRow: {flexDirection: 'row', alignItems: 'center', padding: 9, marginBottom: 9,
+          backgroundColor: colors.surface, borderRadius: 20,
+          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   // הפרק שממנו נפתח החלון. רק הדגשה עדינה של הרקע — הפלטה לא משתנה.
-  epRowCurrent: {backgroundColor: colors.focusTint, borderRadius: 8},
+  epRowCurrent: {backgroundColor: colors.focusTint, borderColor: colors.rimHi},
   epThumb: {width: 110, height: 62, borderRadius: radius.sm, resizeMode: 'cover'},
   epThumbEmpty: {width: 110, height: 62, borderRadius: radius.sm, backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center'},
   epInfo: {flex: 1, marginHorizontal: 10},
   epNum: {color: colors.primaryHi, fontSize: 11, fontWeight: '700', textAlign: 'right'},
   epTitle: {color: colors.text, fontSize: 13, fontWeight: '600', textAlign: 'right', marginTop: 3},
-  epPlayIcon: {color: colors.primary, fontSize: 14},
+  epPlay: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+           backgroundColor: colors.focusTint},
+  epPlayIcon: {marginLeft: 3},
 }));
 
 // ── HeroBanner ────────────────────────────────────────────────────────────────
@@ -1057,8 +1076,8 @@ function HomeFooter({navigation}) {
         <TvFocusable onPress={link('copyright')}><Text style={ftStyles.link}>זכויות יוצרים</Text></TvFocusable>
       </View>
       <View style={ftStyles.row}>
-        <TvFocusable onPress={open(DISCORD_URL)}><Text style={[ftStyles.link, {color: '#7c85f5'}]}>דיסקורד</Text></TvFocusable>
-        <TvFocusable onPress={open(TELEGRAM_URL)}><Text style={[ftStyles.link, {color: '#5b9bd5'}]}>טלגרם</Text></TvFocusable>
+        <TvFocusable onPress={open(DISCORD_URL)}><Text style={[ftStyles.link, {color: colors.textSecondary}]}>דיסקורד</Text></TvFocusable>
+        <TvFocusable onPress={open(TELEGRAM_URL)}><Text style={[ftStyles.link, {color: colors.textSecondary}]}>טלגרם</Text></TvFocusable>
       </View>
       {/* מי שקנה את ZOVEX ממישהו לא יחשוד בכך מעצמו — הוא שילם, אז
           מבחינתו זה מוצר בתשלום. לכן זה נאמר בכותרת התחתונה, שנראית
@@ -1069,10 +1088,10 @@ function HomeFooter({navigation}) {
 }
 
 const ftStyles = StyleSheet.create(tvStyles({
-  wrap: {borderTopWidth: 1, borderTopColor: '#1c1c1c', marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 24, paddingHorizontal: 16},
+  wrap: {borderTopWidth: 1, borderTopColor: colors.border, marginTop: 20, paddingTop: 18, paddingBottom: IS_TV ? 30 : 24, paddingHorizontal: 16},
   row: {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 16, marginBottom: 10},
-  link: {color: '#888', fontSize: 13},
-  note: {color: '#555', fontSize: 11, textAlign: 'center', marginTop: 4},
+  link: {color: colors.textSecondary, fontSize: 13},
+  note: {color: colors.textMuted, fontSize: 11, textAlign: 'center', marginTop: 4},
 }));
 
 // ── FreeBar ───────────────────────────────────────────────────────────────────
@@ -1089,6 +1108,8 @@ const FREE_BAR_KEY = 'zovex_free_bar_until';
 // כרעש ולא כהודעה, והוא חוזר לבד אחרי חודש, כך שגם מי שסגר יראה שוב.
 const FREE_BAR_MS = 30 * 24 * 60 * 60 * 1000;
 
+// שני דפים מציגים את הסרגל; סגירה באחד סוגרת גם בשני.
+const freeBarOpen = new Set();
 const FreeBar = memo(function FreeBar({onSupport}) {
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -1097,11 +1118,12 @@ const FreeBar = memo(function FreeBar({onSupport}) {
       // ערך פגום או ריק ⇒ מציגים. ברירת המחדל של הודעה כזאת היא להיראות.
       .then(v => { if (live) setShow(!(Number(v) > Date.now())); })
       .catch(() => { if (live) setShow(true); });
-    return () => { live = false; };
+    freeBarOpen.add(setShow);
+    return () => { live = false; freeBarOpen.delete(setShow); };
   }, []);
 
   const dismiss = useCallback(() => {
-    setShow(false);
+    freeBarOpen.forEach(fn => fn(false));
     AsyncStorage.setItem(FREE_BAR_KEY, String(Date.now() + FREE_BAR_MS))
       .catch(() => {});
   }, []);
@@ -1130,17 +1152,17 @@ const FreeBar = memo(function FreeBar({onSupport}) {
 const fbStyles = StyleSheet.create(tvStyles({
   wrap: {
     alignItems: 'center',
-    backgroundColor: 'rgba(229,9,36,0.10)',
-    borderTopWidth: 1, borderBottomWidth: 1,
-    borderColor: 'rgba(229,9,36,0.35)',
-    paddingHorizontal: 12, paddingVertical: 7,
+    backgroundColor: 'rgba(224,16,25,0.09)',
+    borderWidth: 1, borderColor: 'rgba(224,16,25,0.32)', borderRadius: 22,
+    marginHorizontal: IS_TV ? OVERSCAN_X : 14, marginTop: 8, marginBottom: 10,
+    paddingHorizontal: 12, paddingVertical: 8,
   },
   main: {flex: 1, paddingVertical: 2, paddingHorizontal: 4},
-  txt: {color: '#e8e8e8', fontSize: 12, lineHeight: 17},
-  strong: {color: '#ff5a63', fontWeight: '900'},
-  cta: {color: '#8ab4f8', fontWeight: '700'},
+  txt: {color: colors.text, fontSize: 12, lineHeight: 17},
+  strong: {color: colors.primaryHi, fontWeight: '900'},
+  cta: {color: colors.text, fontWeight: '800', textDecorationLine: 'underline'},
   x: {paddingHorizontal: 8, paddingVertical: 4},
-  xTxt: {color: '#888', fontSize: 14, fontWeight: '700'},
+  xTxt: {color: colors.textSecondary, fontSize: 14, fontWeight: '700'},
 }));
 
 // memo: הבאנר מחזיק טיימר ואנימציה משלו, ובלי memo הוא צויר מחדש בכל רינדור
@@ -1191,9 +1213,14 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
   // שנייה שמתחרה עם ה-fade שכבר קיים ב-goToIndex. הסף על dx (לא dy) +
   // דרישה ש-dx יהיה דומיננטי משמעותית מבטיחה שגלילה אנכית של הרשימה
   // שעוטפת את הבאנר לא נחטפת, וש-TvFocusable (לחיצה בלי תזוזה) עובר חופשי.
+  // בפריט הראשון החלקה ימינה כבר לא מדפדפת בבאנר אלא עוברת ללשונית הבאה.
+  const heroEdge = useMemo(
+    () => claimTouch(dir => heroMovies.length < 2 || (dir > 0 && index === 0)),
+    [heroMovies.length, index]);
   const panResponder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
-      Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5 &&
+      heroMovies.length > 1 && !(!IS_TV && g.dx > 0 && index === 0),
     onPanResponderRelease: (_, g) => {
       if (heroMovies.length < 2) return;
       const threshold = Math.min(80, SW * 0.15);
@@ -1206,6 +1233,7 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
   const movie = heroMovies[index % heroMovies.length];
 
   return (
+    <View {...heroEdge}>
     <Animated.View style={[styles.hero, {opacity: fadeAnim}]} {...panResponder.panHandlers}>
       {(movie.backdrop_url || movie.thumbnail_url) ? (
         <View style={styles.heroBg}>
@@ -1228,6 +1256,11 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
                   האריח נראה בגודל אחר לכל פריט בקרוסלה. השכבה המטושטשת ב-cover
                   ממלאת תמיד את המסגרת, וה-contain מעליה מציג את התמונה בשלמותה
                   בלי חיתוך. כך הגודל קבוע והתוכן עדיין שלם. */}
+              {!IS_TV ? (
+                // בטלפון המסגרת כמעט ביחס של פוסטר, ולכן הוא ממלא אותה בעצמו.
+                <Image source={{uri: movie.thumbnail_url}}
+                  style={StyleSheet.absoluteFill} resizeMode="cover" />
+              ) : (<>
               <Image
                 source={{uri: movie.thumbnail_url}}
                 style={StyleSheet.absoluteFill}
@@ -1239,6 +1272,7 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
                 style={StyleSheet.absoluteFill}
                 resizeMode="contain"
               />
+              </>)}
             </>
           )}
           <DarkGradient />
@@ -1248,7 +1282,9 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
             {!!movie.description && <Text style={styles.heroDesc} numberOfLines={2}>{movie.description}</Text>}
             <View style={styles.heroBtns}>
               <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}>
-                <Text style={styles.heroBtnPlayText}>▶ צפה</Text>
+                <MetalFill />
+                <PlayTri size={12} />
+                <Text style={styles.heroBtnPlayText}>צפה</Text>
               </TvFocusable>
               <TvFocusable style={styles.heroBtnInfo} activeOpacity={0.8} onPress={() => onInfo(movie)}>
                 <Text style={styles.heroBtnInfoText}>מידע נוסף</Text>
@@ -1262,7 +1298,9 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
             <Text style={styles.heroTitle}>{movie.series_name || movie.title}</Text>
             <View style={styles.heroBtns}>
               <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}>
-                <Text style={styles.heroBtnPlayText}>▶ צפה</Text>
+                <MetalFill />
+                <PlayTri size={12} />
+                <Text style={styles.heroBtnPlayText}>צפה</Text>
               </TvFocusable>
             </View>
           </View>
@@ -1282,6 +1320,7 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
         </View>
       )}
     </Animated.View>
+    </View>
   );
 });
 
@@ -1364,8 +1403,8 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
   if (!displayTitle) return null;
   const epLabel = (!item.isSeries && item.series_name && item.episode_number)
     ? `עונה ${item.season_number || 1} · פרק ${item.episode_number}` : '';
-  const borderColor = isLive ? colors.primary : 'transparent';
-  const borderWidth = isLive ? 1.5 : 0;
+  const borderColor = isLive ? colors.rimHi : colors.glassBorder;
+  const borderWidth = isLive ? 1 : StyleSheet.hairlineWidth;
   // פס "המשך צפייה" (מהתמונות שדוד הביא). רק כשיש שני המספרים ממש —
   // אין פה ברירת מחדל ל-0%, כי קו אדום בקצה כל כרטיס שאין לו נתון
   // אמיתי הוא בדיוק סוג המצג-שווא שהמפרט אוסר ("אל תמציא נתון").
@@ -1413,7 +1452,7 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
             // מחוברים בו-זמנית זה ההבדל בין לחץ זיכרון לבין שקט.
             <Image source={{uri: item.thumbnail_url}} style={isLive ? styles.cardImgLive : styles.cardImgInner} resizeMode={isLive ? 'contain' : 'cover'} resizeMethod="resize" fadeDuration={200} />
           ) : (
-            <View style={styles.noThumb}><Text style={styles.thumbEmoji}>{isLive ? '📡' : '🎬'}</Text></View>
+            <View style={styles.noThumb}><Ico name={isLive ? 'live' : 'film'} size={34} color={colors.textMuted} /></View>
           )}
           {/* ── למה אין כאן יותר תג "סדרה" ────────────────────────────
               דוד: "שיהיה כתוב על כל אחד מהם סרט או סדרה רק למטה, לא גם
@@ -1421,7 +1460,7 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
               פעמיים, והאחד מהם כיסה את התמונה.
               ‎LIVE‎ נשאר: הוא לא סוג הפריט אלא מצב — "זה משודר עכשיו" —
               והוא משנה מה קורה בלחיצה. */}
-          {isLive && <View style={[styles.badge, styles.liveBadge]}><Text style={styles.badgeText}>🔴 LIVE</Text></View>}
+          {isLive && <View style={[styles.badge, styles.liveBadge]}><View style={styles.liveDot} /><Text style={styles.badgeText}>LIVE</Text></View>}
           {/* פרק בודד — בהורדות, בהמשך צפייה ובמועדפים. השם שלו הוא שם הסדרה,
               ולכן בלי השורה הזו עשרה פרקים שהורדו נראו כעשרה כרטיסים זהים.
               מונח על התמונה ולא מתחת לשם, כדי שגובה הכרטיס לא ישתנה והשורה
@@ -1460,6 +1499,9 @@ const MovieCard = memo(function MovieCard({item, onPress, hasTVPreferredFocus = 
 
 // ── NetflixRow ────────────────────────────────────────────────────────────────
 
+// הכותרת נקייה מסימנים; הערך עצמו (מפתח השורה והתרגום) לא משתנה.
+const plainTitle = s => String(s || '').replace(/^[^0-9A-Za-z\u0590-\u05FF]+/, '');
+
 const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, showProgress = false, firstRow = false, grabFocus = 0}) {
   if (!items || items.length === 0) return null;
   // ── מתי מותר ליישר את התוכן ───────────────────────────────────────────
@@ -1484,11 +1526,11 @@ const NetflixRow = memo(function NetflixRow({title, items, onPress, isLiveRow, s
     <View style={styles.rowWrap}>
       <View style={styles.rowHeader}>
         {isLiveRow && <View style={styles.liveIconWrap}><PulseDot size={9} /></View>}
-        <Text style={styles.rowTitle}>{title}</Text>
+        <Text style={styles.rowTitle}>{plainTitle(title)}</Text>
       </View>
-      <FlatList
+      <RowList
         data={items}
-        horizontal
+        scrollEnabled={!fits}
         keyExtractor={item => String(item.id)}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={fits ? styles.rowListFit : styles.rowList}
@@ -2449,9 +2491,7 @@ export default function HomeScreen({navigation, route}) {
   // עמודים בזמן שהסרגל מראה חמישה — כלומר שני מסלולים שונים לאותו
   // ניווט. עכשיו הסדר כאן זהה לסדר בסרגל, מימין לשמאל.
   const PAGES = ['home', 'search', 'favorites', 'profile', 'support'];
-  // שלושה מתוך החמישה הם שכבה שמצוירת *מעל* מסך הבית; "בית" ו"מועדפים"
-  // הם אותו מסך בסיס עם קטגוריה אחרת, ולכן הם אינם שכבה.
-  const OVERLAY_PAGE = {search: true, profile: true, support: true};
+  // כל דף נשאר טעון ליד שכנו, והמעבר צמוד לאצבע. ראה SwipePager.
   // הסדר כאן הוא סדר הבדיקה ולא סדר העמודים: החיפוש הוא שכבה שיכולה
   // להיות פתוחה מעל כל קטגוריה, ולכן הוא נבדק לפני הקטגוריה.
   const pageAt = useCallback(() => (
@@ -2459,13 +2499,19 @@ export default function HomeScreen({navigation, route}) {
       : category === 'מועדפים' ? 2 : 0
   ), [showSupportPage, showProfile, showSearchScreen, category]);
 
+  const page = pageAt();
+  // מה שנסגר בסוף ההחלקה ולא בתחילתה, כדי שהדף היוצא לא ישתנה מול העיניים.
+  const afterSwipe = useRef(null);
   const goPage = useCallback(dir => {
     const next = PAGES[pageAt() + dir];
     if (!next) return;
-    // יציאה מהחיפוש מנקה אותו — אותה סגירה בדיוק שהסרגל התחתון עושה,
-    // ולא ניקוי חדש: שתי דרכים לצאת שמשאירות שני מצבים שונים הן בדיוק
-    // איך שמגיעים למסך חיפוש ריק עם צ'יפ שנשאר דלוק.
-    if (next !== 'search') closeSearchScreenRef.current?.();
+    if (next !== 'search' && showSearchScreen) {
+      setShowSearchScreen(false);
+      afterSwipe.current = () => {
+        clearSearchRef.current?.();
+        setSearchFilterCat('הכל'); setSearchFilterYear('all');
+      };
+    }
     if (next === 'support') { setShowProfile(false); setShowSupportPage(true); return; }
     setShowSupportPage(false);
     if (next === 'profile') {
@@ -2473,174 +2519,48 @@ export default function HomeScreen({navigation, route}) {
       setShowProfile(true); return;
     }
     setShowProfile(false);
-    if (next === 'search') {
-      setShowSearchScreen(true);
-      // הדף כבר מצויר (תצוגה מקדימה של הגרירה), ולכן ‎autoFocus‎ לא ירוץ
-      // שוב — המיקוד מועמד כאן, אחרי שהמעבר הושלם.
-      setTimeout(() => phoneSearchRef.current?.focus(), 60);
-      return;
-    }
-    setCategory(next === 'favorites' ? 'מועדפים' : 'הכל');
-    clearSearchRef.current?.();
-  }, [pageAt, user, startSignIn]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // בהחלקה לחיפוש המקלדת לא קופצת; היא נפתחת בלחיצה על הלשונית או על השדה.
+    if (next === 'search') { setShowSearchScreen(true); return; }
+    setCategory(c => (next === 'favorites' ? 'מועדפים' : c === 'מועדפים' ? 'הכל' : c));
+  }, [pageAt, user, startSignIn, showSearchScreen]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── העמוד נגרר עם האצבע ─────────────────────────────────────────────
-  //
-  // דוד: "שממש יראה שעוברים בין פאנל לפאנל, ולא יזוז אחרי כמה מאיות
-  // השנייה אלא שממש יזוז עם האצבע".
-  //
-  // ## מי זז
-  //
-  // חמשת העמודים אינם חמישה מסכים שיושבים זה לצד זה: "בית" ו"מועדפים"
-  // הם מסך הבסיס עם קטגוריה אחרת, ו"חיפוש", "פרופיל" ו"תמיכה" הן שכבות
-  // שמצוירות מעליו. לכן אי אפשר להזיז רצועה אחת של חמישה עמודים — מה
-  // שזז הוא תמיד **השכבה**:
-  //
-  //   • אם העמוד שאליו הולכים הוא שכבה — היא נכנסת מהצד שממנו האצבע
-  //     מושכת, ומכסה את מה שהיה.
-  //   • אם הוא מסך הבסיס — השכבה הנוכחית יוצאת לכיוון האצבע ומגלה אותו.
-  //
-  // בשני המקרים התרגום הוא ‎startX + dx‎, כלומר העמוד צמוד לאצבע לאורך
-  // כל הדרך. בעזיבה הוא ממשיך לאותה נקודה שאליה האצבע כבר הגיעה (170ms)
-  // ורק אז המצב מתחלף — ולכן אין קפיצה בין מה שרואים למה שקרה.
-  //
-  // ## למה zIndex 200
-  //
-  // סדר הציור בין השכבות קבוע בעץ (פרופיל לפני תמיכה), ובמעבר אחד —
-  // מהתמיכה חזרה לפרופיל — דווקא הפרופיל צריך להיות מעל. הרמה זמנית של
-  // מי שזז פותרת את זה בלי לגעת בסדר העץ. 200 ולא יותר: הסרגל התחתון
-  // (999) חייב להישאר מעל הכל, כמו בכל שאר האפליקציה.
-  //
-  // ## למה ההכנה קורית בנגיעה ולא בתזוזה  [SWIPE_PREPARES_ON_TOUCH]
-  //
-  // דוד: "ההחלקה בין העמודים היא מאוד מאוד לאגית תתקן את זה".
-  //
-  // התנועה עצמה זולה: ‎translateX‎ אחד לפריים, והוא מגיע לנייטיב.
-  // מה שהיה יקר זה מה שקרה **בפריים הראשון** שלה: שם נקרא
-  // ‎setDrag‎, ואיתו רינדור מלא של מסך הבית **פלוס** העלאה לעץ של
-  // כל העמוד הנכנס על כל מה שבתוכו (עמוד התמיכה לבדו הוא 901 שורות
-  // ושתי קריאות רשת). זה נפל בדיוק ברגע שהאצבע התחילה לזוז —
-  // האצבע כבר זזה והמסך עוד לא, וזו בדיוק התחושה של "לאגי".
-  //
-  // הנגיעה מקדימה את התזוזה, והצד שבו היא התחילה מספיק כדי לדעת מי
-  // עומד להיכנס (ראה ‎touchDirection‎). לכן כל העבודה עברה לשם,
-  // ובתנועה עצמה לא נשאר אף ‎setState‎ — רק ‎dragX.setValue‎.
-  //
-  // נגיעה שלא הפכה להחלקה (הקשה, גלילה אנכית) לא מקבלת אירוע סיום,
-  // כי מעולם לא תפסנו אותה; לכן ההכנה פגה לבד אחרי ‎WARM_MS‎. העמוד
-  // המוכן יושב כל הזמן הזה מחוץ למסך (‎startX‎) ובלי לקבל מגע — כלומר
-  // הוא אינו נראה ואינו משנה כלום, גם אם בסוף לא היתה החלקה.
-  const WARM_MS = 700;
-  const dragX = useRef(new Animated.Value(0)).current;
-  const [drag, setDrag] = useState(null);
-  const dragRef = useRef(null);
-  const warmTimer = useRef(null);
+  const pager = useSwipePager({
+    page, count: PAGES.length,
+    enabled: !IS_TV && !detailItem && !liveChannel && !showCatModal &&
+             !showSupport && !showDonation && !showExit && !preparingPlaybackId,
+    canGo: i => PAGES[i] !== 'profile' || !!user,
+    onGo: goPage,
+    onSettled: () => { const fn = afterSwipe.current; afterSwipe.current = null; fn?.(); },
+    capture: showSupportPage,
+  });
 
-  const clearDrag = useCallback(() => {
-    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
-    dragRef.current = null;
-    setDrag(null);
-    dragX.setValue(0);
-  }, [dragX]);
+  // תמונות הפתיח: פעם ביום, אחרי שהבית כבר מוצג ונטען.
+  const wallReady = !IS_TV && !loading && movies.length > 0;
+  useEffect(() => {
+    if (!wallReady) return undefined;
+    const timer = setTimeout(() => { refreshWall(movies); }, 6000);
+    return () => clearTimeout(timer);
+  }, [wallReady]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => {
-    if (warmTimer.current) clearTimeout(warmTimer.current);
-  }, []);
+  // ── בניית הדפים ברקע ─────────────────────────────────────────────────────
+  // כל דף נבנה פעם אחת אחרי שהבית כבר מוצג, אחד בכל פעם, ונשאר. כך בזמן
+  // ההחלקה אין מה לטעון. התמיכה נבנית רק כשמתקרבים אליה, כי היא פונה לשרת.
+  const [built, setBuilt] = useState({0: true});
+  useEffect(() => {
+    if (IS_TV || loading || showSignIn) return undefined;
+    const next = [page, 1, 2, 3, ...(page >= 2 ? [4] : [])].find(i => !built[i]);
+    if (next === undefined) return undefined;
+    const timer = setTimeout(() => setBuilt(b => ({...b, [next]: true})), 350);
+    return () => clearTimeout(timer);
+  }, [page, built, loading, showSignIn]);
+  const has = i => !IS_TV && (!!built[i] || i === page);
 
-  // מעמידה את השכבה שתזוז במקום ההתחלתי שלה. מחזירה ‎null‎ כשאין
-  // לאן לזוז — קצה השרשרת, או מעבר שאין בו שכבה כלל.
-  const beginDrag = useCallback(dir => {
-    if (!dir) return null;
-    const from = pageAt();
-    const next = PAGES[from + dir];
-    const key = next && (OVERLAY_PAGE[next] ? next : PAGES[from]);
-    if (!key || !OVERLAY_PAGE[key]) return null;
-    const enter = !!OVERLAY_PAGE[next];
-    const d = {dir, key, enter, moved: false, startX: enter ? -dir * SW : 0};
-    dragRef.current = d;
-    dragX.setValue(d.startX);
-    setDrag(d);
-    return d;
-  }, [pageAt, dragX]);       // eslint-disable-line react-hooks/exhaustive-deps
-
-  const warmDrag = useCallback(dir => {
-    if (!dir) return;
-    const cur = dragRef.current;
-    if (cur && cur.moved) return;          // מחווה אמיתית באמצע — לא נוגעים
-    if (!cur || cur.dir !== dir) {
-      if (!beginDrag(dir)) { if (cur) clearDrag(); return; }
-    }
-    if (warmTimer.current) clearTimeout(warmTimer.current);
-    warmTimer.current = setTimeout(() => {
-      warmTimer.current = null;
-      if (dragRef.current && !dragRef.current.moved) clearDrag();
-    }, WARM_MS);
-  }, [beginDrag, clearDrag]);              // eslint-disable-line react-hooks/exhaustive-deps
-
-  const onDragMove = useCallback(x => {
-    const dir = x > 0 ? 1 : x < 0 ? -1 : 0;
-    if (!dir) return;
-    let d = dragRef.current;
-    // ההכנה פגה (אצבע ששהתה במקום), או שילד תפס את הנגיעה
-    // ולכן לא ראינו אותה: נופלים בדיוק למסלול הישן — מקימים עכשיו.
-    if (!d || (d.dir !== dir && !d.moved)) {
-      d = beginDrag(dir);
-      if (!d) return;
-    }
-    d.moved = true;
-    if (warmTimer.current) { clearTimeout(warmTimer.current); warmTimer.current = null; }
-    // התנועה מוגבלת לכיוון שממנו היא יצאה. מהקצה אי אפשר
-    // ללכת הפוך יותר מ-32 פיקסלים בכל מקרה, וזה רחוק מ-‎MIN_SWIPE‎;
-    // בלי החסימה העמוד היה נגרר רגע לכיוון שאליו הוא לא ילך.
-    const v = d.dir > 0 ? Math.max(0, x) : Math.min(0, x);
-    dragX.setValue(d.startX + v);
-  }, [beginDrag, dragX]);
-
-  const settleDrag = useCallback((commit, dir) => {
-    const d = dragRef.current;
-    if (!d) { if (commit && dir) goPage(dir); clearDrag(); return; }
-    dragRef.current = null;
-    Animated.timing(dragX, {
-      toValue: commit ? (d.enter ? 0 : d.dir * SW) : d.startX,
-      duration: 170,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start(() => {
-      if (commit) goPage(d.dir);
-      setDrag(null);
-      dragX.setValue(0);
-    });
-  }, [goPage, dragX, clearDrag]);
-
-  // שתי עטיפות קבועות במקום פונקציות חדשות בכל רינדור: ‎EdgeSwipe‎
-  // בונה ‎PanResponder‎ מחדש כל פעם שאחת מהפונקציות האלה מתחלפת,
-  // ומסך הבית מתרענן הרבה.
-  const cancelDrag = useCallback(() => settleDrag(false), [settleDrag]);
-  const commitDrag = useCallback(dir => settleDrag(true, dir), [settleDrag]);
-
-  // ‎transform‎ רק למי שזז כרגע; לכל השאר אין סגנון נוסף בכלל, ולכן אין
-  // שום מצב שבו ערך ישן נשאר תקוע על עמוד שכבר במקומו.
-  const dragStyle = useCallback(k => (
-    drag && drag.key === k
-      ? {zIndex: 200, transform: [{translateX: dragX}]}
-      : null
-  ), [drag, dragX]);
-
-  // מה שאינו סגנון: שתי תכונות שנדלקות רק לאורך הגרירה.
-  //   • ‎renderToHardwareTextureAndroid‎ — השכבה מצטיירת פעם אחת
-  //     לתוך מרקם בכרטיס המסך, ובכל פריים זז המרקם בלבד במקום
-  //     לצייר מחדש עשרות ‎View‎-ים שקופים זה מעל זה. זו ההמלצה
-  //     של React Native לאנימציית ‎transform‎, והיא מכובה בסוף כדי
-  //     שלא להחזיק מרקם בזיכרון ללא צורך.
-  //   • ‎pointerEvents="none"‎ — רק לעמוד שנכנס: כל עוד הוא תצוגה
-  //     מקדימה (וגם בזמן ההכנה, כשהוא מחוץ למסך) אין לו עסק עם מגע.
-  //     העמוד היוצא (‎enter=false‎) הוא העמוד החי עצמו ולכן נשאר כרגיל.
-  const dragFlags = useCallback(k => (
-    drag && drag.key === k
-      ? {renderToHardwareTextureAndroid: true,
-         pointerEvents: drag.enter ? 'none' : 'auto'}
-      : {}
-  ), [drag]);
+  // יוצאים מהחיפוש — המקלדת יורדת, כמו כשהדף היה נסגר.
+  const wasSearch = useRef(false);
+  useEffect(() => {
+    if (wasSearch.current && !showSearchScreen) Keyboard.dismiss();
+    wasSearch.current = showSearchScreen;
+  }, [showSearchScreen]);
 
   // ── פעולות שחוזרות ממסך החשבון ────────────────────────────────────
   // המסך עצמו רק מסמן מה נבחר; הביצוע נשאר כאן, שם ה-state חי ושם
@@ -2812,9 +2732,30 @@ export default function HomeScreen({navigation, route}) {
   // אלמנטים יציבים ל-FlatList. כשהם נכתבים inline הם נוצרים מחדש בכל רינדור,
   // והרשימה מחשיבה אותם כשונים ומציירת מחדש את הכותרת, התחתית והשורות
   // הגלויות — בכל לחיצה ובכל תזוזת focus בשלט.
+  // בטלפון הבאנר ברוחב מלא, ומתחתיו הסרגל ושורת הקטגוריות. בטלוויזיה כמו קודם.
   const heroHeader = useMemo(
-    () => <HeroBanner movies={movies} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />,
-    [movies, handleHeroPlay, handleHeroInfo],
+    () => (IS_TV
+      ? <HeroBanner movies={movies} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
+      : (
+        <View>
+          {movies.length === 0 && <View style={styles.heroGap} />}
+          <HeroBanner movies={movies} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
+          {/* השם מעל הבאנר, עם הצללה שמחזיקה אותו קריא על כל תמונה. */}
+          <View style={styles.topBarFloat} pointerEvents="none">
+            <TopShade height={96} />
+            <View style={styles.topBar}>
+              <ZovexMark height={Math.round(27 * UI_SCALE)} />
+            </View>
+          </View>
+          <FreeBar onSupport={openSupport} />
+          <View style={styles.catsRow}>
+            <TvFocusable onPress={() => setShowCatModal(true)} style={styles.catsModalBtn}>
+              <Text style={styles.catsModalBtnTxt}>≡  קטגוריות</Text>
+            </TvFocusable>
+          </View>
+        </View>
+      )),
+    [movies, handleHeroPlay, handleHeroInfo, openSupport],
   );
   const homeFooter = useMemo(() => <HomeFooter navigation={navigation} />, [navigation]);
   const renderNetflixRow = useCallback(
@@ -2850,10 +2791,13 @@ export default function HomeScreen({navigation, route}) {
   // previous render", והאפליקציה נתקעה על מסך שחור לפני שהפתיח בכלל רץ.
   //
   // הכלל: הוק לעולם לא אחרי ‎return‎ מוקדם.
-  const isNetflixMode = category === 'הכל' && !query;
+  //
+  // בטלפון דף הבית והמועדפים הם שני דפים נפרדים, והקלדה בחיפוש לא נוגעת בהם.
+  const homeCat = !IS_TV && category === 'מועדפים' ? 'הכל' : category;
+  const isNetflixMode = homeCat === 'הכל' && (!IS_TV || !query);
   // השידורים החיים מוצגים בשורות ז'אנר ולא ברשת — ולכן גם הם לא צריכים
   // gridItems. בלי התנאי הזה הרשימה הייתה מחושבת ונזרקת בכל רינדור.
-  const isLiveMode = category === 'שידורים חיים';
+  const isLiveMode = homeCat === 'שידורים חיים';
   // [tv_perf] ‎useMemo‎ ולא חישוב בגוף הרינדור.
   //
   // נמדד על הקטלוג האמיתי (18,078 פריטים): סריקה אחת של הרשימה עם בניית
@@ -2865,8 +2809,16 @@ export default function HomeScreen({navigation, route}) {
   // downloads, qTokens, seriesMap ו-liveChannels, ולכן הזהות שלו היא כבר
   // מפתח שלם: כשמשהו מהם משתנה החישוב חוזר, וכשלא — לא.
   const gridItems = useMemo(
-    () => (isNetflixMode || isLiveMode ? [] : getItemsForCategory(category)),
-    [isNetflixMode, isLiveMode, category, getItemsForCategory]);
+    () => (isNetflixMode || isLiveMode ? [] : getItemsForCategory(homeCat)),
+    [isNetflixMode, isLiveMode, homeCat, getItemsForCategory]);
+  const favReady = !IS_TV && (!!built[2] || category === 'מועדפים');
+  const favItems = useMemo(() => (favReady ? getItemsForCategory('מועדפים') : []),
+    [favReady, getItemsForCategory]);
+  // כל עוד יש טקסט בחיפוש, דף הבית שומר את מה שהציג לפניו.
+  const kept = useRef({rows: [], live: [], grid: []});
+  if (IS_TV || !qTokens.length) {
+    kept.current = {rows: netflixRows, live: liveGenreRows, grid: gridItems};
+  }
 
   // צ'יפים לסינון ז'אנר בדף החיפוש — תת-קבוצה של allCategories, בלי
   // הטאבים שהם לא באמת "ז'אנר" (מועדפים/היסטוריה/הורדות הן רשימות
@@ -2896,16 +2848,21 @@ export default function HomeScreen({navigation, route}) {
   // קטגוריה. צ'יפי הז'אנר/שנה מצמצמים מעל זה, לא מחליפים את הטקסט.
   // חסם ל-showSearchScreen כדי לא לחשב את זה בכל הקשה כשהדף סגור.
   const searchScreenItems = useMemo(() => {
-    if (!showSearchScreen) return [];
+    if (IS_TV || !(showSearchScreen || built[1])) return [];
     const base = getItemsForCategory(searchFilterCat);
     return searchFilterYear === 'all' ? base : base.filter(matchesYearFilter);
-  }, [showSearchScreen, getItemsForCategory, searchFilterCat, searchFilterYear, matchesYearFilter]);
+  }, [showSearchScreen, built, getItemsForCategory, searchFilterCat, searchFilterYear, matchesYearFilter]);
 
   // ── First-launch sign-in screen ──
   if (!loading && showSignIn) {
     return (
       <View style={styles.signInScreen}>
-        <Text style={styles.signInLogo}>ZOVEX</Text>
+        {/* הקיר הוא WebView, ולכן לא בטלוויזיה (מעבד חלש). שם רקע רגיל. */}
+        {IS_TV ? <AuroraBackdrop /> : <CinemaWall movies={movies} center={SIGNIN_Y} />}
+        <View style={styles.signInTop} pointerEvents="none">
+          <ZovexLogo width={SIGNIN_LOGO} />
+        </View>
+        <View style={styles.signInBox}>
         <Text style={styles.signInTitle}>ברוכים הבאים</Text>
         <Text style={styles.signInSub}>כניסה לחשבון לחוויה מלאה</Text>
         {/* focus התחלתי: בלעדיו הלחיצה הראשונה בשלט לא פוגעת בכלום, והמשתמש
@@ -2913,7 +2870,9 @@ export default function HomeScreen({navigation, route}) {
             בפעם הראשונה, הוא לא מגיב"). */}
         <TvFocusable style={styles.googleBtn} onPress={startSignIn} activeOpacity={0.8}
           hasFocus={IS_TV}>
-          <Text style={styles.googleBtnText}>🔑 כניסה עם Google</Text>
+          <MetalFill />
+          <Image source={G_ICON} style={styles.googleIcon} />
+          <Text style={styles.googleBtnText}>כניסה עם Google</Text>
         </TvFocusable>
         <TvFocusable
           style={styles.skipBtn}
@@ -2933,6 +2892,7 @@ export default function HomeScreen({navigation, route}) {
           <Text style={styles.signInLegalLink}
                 onPress={() => navigation.navigate('Legal', {doc: 'privacy'})}>מדיניות הפרטיות</Text>
         </Text>
+        </View>
       </View>
     );
   }
@@ -2982,7 +2942,7 @@ export default function HomeScreen({navigation, route}) {
 
   const TopBar = (
     <View style={styles.topBar}>
-      <Text style={styles.appTitle}>ZOVEX</Text>
+      <ZovexMark height={Math.round((IS_TV ? 30 : 27) * UI_SCALE)} />
 
       {IS_TV ? (
         <>
@@ -3100,19 +3060,6 @@ export default function HomeScreen({navigation, route}) {
     setSearchFilterCat('הכל'); setSearchFilterYear('all');
   };
   closeSearchScreenRef.current = closeSearchScreen;
-  // ── מתי האצבע מנווטת בין עמודים ─────────────────────────────────
-  // חלון שפתוח *מעל* המסך (פרטי פריט, ערוץ חי, קטגוריות, תרומה) בולע
-  // את ההחלקה — שם היא שייכת לו. חמשת העמודים עצמם כולם בשרשרת.
-  const swipeEnabled = !IS_TV && !detailItem &&
-                       !liveChannel && !showCatModal && !showSupport && !showDonation;
-  // ── למה דווקא בתמיכה תופסים לפני הילדים ─────────────────────────
-  // בתמיכה יושב דפדוף אופקי משלה שתופס את כל רוחב המסך, כולל 32
-  // הפיקסלים שבקצה. בשלב הרגיל (bubble) הוא תמיד היה מנצח, ולכן לא
-  // הייתה שום דרך לצאת מהתמיכה באצבע. ‎capture‎ נותן לקצה עדיפות שם
-  // ושם בלבד: בתוך התמיכה מדפדפים בין הלשוניות בכל מקום חוץ מהקצה,
-  // ומהקצה יוצאים לפרופיל. במסך הבית זה נשאר הפוך — הבאנר והשורות
-  // מקבלים את האצבע ראשונים, וזה מה שדוד ביקש במפורש.
-  const swipeCapture = showSupportPage;
 
   // ‎!keyboardUp‎: ראה ההערה ליד המאזין. הסרגל יורד עם המקלדת וחוזר איתה.
   const BottomNav = !IS_TV && !keyboardUp && (
@@ -3136,7 +3083,8 @@ export default function HomeScreen({navigation, route}) {
         <TvFocusable
           style={[styles.bottomNavItem, isSupportActive && styles.bottomNavItemActive]}
           onPress={openSupport}>
-          <Text style={styles.bottomNavEmoji}>💬</Text>
+          {isSupportActive && <Flare style={styles.bottomNavFlare} />}
+          <Ico name="chat" size={24} color={isSupportActive ? colors.primaryHi : colors.textMuted} />
           <Text style={[styles.bottomNavLabel, isSupportActive && styles.bottomNavLabelActive]}>
             תמיכה
           </Text>
@@ -3150,6 +3098,7 @@ export default function HomeScreen({navigation, route}) {
         <TvFocusable style={[styles.bottomNavItem, isMineActive && styles.bottomNavItemActive]}
           onPress={() => { setShowSupportPage(false);
                            return user ? openAccount() : startSignIn(); }}>
+          {isMineActive && <Flare style={styles.bottomNavFlare} />}
           {user && user.picture ? (
             <Image source={{uri: user.picture}} style={styles.bottomNavAvatar} />
           ) : (
@@ -3162,13 +3111,16 @@ export default function HomeScreen({navigation, route}) {
           onPress={() => { closeSearchScreen(); setShowProfile(false);
                            setShowSupportPage(false);
                            setCategory('מועדפים'); clearSearch(); }}>
+          {isFavActive && <Flare style={styles.bottomNavFlare} />}
           <Image source={isFavActive ? NAV_HEART_ON : NAV_HEART}
             style={[styles.bottomNavIcon, isFavActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isFavActive && styles.bottomNavLabelActive]}>מועדפים</Text>
         </TvFocusable>
         <TvFocusable style={[styles.bottomNavItem, isSearchActive && styles.bottomNavItemActive]}
           onPress={() => { setShowProfile(false); setShowSupportPage(false);
-                           setShowSearchScreen(true); }}>
+                           setShowSearchScreen(true);
+                           setTimeout(() => phoneSearchRef.current?.focus(), 60); }}>
+          {isSearchActive && <Flare style={styles.bottomNavFlare} />}
           <Image source={NAV_SEARCH}
             style={[styles.bottomNavIcon, isSearchActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isSearchActive && styles.bottomNavLabelActive]}>חיפוש</Text>
@@ -3177,6 +3129,7 @@ export default function HomeScreen({navigation, route}) {
           onPress={() => { closeSearchScreen(); setShowProfile(false);
                            setShowSupportPage(false);
                            setCategory('הכל'); clearSearch(); }}>
+          {isHomeActive && <Flare style={styles.bottomNavFlare} />}
           <Image source={isHomeActive ? NAV_HOME_ON : NAV_HOME}
             style={[styles.bottomNavIcon, isHomeActive && styles.bottomNavIconActive]} />
           <Text style={[styles.bottomNavLabel, isHomeActive && styles.bottomNavLabelActive]}>בית</Text>
@@ -3191,7 +3144,7 @@ export default function HomeScreen({navigation, route}) {
   // בשני קצוות של המסך, וה-✕ עושה בדיוק מה שלחיצה על "בית" עושה.
   // הצ'יפ נשאר למה שהוא באמת: סינון תוכן שאין לו לשונית משלו.
   const NAV_CATEGORIES = ['מועדפים'];
-  const CatsButton = (
+  const catsButton = category => (
     <View style={styles.catsRow}>
       {category !== 'הכל' && !NAV_CATEGORIES.includes(category) && (
         <TvFocusable
@@ -3232,6 +3185,7 @@ export default function HomeScreen({navigation, route}) {
           ))}
         </ScrollView>
         <TvFocusable style={styles.catCloseBtn} onPress={() => setShowCatModal(false)} activeOpacity={0.85}>
+          <MetalFill />
           <Text style={styles.catCloseTxt}>✕</Text>
         </TvFocusable>
       </View>
@@ -3256,8 +3210,9 @@ export default function HomeScreen({navigation, route}) {
   // מצויר **לפני** BottomNav בעץ, ולכן הסרגל נשאר מעליו ונראה כל הזמן.
   // אין כאן ✕: היציאה היא לחיצה על לשונית אחרת, או "אחורה" — בדיוק כמו
   // בכל עמוד אחר. מרווח תחתון בגובה הסרגל, כדי שהשורה האחרונה לא תיחתך.
-  const ProfilePage = !IS_TV && (showProfile || (drag && drag.key === 'profile')) && (
-    <Animated.View {...dragFlags('profile')} style={[styles.profilePage, dragStyle('profile')]}>
+  const ProfilePage = has(3) && (
+    <SwipePane pos={pager.pos} index={3} active={page === 3} style={styles.profilePage}>
+      <AuroraBackdrop height={300} />
       <View style={styles.profileHeader}>
         <Text style={styles.profileTitle}>פרופיל</Text>
       </View>
@@ -3270,11 +3225,12 @@ export default function HomeScreen({navigation, route}) {
         onSupport={openSupport}
         contentStyle={styles.profileBody}
       />
-    </Animated.View>
+    </SwipePane>
   );
 
-  const SupportPage = !IS_TV && (showSupportPage || (drag && drag.key === 'support')) && (
-    <Animated.View {...dragFlags('support')} style={[styles.profilePage, dragStyle('support')]}>
+  const SupportPage = has(4) && (
+    <SwipePane pos={pager.pos} index={4} active={page === 4} style={styles.profilePage}>
+      <AuroraBackdrop height={300} />
       <View style={styles.supportHeader}>
         <Text style={styles.profileTitle}>תמיכה וביקורות</Text>
         <Text style={styles.supportSub}>מה חושבים על ZOVEX, ואיך לדווח על תקלה</Text>
@@ -3286,8 +3242,9 @@ export default function HomeScreen({navigation, route}) {
         user={user}
         onNeedLogin={startSignIn}
         bottomInset={keyboardUp ? 0 : BOTTOM_CHROME}
+        active={page === 4}
       />
-    </Animated.View>
+    </SwipePane>
   );
 
   // ── העיצוב של דף החיפוש ─────────────────────────────────────────────
@@ -3303,18 +3260,15 @@ export default function HomeScreen({navigation, route}) {
   // האדום נשמר **רק** לצ'יפ שנבחר, ושורת מניין תוצאות שמסיימת את
   // אזור הסינון בקו דק. ההתנהגות לא נגעה: אותו ‎handleSearchChange‎,
   // אותם צ'יפים, אותה רשת ואותו ‎clearSearch‎.
-  const PhoneSearchScreen = !IS_TV && (showSearchScreen || (drag && drag.key === 'search')) && (
-    <Animated.View {...dragFlags('search')} style={[styles.searchScreen, dragStyle('search')]}>
+  const PhoneSearchScreen = has(1) && (
+    <SwipePane pos={pager.pos} index={1} active={page === 1} style={styles.searchScreen}>
       <AuroraBackdrop height={300} />
       <View style={styles.searchScreenHeader}>
         <View style={styles.searchScreenInputWrap}>
-          <Text style={styles.searchGlyph}>⌕</Text>
-          {/* ‎autoFocus‎ רק כשהדף באמת נפתח: בזמן גרירה הוא מצויר כתצוגה
-              מקדימה, ומקלדת שקופצת באמצע תנועה היא בדיוק מה שהורס אותה.
-              כשהגרירה מסתיימת במעבר, ‎goPage‎ מעמיד את המיקוד בעצמו. */}
+          <Image source={NAV_SEARCH} style={styles.searchGlyph} />
+          {/* המיקוד ניתן בלחיצה על הלשונית ולא בהחלקה, כדי שהמקלדת לא תקפוץ. */}
           <TextInput
             ref={phoneSearchRef}
-            autoFocus={showSearchScreen}
             style={styles.searchScreenInput}
             placeholder="מה בא לך לצפות בו?"
             placeholderTextColor="rgba(255,255,255,0.35)"
@@ -3340,12 +3294,13 @@ export default function HomeScreen({navigation, route}) {
       {/* חיפוש חכם יותר: ז'אנר ושנה, מצטרפים לטקסט ולא מחליפים אותו.
           דוד: "שאפשר לחפש לפי ז'אנרים שנת יציאה... חיפוש חכם יותר". */}
       <View style={styles.searchFilters}>
-        <ScrollView horizontal style={styles.hScroll}
+        <RowScroll style={styles.hScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           <TvFocusable
             style={[styles.filterChip, searchFilterCat === 'הכל' && styles.filterChipActive]}
             onPress={() => setSearchFilterCat('הכל')}>
+            {searchFilterCat === 'הכל' && <MetalFill />}
             <Text style={[styles.filterChipTxt, searchFilterCat === 'הכל' && styles.filterChipTxtActive]}>
               הכל
             </Text>
@@ -3354,25 +3309,27 @@ export default function HomeScreen({navigation, route}) {
             <TvFocusable key={c}
               style={[styles.filterChip, searchFilterCat === c && styles.filterChipActive]}
               onPress={() => setSearchFilterCat(c)}>
+              {searchFilterCat === c && <MetalFill />}
               <Text style={[styles.filterChipTxt, searchFilterCat === c && styles.filterChipTxtActive]}>
                 {catName(c)}
               </Text>
             </TvFocusable>
           ))}
-        </ScrollView>
-        <ScrollView horizontal style={styles.hScroll}
+        </RowScroll>
+        <RowScroll style={styles.hScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}>
           {YEAR_FILTERS.map(f => (
             <TvFocusable key={f.key}
               style={[styles.filterChip, searchFilterYear === f.key && styles.filterChipActive]}
               onPress={() => setSearchFilterYear(f.key)}>
+              {searchFilterYear === f.key && <MetalFill />}
               <Text style={[styles.filterChipTxt, searchFilterYear === f.key && styles.filterChipTxtActive]}>
                 {f.label}
               </Text>
             </TvFocusable>
           ))}
-        </ScrollView>
+        </RowScroll>
       </View>
 
       {/* מניין תוצאות: שורה אחת שאומרת למשתמש שהסינון שלו עשה משהו.
@@ -3427,33 +3384,22 @@ export default function HomeScreen({navigation, route}) {
           )
         }
       />
-    </Animated.View>
+    </SwipePane>
   );
 
-  return (
-    <EdgeSwipe style={styles.container} enabled={swipeEnabled} capture={swipeCapture}
-      onTouch={warmDrag}
-      onMove={onDragMove}
-      onCancel={cancelDrag}
-      onSwipe={commitDrag}>
-      {/* זוהר סגול-אדום-כחול סטטי מאחורי החלק העליון — מחליף את השחור השטוח.
-          רכיב View בלבד (בלי WebView/blur), ומחזיר null בטלוויזיה. */}
-      <AuroraBackdrop />
-      {/* לא בטלוויזיה. זהו WebView במסך מלא מאחורי כל התוכן, ובתוכו שלושה
-          כתמים בגודל 82vmax (גדולים מהמסך) עם filter:blur(60px) ושלוש
-          אנימציות אינסופיות. בטלפון זה עובר; בטלוויזיה — מעבד חלש, בלי
-          האצת blur בחומרה, ורזולוציה גבוהה שמכפילה את שטח הטשטוש — זה
-          חונק את התהליך הראשי מרגע שמסך הבית עולה.
-          דווח מהשטח: נכנסים לאפליקציה בטלוויזיה, השלט מפסיק להגיב אחרי
-          כמה שניות, ואנדרואיד הורג את האפליקציה. זו החתימה של ANR. */}
-      {TopBar}
-      {/* מעל התוכן ומחוץ לרשימה — כלומר לא גולל ולא תלוי במצב. מי שנכנס
-          למסך הבית רואה אותו, גם אם ילחץ על הסרט הראשון ולא יגלול לעולם. */}
-      <FreeBar onSupport={openSupport} />
-      {/* בטלוויזיה הרצועה בצד מחליפה את כפתור הקטגוריות ואת החלון
-          שלו — ראה ההסבר ב-TvSidebar. בטלפון שום דבר לא השתנה. */}
-      {!IS_TV && CatsButton}
-      {isNetflixMode || isLiveMode ? (
+  // גוף הדף: בית (כל קטגוריה) ומועדפים. אותן רשימות בדיוק, פעם אחת בקוד.
+  const mainBody = (cat, items, rowsMode) => (
+    <>
+      {rowsMode && !isLiveMode && !IS_TV ? null : (
+        <>
+          {TopBar}
+          {/* מעל התוכן ומחוץ לרשימה, ולכן נראה תמיד. */}
+          <FreeBar onSupport={openSupport} />
+          {/* בטלוויזיה הרצועה בצד מחליפה את כפתור הקטגוריות. */}
+          {!IS_TV && catsButton(cat)}
+        </>
+      )}
+      {rowsMode ? (
         // A plain ScrollView mounted every category row (and its images) at
         // once, even ones far below the fold - with dozens of categories
         // that's a lot of images fetched on every app open. A vertical
@@ -3463,9 +3409,9 @@ export default function HomeScreen({navigation, route}) {
         // מפתח נפרד לכל מצב: שתי הרשימות מחזיקות שורות שונות לגמרי, ובלי
         // זה ה-FlatList היה משמר מיחזור תאים ומיקום גלילה מהמצב הקודם.
         <FlatList
-          ref={tvListRef}
+          ref={IS_TV ? tvListRef : undefined}
           key={isLiveMode ? 'live-genre-rows' : 'netflix-rows'}
-          data={isLiveMode ? liveGenreRows : netflixRows}
+          data={isLiveMode ? kept.current.live : kept.current.rows}
           keyExtractor={row => row.title}
           renderItem={renderNetflixRow}
           // בדף השידורים החיים אין באנר גיבור ואין תחתית — נכנסים אליו כדי
@@ -3519,9 +3465,9 @@ export default function HomeScreen({navigation, route}) {
         />
       ) : (
         <FlatList
-            ref={tvListRef}
+            ref={IS_TV ? tvListRef : undefined}
             key={`search-grid-${NUM_COLS}`}
-            data={Array.isArray(gridItems) ? gridItems.filter(item => item && item.id) : []}
+            data={Array.isArray(items) ? items.filter(item => item && item.id) : []}
             keyExtractor={item => String(item?.id || '')}
             numColumns={NUM_COLS}
             contentContainerStyle={styles.grid}
@@ -3535,17 +3481,17 @@ export default function HomeScreen({navigation, route}) {
             }
             renderItem={renderGridItem}
             ListEmptyComponent={
-              category === 'היסטוריה' ? (
+              cat === 'היסטוריה' ? (
                 <View style={styles.historyEmpty}>
                   <Text style={styles.historyEmptyTitle}>עדיין לא צפית בשום דבר</Text>
                   <Text style={styles.historyEmptyDesc}>ההיסטוריה שלך תופיע כאן</Text>
                 </View>
-              ) : category === DOWNLOADS_CATEGORY ? (
+              ) : cat === DOWNLOADS_CATEGORY ? (
                 <View style={styles.historyEmpty}>
                   <Text style={styles.historyEmptyTitle}>עדיין לא הורדת שום דבר</Text>
                   <Text style={styles.historyEmptyDesc}>הורידו סרטים וסדרות ממסך הפרטים כדי לצפות גם בלי אינטרנט</Text>
                 </View>
-              ) : qTokens.length ? (
+              ) : IS_TV && qTokens.length ? (
                 // SCREEN_BY_SCREEN §5: "הסבר קצר ואפשרות לשנות חיפוש" —
                 // לא רק "לא נמצאו תוצאות". clearSearch היא אותה פונקציה
                 // שכפתור ה-✕ בתיבת החיפוש כבר קורא לה.
@@ -3569,6 +3515,34 @@ export default function HomeScreen({navigation, route}) {
               )
             }
           />
+      )}
+    </>
+  );
+
+  return (
+    <View style={styles.container}>
+      {IS_TV ? (
+        <>
+          <AuroraBackdrop />
+          {mainBody(homeCat, kept.current.grid, isNetflixMode || isLiveMode)}
+        </>
+      ) : (
+        // המחווה עוטפת רק את הדפים, לא את החלונות שנפתחים מעליהם.
+        <View style={styles.pages} {...pager.panHandlers}>
+          <SwipePane pos={pager.pos} index={0} active={page === 0} style={styles.pageBase}>
+            <AuroraBackdrop />
+            {mainBody(homeCat, kept.current.grid, isNetflixMode || isLiveMode)}
+          </SwipePane>
+          {PhoneSearchScreen}
+          {has(2) && (
+            <SwipePane pos={pager.pos} index={2} active={page === 2} style={styles.pageBase}>
+              <AuroraBackdrop height={300} />
+              {mainBody('מועדפים', favItems, false)}
+            </SwipePane>
+          )}
+          {ProfilePage}
+          {SupportPage}
+        </View>
       )}
 
       {liveChannel && (
@@ -3629,13 +3603,11 @@ export default function HomeScreen({navigation, route}) {
 
       {CatModal}
 
-      {ProfilePage}
 
       {/* ── עמוד התמיכה (טלפון) ────────────────────────────────────────
           מצויר לפני BottomNav בעץ ועם zIndex נמוך משלו, ולכן הסרגל נשאר
           מעליו ונראה כל הזמן — בדיוק כמו בעמוד הפרופיל. זו כל הבקשה:
           הכניסה לתמיכה היא כמו שאר הלשוניות, ולא מסך שבולע את הניווט. */}
-      {SupportPage}
 
       {/* ‎IS_TV‎ בנפרד: בטלוויזיה אין סרגל תחתון ממילא, והמקלדת שם היא
           חלון מערכת — הסתרת הבאנר הייתה רק מקפיצה את הפריסה. */}
@@ -3665,16 +3637,16 @@ export default function HomeScreen({navigation, route}) {
             <TvFocusable style={styles.donClose} onPress={cancelDonation}>
               <Text style={styles.donCloseTxt}>✕</Text>
             </TvFocusable>
-            <Text style={styles.donEmoji}>🎬</Text>
+            <ZovexMark height={34} style={styles.donEmoji} />
             <Text style={styles.donTitle}>עזרו לנו לשפר את האפליקציה</Text>
             <Text style={styles.donBody}>
-              {'ZOVEX פועל ללא מטרות רווח ובהתנדבות מלאה.\nתרומה קטנה תעזור לנו לשפר את איכות האפליקציה,\nלשדרג את הנגנים ולהוסיף עוד תכנים כיפיים לצפייה 💙'}
+              {'ZOVEX פועל ללא מטרות רווח ובהתנדבות מלאה.\nתרומה קטנה תעזור לנו לשפר את איכות האפליקציה,\nלשדרג את הנגנים ולהוסיף עוד תכנים כיפיים לצפייה'}
             </Text>
             <TvFocusable
               style={styles.donBitBtn}
               activeOpacity={0.85}
               onPress={() => Linking.openURL('https://www.bitpay.co.il/app/me/F062649F-7124-4CDF-88DD-A1FEA14185EB').catch(() => {})}>
-              <Text style={styles.donBitTxt}>💳 תרום בביט</Text>
+              <Text style={styles.donBitTxt}>תרום בביט</Text>
             </TvFocusable>
             <TvFocusable
               style={styles.donContinueBtn}
@@ -3684,6 +3656,7 @@ export default function HomeScreen({navigation, route}) {
                  נתקע ולא מצליח לצאת מהחלון בכלל. */
               hasFocus={IS_TV}
               onPress={handleDonationContinue}>
+              <MetalFill />
               <Text style={styles.donContinueTxt}>המשך לצפייה</Text>
             </TvFocusable>
           </View>
@@ -3699,7 +3672,7 @@ export default function HomeScreen({navigation, route}) {
         onRequestClose={() => setShowExit(false)}>
         <View style={styles.donOverlay}>
           <View style={styles.exitCard}>
-            <Text style={styles.donEmoji}>👋</Text>
+            <View style={styles.donIcon}><Ico name="exit" size={26} color={colors.text} /></View>
             <Text style={styles.donTitle}>לצאת מ-ZOVEX?</Text>
             <View style={styles.exitRow}>
               <TvFocusable
@@ -3707,6 +3680,7 @@ export default function HomeScreen({navigation, route}) {
                 activeOpacity={0.85}
                 hasFocus={IS_TV}
                 onPress={() => setShowExit(false)}>
+                <MetalFill />
                 <Text style={styles.exitNoTxt}>לא, להישאר</Text>
               </TvFocusable>
               <TvFocusable
@@ -3723,55 +3697,68 @@ export default function HomeScreen({navigation, route}) {
       {/* אחרון בעץ בכוונה — כך הוא מצויר מעל כל שאר התוכן (כולל
           BottomNav והבועה הצפה) בלי תלות ב-zIndex. ראה ההסבר המלא ליד
           PhoneSearchScreen. */}
-      {PhoneSearchScreen}
       {/* שלט הבדיקה. אחרון מכולם, כדי שיהיה מעל הכול, ורק במצב הבדיקה —
           על מכשיר של משתמש הוא לא קיים בעץ בכלל. */}
       {IS_TV_EMULATED && <TvRemote />}
-    </EdgeSwipe>
+    </View>
   );
 }
 
 const styles = StyleSheet.create(tvStyles({
   container: {flex: 1, backgroundColor: colors.bg},
+  pages: {flex: 1, overflow: 'hidden'},
+  pageBase: {backgroundColor: colors.bg},
+  heroGap: {height: 64},
+  topBarFloat: {position: 'absolute', top: 0, left: 0, right: 0},
   exitCard: {
-    backgroundColor: '#161616', borderRadius: 18, paddingVertical: 28,
+    backgroundColor: colors.surface, borderRadius: 30, paddingVertical: 28,
+    borderWidth: 1, borderColor: colors.rimHi,
     paddingHorizontal: 26, width: '86%', maxWidth: 460, alignItems: 'center',
   },
   exitRow: {flexDirection: 'row-reverse', gap: 12, marginTop: 22},
   exitNoBtn: {
-    backgroundColor: colors.primary, borderRadius: 12,
+    backgroundColor: colors.silver, borderRadius: radius.button, overflow: 'hidden',
     paddingVertical: 14, paddingHorizontal: 26,
   },
-  exitNoTxt: {color: '#fff', fontSize: 16, fontWeight: '800'},
+  exitNoTxt: {color: colors.ink, fontSize: 16, fontWeight: '800'},
   exitYesBtn: {
-    backgroundColor: '#2a2a2a', borderRadius: 12,
+    backgroundColor: colors.glass, borderRadius: radius.button,
+    borderWidth: 1, borderColor: colors.glassBorder,
     paddingVertical: 14, paddingHorizontal: 26,
   },
-  exitYesTxt: {color: '#ddd', fontSize: 16, fontWeight: '700'},
-  center: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0a0a0a'},
-  loadingText: {color: '#aaa', marginTop: 12, fontSize: 14},
+  exitYesTxt: {color: colors.text, fontSize: 16, fontWeight: '700'},
+  center: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg},
+  loadingText: {color: colors.textSecondary, marginTop: 12, fontSize: 14},
 
   // ── First-launch sign-in screen ──
   signInScreen: {
-    flex: 1, backgroundColor: '#0a0a0a', justifyContent: 'center',
-    alignItems: 'center', paddingHorizontal: 32,
+    flex: 1, backgroundColor: '#050506',
+    ...(IS_TV ? {justifyContent: 'center', alignItems: 'center'} : {justifyContent: 'flex-end'}),
   },
-  signInLogo: {color: colors.primary, fontSize: 42, fontWeight: '900', letterSpacing: 8, marginBottom: 28},
-  signInTitle: {color: '#fff', fontSize: 26, fontWeight: '800', marginBottom: 8},
-  signInSub: {color: '#666', fontSize: 14, marginBottom: 40, textAlign: 'center'},
+  signInTop: IS_TV ? {marginBottom: 6} : {
+    position: 'absolute', left: 0, right: 0, alignItems: 'center',
+    top: Math.max(8, Math.round(SH * SIGNIN_Y - SIGNIN_LOGO * 0.375)),
+  },
+  signInBox: {width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center',
+              paddingHorizontal: 26, paddingBottom: IS_TV ? 0 : Math.round(Math.max(18, SH * 0.045))},
+  signInTitle: {color: colors.text, fontSize: Math.round(32 * UI_SCALE), fontWeight: '900', marginBottom: 6},
+  signInSub: {color: colors.textSecondary, fontSize: 16, marginBottom: IS_TV ? 22 : 28, textAlign: 'center'},
   googleBtn: {
-    width: '100%', backgroundColor: '#4285f4', borderRadius: 14,
-    paddingVertical: 16, alignItems: 'center', marginBottom: 14,
+    width: '100%', maxWidth: 420, backgroundColor: colors.silver, borderRadius: radius.button, overflow: 'hidden',
+    flexDirection: 'row-reverse', gap: 11, justifyContent: 'center',
+    paddingVertical: 17, alignItems: 'center', marginBottom: 8,
+    elevation: 8, shadowColor: colors.auroraRed,
   },
-  googleBtnText: {color: '#fff', fontSize: 16, fontWeight: '700'},
-  skipBtn: {paddingVertical: 12, paddingHorizontal: 24},
-  skipBtnText: {color: '#555', fontSize: 14},
-  signInLegal: {color: '#555', fontSize: 12, textAlign: 'center', marginTop: 26, paddingHorizontal: 30, lineHeight: 19},
-  signInLegalLink: {color: '#8ab4f8', fontWeight: '600'},
+  googleIcon: {width: 21, height: 21},
+  googleBtnText: {color: colors.ink, fontSize: 16, fontWeight: '800'},
+  skipBtn: {width: '100%', maxWidth: 420, paddingVertical: 15, alignItems: 'center'},
+  skipBtnText: {color: colors.text, fontSize: 15, fontWeight: '600'},
+  signInLegal: {color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: 12, paddingHorizontal: 12, lineHeight: 19},
+  signInLegalLink: {color: colors.text, fontWeight: '700', textDecorationLine: 'underline'},
 
   // ── Top bar ──
   topBar: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    flexDirection: 'row', alignItems: 'center', justifyContent: IS_TV ? 'space-between' : 'flex-end',
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8,
     // אותו ריפוד כמו לתוכן: אחרת הלוגו יושב מתחת לתפריט הצד.
     paddingRight: IS_TV ? OVERSCAN_X : 16,
@@ -3782,14 +3769,14 @@ const styles = StyleSheet.create(tvStyles({
              textShadowColor: colors.glowRed, textShadowOffset: {width: 0, height: 0}, textShadowRadius: 14},
   // כפתור התמיכה בטלוויזיה — יושב בסרגל העליון, שם ה-D-pad מגיע אליו.
   tvSupportBtn: {
-    backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#333',
-    borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7,
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
+    borderRadius: BTN_R, paddingHorizontal: 16, paddingVertical: 8,
     marginHorizontal: 8,
   },
-  tvSupportTxt: {color: '#5b9bd5', fontSize: 13, fontWeight: '700'},
+  tvSupportTxt: {color: colors.text, fontSize: 13, fontWeight: '700'},
   signInBtn: {
-    backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#333',
-    borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7,
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
+    borderRadius: BTN_R, paddingHorizontal: 16, paddingVertical: 8,
   },
   signInTxt: {color: '#fff', fontSize: 13, fontWeight: '700'},
   userBtn: {padding: 2},
@@ -3805,51 +3792,53 @@ const styles = StyleSheet.create(tvStyles({
   hero: IS_TV
     ? {width: '100%', height: HERO_H, backgroundColor: colors.bg}
     : {
-        marginHorizontal: HERO_MARGIN, marginTop: 6, marginBottom: 6, height: HERO_H,
-        borderRadius: radius.hero, overflow: 'hidden', backgroundColor: colors.surface,
-        borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
-        elevation: 10, shadowColor: colors.auroraRed,
+        marginBottom: 6, height: HERO_H, overflow: 'hidden', backgroundColor: colors.bg,
       },
   heroBg: {width: '100%', height: HERO_H, justifyContent: 'flex-end'},
-  heroContent: {padding: 18, paddingBottom: 40},
+  heroContent: {padding: 18, paddingBottom: IS_TV ? 40 : 34},
   heroYear: {
-    color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: '700', textAlign: 'right',
+    color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: '700', textAlign: IS_TV ? 'right' : 'center',
     marginBottom: 4, textShadowColor: 'rgba(0,0,0,0.7)', textShadowOffset: {width: 0, height: 1},
     textShadowRadius: 4,
   },
   heroTitle: {
-    color: colors.text, fontSize: font.hero, fontWeight: '900', textAlign: 'right',
+    color: colors.text, fontSize: font.hero, fontWeight: '900', textAlign: IS_TV ? 'right' : 'center',
     textShadowColor: 'rgba(0,0,0,0.8)', textShadowOffset: {width: 0, height: 2},
     textShadowRadius: 8, marginBottom: 6,
   },
   heroDesc: {
-    color: 'rgba(255,255,255,0.82)', fontSize: font.body, textAlign: 'right',
+    color: 'rgba(255,255,255,0.82)', fontSize: font.body, textAlign: IS_TV ? 'right' : 'center',
     lineHeight: 20, marginBottom: 14,
     textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: {width: 0, height: 1}, textShadowRadius: 4,
   },
-  heroBtns: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10},
+  heroBtns: {flexDirection: IS_TV ? 'row' : 'row-reverse', justifyContent: IS_TV ? 'flex-end' : 'center', gap: 10},
   // לבן מכוון, לא token: הכפתור יושב על תמונה לא ידועה מראש (כל פוסטר),
   // ולבן אטום על שחור הוא מה ששומר ניגודיות קריאה בוודאות בכל תמונה.
   // אדום המותג נשאר ממוקד בכפתורים שיושבים על משטח קבוע (לא על תמונה) —
   // ראה playBtn בחלון הפרטים.
-  heroBtnPlay: {backgroundColor: '#fff', paddingVertical: 12, paddingHorizontal: Math.round(26 * UI_SCALE), borderRadius: radius.button},
-  heroBtnPlayText: {color: '#000', fontSize: Math.round(16 * UI_SCALE), fontWeight: '800'},
+  heroBtnPlay: {backgroundColor: colors.silver, overflow: 'hidden', flexDirection: 'row-reverse', gap: 9,
+                alignItems: 'center', justifyContent: 'center', ...(IS_TV ? {} : {flex: 1, maxWidth: 200}),
+                paddingVertical: 14, paddingHorizontal: Math.round(24 * UI_SCALE), borderRadius: radius.button,
+                elevation: 8, shadowColor: colors.auroraRed},
+  heroBtnPlayText: {color: colors.ink, fontSize: Math.round(16 * UI_SCALE), fontWeight: '800'},
   // זכוכית: משטח כהה + קו דק, קריא על כל פוסטר.
   heroBtnInfo: {
-    backgroundColor: colors.glass, paddingVertical: 12, paddingHorizontal: Math.round(20 * UI_SCALE),
-    borderRadius: radius.button, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
+    backgroundColor: 'rgba(17,18,22,0.72)', alignItems: 'center', justifyContent: 'center',
+    ...(IS_TV ? {} : {flex: 1, maxWidth: 200}),
+    paddingVertical: 14, paddingHorizontal: Math.round(18 * UI_SCALE),
+    borderRadius: radius.button, borderWidth: 1, borderColor: colors.glassBorder,
   },
   heroBtnInfoText: {color: colors.text, fontSize: Math.round(16 * UI_SCALE), fontWeight: '700'},
-  heroDots: {position: 'absolute', bottom: 14, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6},
+  heroDots: {position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6},
   heroDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.35)'},
-  heroDotActive: {backgroundColor: colors.text, width: 24},
+  heroDotActive: {backgroundColor: colors.primaryHi, width: 22},
 
   // ── Top bar search ──
   // העטיפה יורשת את ה-flex של תיבת החיפוש כדי שהסרגל העליון יישאר בדיוק
   // כפי שהיה; היא רק מוסיפה שכבה שאפשר לנווט אליה בשלט.
-  searchTvWrap: {flex: 1, borderRadius: 20},
+  searchTvWrap: {flex: 1, borderRadius: BTN_R},
   searchWrapper: {
-    flex: 1, marginHorizontal: 10, borderRadius: 20, borderWidth: 1,
+    flex: 1, marginHorizontal: 10, borderRadius: BTN_R, borderWidth: 1,
     backgroundColor: 'rgba(255,255,255,0.06)', overflow: 'hidden',
   },
   searchInput: {
@@ -3863,16 +3852,12 @@ const styles = StyleSheet.create(tvStyles({
 
   // ── דף חיפוש ייעודי (טלפון) ──
   // כיסוי מלא, לא Modal — ראה ההסבר המלא ליד PhoneSearchScreen.
-  searchScreen: {
-    ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
-  },
+  searchScreen: {backgroundColor: colors.bg},
   // zIndex נמוך מזה של הסרגל (999), ולכן הסרגל נשאר מעליו — וזו כל
   // הנקודה: הפרופיל הוא עמוד מתחת לניווט, לא חלון שמכסה אותו.
-  profilePage: {
-    ...StyleSheet.absoluteFillObject, zIndex: 100, backgroundColor: colors.bg,
-  },
+  profilePage: {backgroundColor: colors.bg},
   profileHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6},
-  profileTitle: {color: colors.text, fontSize: 26, fontWeight: '900', textAlign: 'right'},
+  profileTitle: {color: colors.text, fontSize: 28, fontWeight: '900', textAlign: 'right'},
   profileBody: {paddingBottom: 96},
   supportHeader: {paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10},
   supportSub: {color: colors.textMuted, fontSize: font.caption, textAlign: 'right',
@@ -3884,19 +3869,19 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10,
   },
   searchScreenCloseBtn: {
-    width: 38, height: 38, justifyContent: 'center', alignItems: 'center',
+    width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.glassBorder,
   },
-  searchScreenCloseTxt: {color: colors.textSecondary, fontSize: 20, fontWeight: '700'},
+  searchScreenCloseTxt: {color: colors.text, fontSize: 16, fontWeight: '700'},
   // קפסולה ולא מלבן, וגבול זכוכית ולא אדום: האדום באפליקציה אומר
   // "זה נבחר", ומסגרת אדומה סביב תיבה ריקה שוחקת אותו.
   searchScreenInputWrap: {
-    flex: 1, height: 46, flexDirection: 'row-reverse', alignItems: 'center',
-    paddingHorizontal: 14,
+    flex: 1, height: 52, flexDirection: 'row-reverse', alignItems: 'center',
+    paddingHorizontal: 18,
     borderRadius: radius.pill, borderWidth: 1, borderColor: colors.glassBorder,
     backgroundColor: colors.glass,
   },
-  searchGlyph: {color: colors.textMuted, fontSize: 22, fontWeight: '700',
-                marginLeft: 8, lineHeight: 26},
+  searchGlyph: {width: 19, height: 19, tintColor: colors.textSecondary, marginLeft: 10},
   searchScreenInput: {
     flex: 1, color: colors.text, fontSize: font.body, paddingVertical: 0,
   },
@@ -3909,12 +3894,12 @@ const styles = StyleSheet.create(tvStyles({
   // כפתורים ממולאים נראו כמו שתי שורות של "לחץ עליי", ובלי להבדיל ביניהם
   // גם לא היה אפשר לדעת מה כבר נבחר.
   filterChip: {
-    paddingHorizontal: 13, paddingVertical: 6, borderRadius: radius.pill,
-    backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 17, paddingVertical: 9, borderRadius: radius.pill, overflow: 'hidden',
+    backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border,
   },
-  filterChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
+  filterChipActive: {backgroundColor: colors.silver, borderColor: colors.silver},
   filterChipTxt: {color: colors.textSecondary, fontSize: 13, fontWeight: '700'},
-  filterChipTxtActive: {color: '#fff'},
+  filterChipTxtActive: {color: colors.ink},
   // קו דק שמסיים את אזור הסינון, ומפריד אותו מהרשת.
   searchMetaRow: {
     paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8,
@@ -3935,20 +3920,20 @@ const styles = StyleSheet.create(tvStyles({
     paddingHorizontal: 14, paddingBottom: 6, gap: 8,
   },
   activeCatChip: {
-    backgroundColor: 'rgba(229,9,36,0.18)', borderWidth: 1, borderColor: colors.primary,
-    borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: colors.focusTint, borderWidth: 1, borderColor: colors.rimHi,
+    borderRadius: BTN_R, paddingHorizontal: 15, paddingVertical: 10,
   },
-  activeCatChipTxt: {color: colors.primary, fontSize: 13, fontWeight: '700'},
+  activeCatChipTxt: {color: colors.primaryHi, fontSize: 13, fontWeight: '700'},
   catsModalBtn: {
     backgroundColor: colors.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder,
-    borderRadius: radius.pill, paddingHorizontal: Math.round(18 * UI_SCALE), paddingVertical: 9,
+    borderRadius: radius.pill, paddingHorizontal: Math.round(18 * UI_SCALE), paddingVertical: 11,
   },
   catsModalBtnTxt: {color: colors.text, fontSize: Math.round(14 * UI_SCALE), fontWeight: '700'},
 
 
   // ── Netflix-style category overlay ──
   catOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.88)',
+    flex: 1, backgroundColor: 'rgba(8,8,10,0.96)',
     alignItems: 'center',
   },
   catScrollContent: {
@@ -3958,18 +3943,19 @@ const styles = StyleSheet.create(tvStyles({
     paddingVertical: 14, paddingHorizontal: 40, width: SW, alignItems: 'center',
   },
   catOverlayText: {
-    color: 'rgba(255,255,255,0.45)', fontSize: 22, fontWeight: '400', textAlign: 'center',
+    color: colors.textSecondary, fontSize: 21, fontWeight: '600', textAlign: 'center',
   },
   catOverlayTextActive: {
-    color: '#fff', fontSize: 26, fontWeight: '800',
+    color: colors.text, fontSize: 26, fontWeight: '900',
+    textShadowColor: colors.glowRed, textShadowOffset: {width: 0, height: 0}, textShadowRadius: 16,
   },
   catCloseBtn: {
     position: 'absolute', bottom: 40,
     width: 58, height: 58, borderRadius: 29,
-    backgroundColor: '#fff',
+    backgroundColor: colors.silver, overflow: 'hidden',
     justifyContent: 'center', alignItems: 'center',
   },
-  catCloseTxt: {color: '#000', fontSize: 22, fontWeight: '700'},
+  catCloseTxt: {color: colors.ink, fontSize: 22, fontWeight: '700'},
 
 
   // ── Netflix rows ──
@@ -4018,12 +4004,11 @@ const styles = StyleSheet.create(tvStyles({
   // עומק (DESIGN_SYSTEM_HE: "שכבות/צללים עדינים, לא מסגרות"). ה-margin
   // עבר לעטיפה כי היא העוטפת החיצונית עכשיו — ה-FlatList מודד לפי
   // CARD_W+10 במילא (getItemLayout), כך שזה לא זז.
-  cardShadow: {marginHorizontal: CARD_MARGIN, borderRadius: radius.card,
-               backgroundColor: colors.bg},
+  cardShadow: {marginHorizontal: CARD_MARGIN},
   // כרטיס שידור חי זוהר באדום (elevation + shadowColor צבעוני, אנדרואיד 9+).
   // בטלוויזיה לא: שם הסימון מצויר בנייטיב והצל רק מכביד.
-  cardShadowLive: IS_TV ? {} : {elevation: 8, shadowColor: colors.auroraRed},
-  card: {borderRadius: radius.card, overflow: 'hidden'},
+  cardShadowLive: {},
+  card: IS_TV ? {borderRadius: radius.card, overflow: 'hidden'} : {},
   // פס "המשך צפייה" על התמונה (לא מתחתיה) — cardImg כבר חותך
   // (overflow:hidden), אז flush לקצה התחתון נשאר בתוך הרדיוס המעוגל.
   progressTrack: {position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
@@ -4042,9 +4027,10 @@ const styles = StyleSheet.create(tvStyles({
   cardTitle: {color: colors.text, fontSize: font.cardTitle, lineHeight: CARD_TITLE_LH,
               fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right',
               height: CARD_TITLE_H, textAlignVertical: 'top'},
-  badge: {position: 'absolute', top: 8, right: 8, backgroundColor: colors.glass, borderRadius: radius.pill,
+  badge: {position: 'absolute', top: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.glass, borderRadius: radius.pill,
           paddingHorizontal: 8, paddingVertical: 3,
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
+  liveDot: {width: 5, height: 5, borderRadius: 3, backgroundColor: '#fff'},
   liveBadge: {backgroundColor: colors.primary, borderColor: colors.primaryHi},
   badgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
   // ‎row-reverse‎: המנוע נעול על LTR, וההתחלה העברית היא בימין.
@@ -4054,9 +4040,9 @@ const styles = StyleSheet.create(tvStyles({
                 height: CARD_META_H, paddingHorizontal: 2},
   cardMetaTxt: {color: colors.textMuted, fontSize: 11, fontWeight: '600',
                 textAlign: 'right'},
-  cardRate: {color: '#FFC02E', fontSize: 11, fontWeight: '800'},
+  cardRate: {color: colors.primaryHi, fontSize: 11, fontWeight: '800'},
   epBadge: {position: 'absolute', bottom: 6, left: 6, right: 6, alignItems: 'center',
-            backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: 6, paddingVertical: 3},
+            backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: BTN_R, paddingVertical: 3},
   epBadgeText: {color: '#fff', fontSize: 10, fontWeight: '800'},
 
   // ── Grid ──
@@ -4085,7 +4071,7 @@ const styles = StyleSheet.create(tvStyles({
 
   // ── Offline-download playback prep overlay ──
   prepOverlay: {
-    ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.85)',
+    ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(8,8,10,0.88)',
     justifyContent: 'center', alignItems: 'center', zIndex: 500,
   },
   prepTxt: {color: '#ccc', fontSize: 14, marginTop: 12},
@@ -4114,11 +4100,10 @@ const styles = StyleSheet.create(tvStyles({
   },
   bottomNav: {
     flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
-    backgroundColor: 'rgba(10,11,16,0.98)',
-    paddingTop: 8, paddingBottom: 10, paddingHorizontal: 6,
-    // קו אור במקום קו גבול אפור: אותו תפקיד — להפריד מהתוכן — אבל הוא
-    // נקרא כאור שנופל מלמעלה ולא כקו שמישהו צייר. ראה topLight.
-    ...topLight(0.09),
+    backgroundColor: 'rgba(17,18,22,0.985)',
+    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingTop: 9, paddingBottom: 10, paddingHorizontal: 6,
+    ...topLight(0.14),
   },
   // ── הפריט הפעיל ────────────────────────────────────────────────────
   // קודם הסימון היחיד היה "אייקון לבן מול אייקון אפור". זה עובד, אבל
@@ -4129,30 +4114,32 @@ const styles = StyleSheet.create(tvStyles({
   // שהיא תסמן ולא תצעק — סרגל ניווט הוא לא המקום שאליו רוצים למשוך
   // את העין, אלא המקום שבו רוצים שתמצא את עצמך מיד.
   bottomNavItem: {flex: 1, alignItems: 'center', justifyContent: 'center',
-                  paddingVertical: 7, borderRadius: 16, marginHorizontal: 2},
-  bottomNavItemActive: {backgroundColor: colors.focusTint},
+                  paddingVertical: 6, marginHorizontal: 2},
+  bottomNavItemActive: {},
   bottomNavIcon: {width: 24, height: 24, tintColor: colors.textMuted},
   bottomNavIconActive: {tintColor: colors.primaryHi},
-  bottomNavEmoji: {fontSize: 20, lineHeight: 24, textAlign: 'center'},
-  bottomNavLabel: {color: colors.textMuted, fontSize: Math.round(10 * UI_SCALE), fontWeight: '600', marginTop: 3},
+  bottomNavFlare: {position: 'absolute', top: -9, left: '12%', width: '76%', height: 3},
+  bottomNavLabel: {color: colors.textMuted, fontSize: Math.round(11 * UI_SCALE), fontWeight: '600', marginTop: 3},
   bottomNavLabelActive: {color: colors.text, fontWeight: '800'},
   bottomNavAvatar: {width: 24, height: 24, borderRadius: 12},
 
   // ── Donation modal ──
-  donOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.88)', justifyContent: 'center', alignItems: 'center', padding: 20},
+  donOverlay: {flex: 1, backgroundColor: 'rgba(4,4,6,0.86)', justifyContent: 'center', alignItems: 'center', padding: 20},
   donClose: {
-    position: 'absolute', top: 8, right: 8, zIndex: 10,
-    width: 34, height: 34, borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    position: 'absolute', top: 14, right: 14, zIndex: 10,
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.glassBorder,
     alignItems: 'center', justifyContent: 'center',
   },
   donCloseTxt: {color: '#fff', fontSize: 16, fontWeight: '700', lineHeight: 18},
-  donCard: {backgroundColor: '#111', borderRadius: 24, padding: 28, width: '100%', alignItems: 'center', borderWidth: 1, borderColor: '#222'},
-  donEmoji: {fontSize: 32, marginBottom: 10},
+  donCard: {backgroundColor: colors.surface, borderRadius: 32, padding: 26, paddingTop: 34, width: '100%', maxWidth: 460, alignItems: 'center', borderWidth: 1, borderColor: colors.rimHi},
+  donEmoji: {marginBottom: 16},
+  donIcon: {width: 60, height: 60, borderRadius: 30, marginBottom: 14, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.glassBorder},
   donTitle: {fontSize: 20, fontWeight: '900', color: '#fff', textAlign: 'center', marginBottom: 10},
-  donBody: {fontSize: 14, color: '#aaa', textAlign: 'center', lineHeight: 24, marginBottom: 20},
-  donBitBtn: {width: '100%', backgroundColor: '#0d7a5f', borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginBottom: 10},
+  donBody: {fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 24, marginBottom: 20},
+  donBitBtn: {width: '100%', backgroundColor: colors.surfaceElevated, borderRadius: radius.button, paddingVertical: 15, alignItems: 'center', marginBottom: 10, borderWidth: 1, borderColor: colors.glassBorder},
   donBitTxt: {color: '#fff', fontSize: 16, fontWeight: '700'},
-  donContinueBtn: {width: '100%', backgroundColor: '#1e1e1e', borderRadius: 14, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333'},
-  donContinueTxt: {color: '#888', fontSize: 14},
+  donContinueBtn: {width: '100%', backgroundColor: colors.silver, overflow: 'hidden', borderRadius: radius.button, paddingVertical: 15, alignItems: 'center'},
+  donContinueTxt: {color: colors.ink, fontSize: 16, fontWeight: '800'},
 }));

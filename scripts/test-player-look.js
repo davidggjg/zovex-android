@@ -24,17 +24,17 @@ const t = (name, ok, why) => {
 };
 
 console.log('\n1. צבע מותג אחד');
-t('הכחול של ZOVEX הוא צבע הנגן', /const ACCENT = '#1D5CFF';/.test(np));
-t('וגם בטלוויזיה', /const ACCENT = '#1D5CFF';/.test(tv));
+t('האדום של ZOVEX הוא צבע הנגן', /const ACCENT = '#E01019';/.test(np));
+t('וגם בטלוויזיה', /const ACCENT = '#E01019';/.test(tv));
 t('הוורוד הישן נעלם משני הנגנים',
   !/#e91e8c/i.test(npCode) && !/#e91e8c/i.test(tvCode));
-t('לטקסט כחול יש גוון מואר נפרד',
-  /const ACCENT_TXT = '#7CA6FF';/.test(np),
-  'כחול מלא על רקע כהה לא נקרא כטקסט דק');
+t('לטקסט אדום יש גוון מואר נפרד',
+  /const ACCENT_TXT = '#FF6A6B';/.test(np),
+  'אדום מלא על רקע כהה לא נקרא כטקסט דק');
 // הכחול נשאר במקומות שהוגדרו: פס ההתקדמות, המצב הפעיל, וכפתור הפרק הבא
 // שבכרטיס. הכפתור הקטן בסרגל הפך ללבן בכוונה.
 t('הכפתור הקטן "הפרק הבא" אינו בצבע המותג',
-  /nextBtn: \{backgroundColor: '#fff'/.test(np));
+  /nextBtn: \{backgroundColor: '#C9CCD4'/.test(np));
 
 console.log('\n2. אין תווי גופן כאייקונים');
 t('‎▶‎ ו-‎❚❚‎ ירדו מנגן הטלפון', !/'▶'/.test(npCode) && !/'❚❚'/.test(npCode));
@@ -85,11 +85,11 @@ console.log('\n5. שידור חי');
 t('‎● LIVE‎ באנגלית ירד', !/● LIVE/.test(npCode));
 t('במקומו נקודה אדומה וטקסט בשפת הממשק',
   /<Text style=\{styles\.liveTxt\}>\{t\('player\.live'\)\}<\/Text>/.test(np)
-  && /liveDot: \{width: 7[\s\S]{0,70}#FF3B41/.test(np));
+  && /liveDot: \{width: 7[\s\S]{0,70}#FF3A3C/.test(np));
 t('והמחרוזת קיימת בשתי השפות',
   /'player\.live': 'שידור חי'/.test(i18n) && /'player\.live': 'LIVE'/.test(i18n));
-// אדום הוא צבע סמנטי של "משדר עכשיו" בכל נגן, והוא אינו צבע המותג.
-t('האדום הזה אינו מתחרה בכחול', !/liveDot[\s\S]{0,60}1D5CFF/.test(np));
+t('ואין שארית של הכחול הישן בשני הנגנים',
+  !/1D5CFF|7CA6FF|29,92,255/i.test(npCode) && !/1D5CFF|7CA6FF|29,92,255/i.test(tvCode));
 
 console.log('\n6. המסגרת השחורה הפכה לדהייה');
 t('הרקע האטום ירד מהסרגל העליון',

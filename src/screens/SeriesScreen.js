@@ -1,6 +1,6 @@
 import React, {useMemo, useState, useCallback} from 'react';
 import TvFocusable from '../components/TvFocusable';
-import {colors} from '../theme/tokens';
+import {colors, BTN_R} from '../theme/tokens';
 import {
   View,
   Text,
@@ -11,6 +11,8 @@ import {
   ScrollView,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {MetalFill, PlayTri} from '../theme/metal';
+import {AuroraBackdrop} from '../theme/components';
 
 import {getUserId} from '../api/userStore';
 
@@ -57,6 +59,7 @@ export default function SeriesScreen({route, navigation}) {
 
   return (
     <View style={styles.container}>
+      <AuroraBackdrop height={360} />
       <FlatList
         data={filtered}
         keyExtractor={item => item.id}
@@ -91,6 +94,7 @@ export default function SeriesScreen({route, navigation}) {
                       styles.seasonBtn,
                       activeSeason === s && styles.seasonBtnActive,
                     ]}>
+                    {activeSeason === s && <MetalFill />}
                     <Text
                       style={[
                         styles.seasonText,
@@ -116,7 +120,7 @@ export default function SeriesScreen({route, navigation}) {
               />
             ) : (
               <View style={[styles.epThumb, styles.noThumb]}>
-                <Text style={{fontSize: 22}}>▶️</Text>
+                <PlayTri size={18} color={colors.textMuted} />
               </View>
             )}
             <View style={styles.epInfo}>
@@ -135,17 +139,17 @@ export default function SeriesScreen({route, navigation}) {
 const styles = StyleSheet.create(tvStyles({
   container: {flex: 1, backgroundColor: colors.bg},
   header: {flexDirection: 'row', padding: 16, alignItems: 'flex-start'},
-  poster: {width: 80, height: 115, borderRadius: 10, resizeMode: 'cover'},
+  poster: {width: 80, height: 115, borderRadius: 18, resizeMode: 'cover'},
   headerInfo: {flex: 1, marginRight: 14},
   seriesTitle: {
-    color: '#fff',
+    color: colors.text,
     fontSize: 18,
     fontWeight: '800',
     textAlign: 'right',
   },
-  epCount: {color: '#aaa', fontSize: 13, marginTop: 4, textAlign: 'right'},
+  epCount: {color: colors.textSecondary, fontSize: 13, marginTop: 4, textAlign: 'right'},
   desc: {
-    color: '#888',
+    color: colors.textMuted,
     fontSize: 12,
     marginTop: 6,
     lineHeight: 18,
@@ -158,27 +162,32 @@ const styles = StyleSheet.create(tvStyles({
   },
   seasonBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     marginHorizontal: 4,
-    borderRadius: 20,
+    borderRadius: BTN_R,
+    overflow: 'hidden',
     backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  seasonBtnActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  seasonText: {color: '#aaa', fontWeight: '600'},
-  seasonTextActive: {color: '#fff'},
+  seasonBtnActive: {backgroundColor: colors.silver, borderColor: colors.silver},
+  seasonText: {color: colors.textSecondary, fontWeight: '600'},
+  seasonTextActive: {color: colors.ink},
   list: {paddingBottom: 30},
   epRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    padding: 10,
+    marginHorizontal: 14,
+    marginBottom: 10,
+    backgroundColor: colors.surface,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.glassBorder,
   },
-  epThumb: {width: 130, height: 73, borderRadius: 8, resizeMode: 'cover'},
+  epThumb: {width: 130, height: 73, borderRadius: 14, resizeMode: 'cover'},
   noThumb: {
-    backgroundColor: '#222',
+    backgroundColor: colors.surfaceElevated,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -190,7 +199,7 @@ const styles = StyleSheet.create(tvStyles({
     textAlign: 'right',
   },
   epTitle: {
-    color: '#fff',
+    color: colors.text,
     fontSize: 14,
     fontWeight: '600',
     marginTop: 4,

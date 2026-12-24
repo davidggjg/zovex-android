@@ -255,7 +255,7 @@ const s = StyleSheet.create(tvStyles({
     // 10: בדיוק הרדיוס של מסגרת ה-focus שמצוירת בנייטיב.
     borderRadius: 10,
   },
-  itemFocus: {backgroundColor: '#fff'},
+  itemFocus: {backgroundColor: colors.silver},
   mark: {
     width: ts(4), height: ts(20),
     borderRadius: 2,
@@ -271,7 +271,7 @@ const s = StyleSheet.create(tvStyles({
     fontWeight: font.weightMed,
   },
   labelActive: {color: colors.text, fontWeight: font.weightBold},
-  labelFocus: {color: '#000', fontWeight: font.weightBold},
+  labelFocus: {color: colors.ink, fontWeight: font.weightBold},
   hint: {
     color: colors.textMuted,
     fontSize: font.caption,

@@ -4,6 +4,8 @@ import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking, StatusBar,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {MetalFill} from '../theme/metal';
+import {AuroraBackdrop} from '../theme/components';
 import {getLegalDocs, getUpdated} from '../config/legal';
 import {TELEGRAM_URL, DISCORD_URL} from '../config/links';
 
@@ -22,9 +24,10 @@ export default function LegalScreen({route, navigation}) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0b0b0b" />
+      <AuroraBackdrop height={320} />
+      <StatusBar barStyle="light-content" backgroundColor="#0A0A0C" />
       <View style={styles.topBar}>
-        <TvFocusable onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <TvFocusable onPress={() => navigation.goBack()} style={[styles.backBtn, styles.backBtnOn]}>
           <Text style={styles.backTxt}>✕</Text>
         </TvFocusable>
         <Text style={styles.topTitle}>מידע ותנאים</Text>
@@ -48,6 +51,7 @@ export default function LegalScreen({route, navigation}) {
             onPress={() => setIndex(i)}
             style={[styles.tab, i === index && styles.tabOn]}
             activeOpacity={0.8}>
+            {i === index && <MetalFill />}
             <Text style={[styles.tabTxt, i === index && styles.tabTxtOn]}>{d.tab}</Text>
           </TvFocusable>
         ))}
@@ -68,10 +72,10 @@ export default function LegalScreen({route, navigation}) {
 
         <View style={styles.footer}>
           <TvFocusable onPress={() => open(DISCORD_URL)}>
-            <Text style={[styles.link, {color: '#7c85f5'}]}>דיסקורד</Text>
+            <Text style={[styles.link, {color: '#A9ACB6'}]}>דיסקורד</Text>
           </TvFocusable>
           <TvFocusable onPress={() => open(TELEGRAM_URL)}>
-            <Text style={[styles.link, {color: '#5b9bd5'}]}>טלגרם</Text>
+            <Text style={[styles.link, {color: '#A9ACB6'}]}>טלגרם</Text>
           </TvFocusable>
         </View>
       </ScrollView>
@@ -80,38 +84,39 @@ export default function LegalScreen({route, navigation}) {
 }
 
 const styles = StyleSheet.create(tvStyles({
-  container: {flex: 1, backgroundColor: '#0b0b0b'},
+  container: {flex: 1, backgroundColor: '#0A0A0C'},
   topBar: {
     // ✕ בשמאל, כמו בנגן ובהגדרות. היה כאן row-reverse, ולכן הוא נחת
     // בימין — שני מסכים מלאים שנפתחים מאותו תפריט, והכפתור לסגור
     // בצדדים הפוכים. המשתמש לומד איפה סוגרים ואז זה זז.
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 12, paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: '#1c1c1c',
+    borderBottomWidth: 1, borderBottomColor: '#2C2E35',
   },
-  backBtn: {width: 38, height: 38, alignItems: 'center', justifyContent: 'center'},
-  backTxt: {color: '#fff', fontSize: 20},
-  topTitle: {color: '#fff', fontSize: 16, fontWeight: '800'},
+  backBtnOn: {backgroundColor: '#17181C', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)'},
+  backBtn: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
+  backTxt: {color: '#F0F1F4', fontSize: 15, fontWeight: '700'},
+  topTitle: {color: '#F0F1F4', fontSize: 19, fontWeight: '900'},
 
   tabsWrap: {flexGrow: 0, flexShrink: 0},
   tabs: {flexDirection: 'row-reverse', paddingHorizontal: 12, paddingVertical: 12, gap: 8},
   tab: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, marginLeft: 8,
-    backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#2a2a2a',
+    paddingHorizontal: 18, paddingVertical: 10, borderRadius: 999, overflow: 'hidden', marginLeft: 8,
+    backgroundColor: '#17181C', borderWidth: 1, borderColor: '#2C2E35',
   },
-  tabOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
-  tabTxt: {color: '#aaa', fontSize: 13, fontWeight: '700'},
-  tabTxtOn: {color: '#fff'},
+  tabOn: {backgroundColor: '#C9CCD4', borderColor: '#C9CCD4'},
+  tabTxt: {color: '#A9ACB6', fontSize: 13, fontWeight: '700'},
+  tabTxtOn: {color: '#0C0C0E'},
 
   body: {paddingHorizontal: 18, paddingBottom: 50},
-  h1: {color: '#fff', fontSize: 22, fontWeight: '900', textAlign: 'right', marginTop: 6},
-  updated: {color: '#777', fontSize: 12, textAlign: 'right', marginTop: 4, marginBottom: 20},
+  h1: {color: '#F0F1F4', fontSize: 26, fontWeight: '900', textAlign: 'right', marginTop: 6},
+  updated: {color: '#858893', fontSize: 12, textAlign: 'right', marginTop: 4, marginBottom: 20},
   section: {marginBottom: 20},
-  h2: {color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'right', marginBottom: 6},
-  p: {color: '#ccc', fontSize: 14, lineHeight: 22, textAlign: 'right', marginBottom: 7},
+  h2: {color: '#F0F1F4', fontSize: 15, fontWeight: '800', textAlign: 'right', marginBottom: 6},
+  p: {color: '#C9CCD4', fontSize: 14, lineHeight: 22, textAlign: 'right', marginBottom: 7},
 
   footer: {
-    flexDirection: 'row-reverse', gap: 16, borderTopWidth: 1, borderTopColor: '#222',
+    flexDirection: 'row-reverse', gap: 16, borderTopWidth: 1, borderTopColor: '#2C2E35',
     paddingTop: 16, marginTop: 10,
   },
   link: {fontSize: 14, fontWeight: '700', marginLeft: 16},

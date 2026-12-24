@@ -76,18 +76,18 @@ export default function TvRemote() {
 const s = StyleSheet.create(tvStyles({
   wrap: {
     position: 'absolute', right: 10, bottom: 90, zIndex: 9999,
-    backgroundColor: 'rgba(14,14,18,0.93)', borderRadius: 16, padding: 8,
+    backgroundColor: 'rgba(14,14,18,0.93)', borderRadius: 24, padding: 10,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', alignItems: 'center',
   },
   head: {paddingBottom: 4},
-  title: {color: '#8ab4f8', fontSize: 11, fontWeight: '700'},
-  reopen: {color: '#8ab4f8', fontSize: 12, fontWeight: '700', padding: 8},
+  title: {color: '#C9CCD4', fontSize: 11, fontWeight: '700'},
+  reopen: {color: '#C9CCD4', fontSize: 12, fontWeight: '700', padding: 8},
   row: {flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: 3},
   btn: {
     color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center',
     minWidth: 46, paddingVertical: 10, paddingHorizontal: 6,
-    backgroundColor: '#23252E', borderRadius: 10, overflow: 'hidden',
+    backgroundColor: '#23252B', borderRadius: 16, overflow: 'hidden',
   },
-  ok: {backgroundColor: '#E50924', minWidth: 54},
+  ok: {backgroundColor: '#E01019', minWidth: 54},
   wide: {minWidth: 62, fontSize: 12},
 }));

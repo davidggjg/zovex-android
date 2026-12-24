@@ -21,9 +21,9 @@ const he = {
   'common.noResults': 'לא נמצאו תוצאות',
 
   // מסך הבית
-  'home.continueWatching': '▶ המשך צפייה',
+  'home.continueWatching': 'המשך צפייה',
   'home.support': 'תמיכה',
-  'home.myFavorites': '❤ המועדפים שלי',
+  'home.myFavorites': 'המועדפים שלי',
   'home.watch': '▶ צפה',
   'home.historyEmpty': 'ההיסטוריה שלך תופיע כאן',
   'home.favoritesEmpty': 'פריטים שתסמן בלב יופיעו כאן',
@@ -40,7 +40,7 @@ const he = {
   'player.resumeNo': 'התחל מההתחלה',
   'player.speed': 'מהירות הפעלה',
   'player.speedNormal': 'רגיל',
-  'player.nextEpisode': 'המשך לפרק הבא ▶',
+  'player.nextEpisode': 'המשך לפרק הבא',
   'player.nextLabel': 'הפרק הבא',
   'player.error': 'שגיאת ניגון',
   'player.live': 'שידור חי',
@@ -71,9 +71,9 @@ const he = {
   // רשת
 
   // תמיכה
-  'support.kind.support': 'תמיכה 💬',
-  'support.kind.review': 'חוות דעת ⭐',
-  'support.kind.tip': 'טיפ 💡',
+  'support.kind.support': 'תמיכה',
+  'support.kind.review': 'חוות דעת',
+  'support.kind.tip': 'טיפ',
   'support.gate': 'תמיכה, חוות דעת וטיפ פתוחים רק למחוברים',
   'support.empty': 'כתבו לנו כל דבר — בעיה, חוות דעת או רעיון לשיפור',
   'support.placeholder': 'כתבו הודעה...',
@@ -93,7 +93,7 @@ const he = {
   // ערוצים חיים
   'live.notYet': 'עדיין לא הגיע',
   'live.title': 'שידור חי',
-  'live.reminderSet': '🔔 יזכיר',
+  'live.reminderSet': 'יזכיר',
   'live.remindMe': 'הזכר לי',
   'genre.kids': '👶 ילדים',
   'genre.sport': '⚽ ספורט',
@@ -123,9 +123,9 @@ const en = {
   'common.loading': 'Loading…',
   'common.noResults': 'No results found',
 
-  'home.continueWatching': '▶ Continue watching',
+  'home.continueWatching': 'Continue watching',
   'home.support': 'Support',
-  'home.myFavorites': '❤ My favorites',
+  'home.myFavorites': 'My favorites',
   'home.watch': '▶ Watch',
   'home.historyEmpty': 'Your watch history will appear here',
   'home.favoritesEmpty': 'Items you mark with a heart will appear here',
@@ -140,7 +140,7 @@ const en = {
   'player.resumeNo': 'Start from the beginning',
   'player.speed': 'Playback speed',
   'player.speedNormal': 'Normal',
-  'player.nextEpisode': 'Next episode ▶',
+  'player.nextEpisode': 'Next episode',
   'player.nextLabel': 'Next episode',
   'player.error': 'Playback error',
   'player.live': 'LIVE',
@@ -164,9 +164,9 @@ const en = {
   'free.footer': 'ZOVEX · completely free, non-profit. If you paid someone — that was not us.',
 
 
-  'support.kind.support': 'Support 💬',
-  'support.kind.review': 'Review ⭐',
-  'support.kind.tip': 'Tip 💡',
+  'support.kind.support': 'Support',
+  'support.kind.review': 'Review',
+  'support.kind.tip': 'Tip',
   'support.gate': 'Support, reviews and tips are available to signed-in users only',
   'support.empty': 'Write to us about anything — a problem, feedback or an idea',
   'support.placeholder': 'Write a message...',
@@ -184,7 +184,7 @@ const en = {
 
   'live.notYet': 'Not started yet',
   'live.title': 'Live',
-  'live.reminderSet': '🔔 Reminder set',
+  'live.reminderSet': 'Reminder set',
   'live.remindMe': 'Remind me',
   'genre.kids': '👶 Kids',
   'genre.sport': '⚽ Sports',

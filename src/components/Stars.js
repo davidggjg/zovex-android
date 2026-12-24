@@ -23,7 +23,7 @@ import {View, Text, StyleSheet} from 'react-native';
 import TvFocusable from './TvFocusable';
 import {colors, font} from '../theme/tokens';
 
-const GOLD = '#FFC02E';
+const GOLD = colors.primaryHi;   // הכוכבים באדום של הלוגו
 const DIM = 'rgba(255,255,255,0.16)';
 const GLYPH = '\u2605';
 

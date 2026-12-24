@@ -42,7 +42,8 @@ t('האנימציה לא רצה על ה-thread של JS', () => {
 });
 
 t('בטלפון שום דבר לא השתנה', () => {
-  ok(/\{!IS_TV && CatsButton\}/.test(home),
+  ok(/\{!IS_TV && catsButton\(cat\)\}/.test(home)
+     && /<TvFocusable onPress=\{\(\) => setShowCatModal\(true\)\} style=\{styles\.catsModalBtn\}>/.test(home),
      'כפתור הקטגוריות חייב להישאר בטלפון');
   ok(/IS_TV && \(\s*<TvSidebar/.test(home.replace(/\{\/\*[\s\S]*?\*\/\}/g, '')),
      'הרצועה חייבת להיות טלוויזיה בלבד');

@@ -188,12 +188,13 @@ t('עמוד התמיכה יושב מתחת לסרגל התחתון, כמו הפ�
   const home = strip(read('src/screens/HomeScreen.js'));
   ok(!/navigation\.navigate\('Support'/.test(home),
      'ניווט למסך נפרד מעלים את הסרגל התחתון');
-  ok(/const SupportPage = !IS_TV && \(showSupportPage \|\| \(drag && drag\.key === 'support'\)\)/.test(home),
-     'העמוד חייב להיות רכיב של מסך הבית (ולהיבנות גם כתצוגה מקדימה בזמן גרירה)');
+  ok(/const SupportPage = has\(4\) && \(/.test(home)
+     && /const has = i => !IS_TV && /.test(home),
+     'העמוד חייב להיות רכיב של מסך הבית (ולהיות בנוי כבר בזמן הגרירה)');
   const order = [home.indexOf('{SupportPage}'), home.indexOf('{BottomNav}')];
   ok(order[0] > 0 && order[1] > order[0],
      'העמוד חייב להיות מצויר לפני הסרגל, אחרת הסרגל מתחתיו');
-  ok(/style=\{\[styles\.profilePage, dragStyle\('support'\)\]\}/
+  ok(/<SwipePane pos=\{pager\.pos\} index=\{4\} active=\{page === 4\} style=\{styles\.profilePage\}>/
        .test(home.slice(home.indexOf('const SupportPage'))),
      'אותו מכל בדיוק כמו עמוד הפרופיל — zIndex נמוך מהסרגל');
   ok(/bottomInset=\{keyboardUp \? 0 : BOTTOM_CHROME\}/.test(home),
@@ -237,7 +238,8 @@ t('אין עמוד ריק באמצע ההחלקה', () => {
      'ברגע שהאצבע נוגעת — שלוש הלשוניות מוכנות');
 });
 t('גרירה איטית מסיימת את המעבר גם בלי תאוצה', () => {
-  ok(/onScrollEndDrag=\{onTick\}/.test(support)
+  ok(/onScrollEndDrag=\{onEndDrag\}/.test(support)
+     && /const onEndDrag = useCallback\(e => \{\s*\n\s*onTick\(e\);/.test(support)
      && /onMomentumScrollEnd=\{onTick\}/.test(support),
      'בלי onScrollEndDrag גרירה בלי תאוצה משאירה את הלשוניות מאחור');
 });
@@ -258,9 +260,9 @@ t('לשונית נטענת רק כשמגיעים אליה', () => {
 // החלקה שמתחילה ב-32 הפיקסלים שבשוליים, ורק במסך הזה.
 t('מהתמיכה יוצאים מהקצה, ומדפדפים בכל שאר השטח', () => {
   const home = strip(read('src/screens/HomeScreen.js'));
-  ok(/const swipeCapture = showSupportPage;/.test(home),
+  ok(/capture: showSupportPage,/.test(home),
      'בלי capture בתמיכה הדפדוף הפנימי בולע כל החלקה ואין יציאה באצבע');
-  ok(/capture=\{swipeCapture\}/.test(home), 'ה-prop לא מחובר');
+  ok(/\{\.\.\.pager\.panHandlers\}/.test(home), 'המחווה לא מחוברת למסך');
   const edge = strip(read('src/components/EdgeSwipe.js'));
   ok(/capture = false/.test(edge), 'ברירת המחדל חייבת להישאר bubble');
   ok(/onMoveShouldSetPanResponderCapture: capture \? claim : \(\) => false/.test(edge),
@@ -294,10 +296,10 @@ t('סדר ההחלקה תואם את סדר הסרגל, בכל חמשת העמו
      'ההחלקה והסרגל חייבים להסכים על הסדר, אחרת החלקה מרגישה שבורה');
   ok(/showSupportPage \? 4 : showProfile \? 3 : showSearchScreen \? 1/.test(home),
      'החיפוש הוא שכבה מעל קטגוריה, ולכן הוא נבדק לפניה');
-  ok(/if \(next !== 'search'\) closeSearchScreenRef\.current\?\.\(\);/.test(home),
+  ok(/if \(next !== 'search' && showSearchScreen\) \{[\s\S]{0,160}clearSearchRef\.current\?\.\(\);\s*\n\s*setSearchFilterCat\('הכל'\); setSearchFilterYear\('all'\);/.test(home),
      'יציאה מהחיפוש חייבת לנקות אותו כמו שהסרגל מנקה');
-  const sw = home.slice(home.indexOf('const swipeEnabled'), home.indexOf('const swipeCapture'));
-  ok(!/showSearchScreen/.test(sw) && !/showSupportPage/.test(sw),
+  const sw = home.slice(home.indexOf('enabled: !IS_TV'), home.indexOf('canGo: i =>'));
+  ok(sw.length > 40 && !/showSearchScreen/.test(sw) && !/showSupportPage/.test(sw),
      'שני העמודים האלה חייבים להיות בשרשרת, לא מחוצה לה');
 });
 t('אין "הרשימה שלי" ואין "שלי" בסרגל', () => {

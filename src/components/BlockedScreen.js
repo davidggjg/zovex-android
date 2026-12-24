@@ -13,6 +13,7 @@
 import React from 'react';
 import {View, Text, StyleSheet, StatusBar} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {ZovexMark, Ico} from '../theme/metal';
 import {IS_TV} from '../theme/tokens';
 
 const DEFAULT_MESSAGE = 'הגישה שלך נחסמה';
@@ -23,8 +24,8 @@ export default function BlockedScreen({message}) {
     <View style={styles.wrap} pointerEvents="none">
       <StatusBar barStyle="light-content" backgroundColor="#000" />
       <View style={styles.card}>
-        <Text style={styles.icon}>⛔</Text>
-        <Text style={styles.brand}>ZOVEX</Text>
+        <View style={styles.icon}><Ico name="block" size={IS_TV ? 54 : 38} color="#FF3A3C" /></View>
+        <ZovexMark height={IS_TV ? 40 : 28} style={styles.brand} />
         <Text style={styles.title}>הגישה נחסמה</Text>
         <Text style={styles.message}>{body}</Text>
       </View>
@@ -35,7 +36,7 @@ export default function BlockedScreen({message}) {
 const styles = StyleSheet.create(tvStyles({
   wrap: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#0A0A0C',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: IS_TV ? 80 : 26,
@@ -46,26 +47,23 @@ const styles = StyleSheet.create(tvStyles({
     alignItems: 'center',
   },
   icon: {
-    fontSize: IS_TV ? 72 : 52,
+    width: IS_TV ? 110 : 84, height: IS_TV ? 110 : 84, borderRadius: 999,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(224,16,25,0.12)', borderWidth: 1, borderColor: 'rgba(224,16,25,0.45)',
     marginBottom: IS_TV ? 26 : 18,
   },
   brand: {
-    color: '#cc1111',
-    fontSize: IS_TV ? 20 : 13,
-    fontWeight: '900',
-    letterSpacing: IS_TV ? 9 : 6,
     marginBottom: IS_TV ? 22 : 14,
-    textAlign: 'center',
   },
   title: {
-    color: '#ffffff',
+    color: '#F0F1F4',
     fontSize: IS_TV ? 44 : 26,
     fontWeight: '800',
     textAlign: 'center',
     marginBottom: IS_TV ? 20 : 12,
   },
   message: {
-    color: '#b0b0b0',
+    color: '#A9ACB6',
     fontSize: IS_TV ? 26 : 16,
     lineHeight: IS_TV ? 40 : 26,
     textAlign: 'center',

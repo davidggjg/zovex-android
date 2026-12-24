@@ -14,6 +14,7 @@
 import React from 'react';
 import {View, Text, ScrollView, StyleSheet, NativeModules, Platform} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
+import {BTN_R} from '../theme/tokens';
 import TvFocusable from './TvFocusable';
 
 const {CrashLog} = NativeModules;
@@ -79,17 +80,17 @@ export default class CrashBoundary extends React.Component {
 }
 
 const s = StyleSheet.create(tvStyles({
-  wrap: {flex: 1, backgroundColor: '#07070C', alignItems: 'center',
+  wrap: {flex: 1, backgroundColor: '#0A0A0C', alignItems: 'center',
          justifyContent: 'center', paddingHorizontal: 32},
   ttl: {color: '#fff', fontSize: 22, fontWeight: '800', marginBottom: 12},
-  body: {color: '#A6A9B3', fontSize: 14, lineHeight: 21, textAlign: 'center',
+  body: {color: '#A9ACB6', fontSize: 14, lineHeight: 21, textAlign: 'center',
          marginBottom: 14},
   stackBox: {maxHeight: 190, alignSelf: 'stretch', marginBottom: 14,
-             backgroundColor: '#11121A', borderRadius: 10},
+             backgroundColor: '#111216', borderRadius: 20},
   stack: {color: '#8d9099', fontSize: 11, lineHeight: 16, textAlign: 'left',
           writingDirection: 'ltr'},
-  hint: {color: '#737783', fontSize: 12, textAlign: 'center', marginBottom: 22},
-  btn: {backgroundColor: '#E50924', borderRadius: 12, paddingVertical: 12,
+  hint: {color: '#858893', fontSize: 12, textAlign: 'center', marginBottom: 22},
+  btn: {backgroundColor: '#C9CCD4', borderRadius: BTN_R, paddingVertical: 12,
         paddingHorizontal: 30},
-  btnTxt: {color: '#fff', fontSize: 15, fontWeight: '800'},
+  btnTxt: {color: '#0C0C0E', fontSize: 15, fontWeight: '800'},
 }));

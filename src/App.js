@@ -14,6 +14,8 @@ import {
   View,
 } from 'react-native';
 import {tvStyles} from './theme/tvScale';
+import {MetalFill, ZovexMark} from './theme/metal';
+import {BTN_R} from './theme/tokens';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import SettingsScreen from './screens/SettingsScreen';
@@ -348,8 +350,8 @@ export default function App() {
   if (!appReady) {
     return (
       <View style={styles.splash}>
-        <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
-        <Text style={styles.splashText}>ZOVEX</Text>
+        <StatusBar barStyle="light-content" backgroundColor="#0A0A0C" />
+        <ZovexMark height={52} />
       </View>
     );
   }
@@ -367,7 +369,7 @@ export default function App() {
           <Animated.View
             style={[styles.dialogGlowLayer, {opacity: glowLayerOpacity}]}
           />
-          <Text style={styles.dialogBadge}>⚡ ZOVEX</Text>
+          <ZovexMark height={30} style={styles.dialogBadge} />
           <Text style={styles.dialogTitle}>
             {dialogConfig.title || 'עדכון זמין'}
           </Text>
@@ -389,7 +391,8 @@ export default function App() {
                 const u = dialogConfig.update_url;
                 if (u) Linking.openURL(u).catch(() => {});
               }}>
-              <Text style={styles.dialogBtnText}>עדכון עכשיו</Text>
+              <MetalFill />
+              <Text style={[styles.dialogBtnText, styles.dialogBtnTextOn]}>עדכון עכשיו</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -402,7 +405,7 @@ export default function App() {
     // ולהשאיר מסך שחור בלי שום הסבר.
     <CrashBoundary>
     <NavigationContainer linking={linking} key={`lang-${langEpoch}`}>
-      <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
+      <StatusBar barStyle="light-content" backgroundColor="#0A0A0C" />
       {/* ── מעברים בין מסכים ─────────────────────────────────────────
           קודם לא הוגדר כלום, ולכן כל מסך פשוט הוחלף בברירת המחדל. מעבר
           הוא מה שמסביר למשתמש **לאן הוא הלך**: מסך שנכנס מהצד אומר "זה
@@ -426,7 +429,7 @@ export default function App() {
           // מחווה של החלקה מהקצה חזרה — אנדרואיד תומך בה, והיא נכבית
           // בטלוויזיה כי אין שם מגע בכלל.
           gestureEnabled: !IS_TV,
-          contentStyle: {backgroundColor: '#07070C'},
+          contentStyle: {backgroundColor: '#0A0A0C'},
         }}>
         <Stack.Screen name="Home" component={HomeScreen} />
         <Stack.Screen name="Player" component={PlayerScreen}
@@ -448,13 +451,7 @@ const styles = StyleSheet.create(tvStyles({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0a0a0a',
-  },
-  splashText: {
-    color: '#cc1111',
-    fontSize: 36,
-    fontWeight: '900',
-    letterSpacing: 8,
+    backgroundColor: '#0A0A0C',
   },
   dialogOverlay: {
     flex: 1,
@@ -466,9 +463,9 @@ const styles = StyleSheet.create(tvStyles({
   dialogCard: {
     width: '100%',
     maxWidth: 370,
-    backgroundColor: '#0d0d0d',
-    borderRadius: 22,
-    borderWidth: 2,
+    backgroundColor: '#111216',
+    borderRadius: 32,
+    borderWidth: 1.5,
     paddingHorizontal: 28,
     paddingVertical: 32,
     alignItems: 'center',
@@ -484,15 +481,10 @@ const styles = StyleSheet.create(tvStyles({
     backgroundColor: '#ff1c1c',
   },
   dialogBadge: {
-    color: '#ff4040',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 5,
-    marginBottom: 18,
-    textAlign: 'center',
+    marginBottom: 20,
   },
   dialogTitle: {
-    color: '#ffffff',
+    color: '#F0F1F4',
     fontSize: 22,
     fontWeight: '800',
     textAlign: 'center',
@@ -500,7 +492,7 @@ const styles = StyleSheet.create(tvStyles({
     lineHeight: 30,
   },
   dialogMessage: {
-    color: '#aaaaaa',
+    color: '#A9ACB6',
     fontSize: 15,
     textAlign: 'center',
     lineHeight: 24,
@@ -512,23 +504,25 @@ const styles = StyleSheet.create(tvStyles({
   },
   dialogBtnJoin: {
     flex: 1,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#17181C',
     borderWidth: 1,
-    borderColor: '#333',
-    borderRadius: 13,
+    borderColor: '#3A3D46',
+    borderRadius: BTN_R,
     paddingVertical: 14,
     alignItems: 'center',
     marginRight: 8,
   },
   dialogBtnUpdate: {
     flex: 1,
-    backgroundColor: '#c01010',
-    borderRadius: 13,
+    backgroundColor: '#C9CCD4',
+    overflow: 'hidden',
+    borderRadius: BTN_R,
     paddingVertical: 14,
     alignItems: 'center',
   },
+  dialogBtnTextOn: {color: '#0C0C0E'},
   dialogBtnText: {
-    color: '#ffffff',
+    color: '#F0F1F4',
     fontSize: 15,
     fontWeight: '700',
     textAlign: 'center',
