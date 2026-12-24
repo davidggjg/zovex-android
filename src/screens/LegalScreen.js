@@ -3,6 +3,7 @@ import TvFocusable from '../components/TvFocusable';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking, StatusBar,
 } from 'react-native';
+import {tvStyles} from '../theme/tvScale';
 import {getLegalDocs, getUpdated} from '../config/legal';
 import {TELEGRAM_URL, DISCORD_URL} from '../config/links';
 
@@ -30,8 +31,15 @@ export default function LegalScreen({route, navigation}) {
         <View style={styles.backBtn} />
       </View>
 
+      {/* ── למה ה-style הזה חובה ────────────────────────────────────────
+          ScrollView **אופקי** בתוך מיכל אנכי לא יודע מה הגובה שלו: הוא
+          נמתח על השטח הפנוי במקום לתפוס את גובה השורה שלו, והתוכן
+          שמתחתיו נדרס עליו. בסרטון מהשטח רואים את הטקסט של "אודות
+          ZOVEX" יושב על גבי הצ'יפים.
+          ‎flexGrow:0‎ + ‎flexShrink:0‎ מצמידים אותו לגובה התוכן. */}
       <ScrollView
         horizontal
+        style={styles.tabsWrap}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tabs}>
         {LEGAL_DOCS.map((d, i) => (
@@ -71,10 +79,13 @@ export default function LegalScreen({route, navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create(tvStyles({
   container: {flex: 1, backgroundColor: '#0b0b0b'},
   topBar: {
-    flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between',
+    // ✕ בשמאל, כמו בנגן ובהגדרות. היה כאן row-reverse, ולכן הוא נחת
+    // בימין — שני מסכים מלאים שנפתחים מאותו תפריט, והכפתור לסגור
+    // בצדדים הפוכים. המשתמש לומד איפה סוגרים ואז זה זז.
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 12, paddingVertical: 12,
     borderBottomWidth: 1, borderBottomColor: '#1c1c1c',
   },
@@ -82,12 +93,13 @@ const styles = StyleSheet.create({
   backTxt: {color: '#fff', fontSize: 20},
   topTitle: {color: '#fff', fontSize: 16, fontWeight: '800'},
 
+  tabsWrap: {flexGrow: 0, flexShrink: 0},
   tabs: {flexDirection: 'row-reverse', paddingHorizontal: 12, paddingVertical: 12, gap: 8},
   tab: {
     paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, marginLeft: 8,
     backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#2a2a2a',
   },
-  tabOn: {backgroundColor: '#e50914', borderColor: '#e50914'},
+  tabOn: {backgroundColor: '#E50924', borderColor: '#E50924'},
   tabTxt: {color: '#aaa', fontSize: 13, fontWeight: '700'},
   tabTxtOn: {color: '#fff'},
 
@@ -103,4 +115,4 @@ const styles = StyleSheet.create({
     paddingTop: 16, marginTop: 10,
   },
   link: {fontSize: 14, fontWeight: '700', marginLeft: 16},
-});
+}));

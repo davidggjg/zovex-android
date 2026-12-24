@@ -155,3 +155,30 @@ export const FS_EXIT = png(
   'O8CgwTWWdLqWlz3+VfwGBtyF6dInD08AAAAASUVORK5CYII='
 );
 
+// הצללה מאחורי הפקדים: שחור, 2×256, אלפא שיורדת בעקומה רכה עד 0.
+// נמתחת על כל השטח, ולכן 256 מדרגות — צעד קטן מכדי שיראו פס.
+export const SHADE_TOP = png(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAEACAYAAACZCaebAAABn0lEQVR42q3GVU+QARhA' +
+  '4SMmFhYGFmIrBiboVAQVsGdjzcTAKXZ3F2JiYmCjYuvP8+Zs7803ppOzPdsB+K2G5pf+' +
+  'd37qr+aHEua7EuabEuarYr4oYT4rpl4xnxTzUTEfRJ1i3ivmnXirmDeKeS1eKealqBUv' +
+  'FPNcPBNPFVMjnojHinkkHooH4r6oVsw9cVfcEbfFLXFTVIkbiqkU18U1cVVcEZfFJXFR' +
+  'XBDnxTlxVpwRp8UpcVKcEMfFMXFUHBGHxSFxUBwQ+8U+sVfsEbtFhdgldoodolxsF9vE' +
+  'VrFFlInNYpPYKDaI9WKdWCvWiNVilVgpSsUKsVwsE0vFErFYLBILxQIxX8wTc8UcMVuU' +
+  'iGJRJGaJmWKGKBQFYrrIF9PEVDFFTBaTRJ7IFRPFBDFejBNjFTNG5IjRYpQYKUaIbDFc' +
+  'DBNDxRAxWAwSAxUzQPQXWaKfyBR9FdNH9Ba9RE+RoZgeorvoppiuIl10UUxn0UkxHUUH' +
+  'xaQppr1op5i2imkjWismVTGtFNNSCdNCMc2VMM2UME2VMClqaJro36Yx+gOmNLedMsNK' +
+  'TQAAAABJRU5ErkJggg==',
+);
+
+export const SHADE_BOTTOM = png(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAEACAYAAACZCaebAAABrUlEQVR42q3GVWuQARhA' +
+  '4aOza7O7ps5uZ2IPG3UTCzdlBhYWFk4dNrbM7u7W2TNnx4/y5sB78zEGeuCBA/+vCirX' +
+  'VFRZk6KEqaSEqayEqaKYqoqpppjqiqmhmJqilmJqK6aOSFVMmqgr6immvmigmIaikWgs' +
+  'miimqWgmmosWoqViWonWoo1oK9JFO9FedBAZoqPoJDqLLqKr6Ca6ix6ip+gleos+oq/o' +
+  'JzJFfzFADBSDxGAxRAwVw8RwMUKMFKPEaJElxoixYpwYLyaIiWKSmCymiKkiW+SIaWK6' +
+  'mCFmillitpgjckWemCvmiXwxXywQC8UisVgsEUvFMrFcrBArxSqxWqwRa8U6sV5sEBvF' +
+  'JlEgNostYqsoFNvEdrFD7BS7xG6xR+wV+8R+cUAcFIfEYXFEFImj4pg4Lk6Ik+KUOC3O' +
+  'iLPinDgvLoiL4pK4LK6Iq+KauC5uiJvilrgt7oi74p64Lx6Ih+KRYh6LJ+KpKBbPFPNc' +
+  'vBAvxSvFvBZvFFMi3op3inkvPijmo2I+iVLFfFbMF8V8Vcw3xXxXwvxQwvxUwvxSWfNb' +
+  '5Zo/+pf5CxvzzAFAdb7KAAAAAElFTkSuQmCC',
+);

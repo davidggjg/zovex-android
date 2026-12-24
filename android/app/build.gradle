@@ -9,17 +9,98 @@ android {
     namespace "com.zovexapp"
     compileSdk rootProject.ext.compileSdkVersion
 
+    // ── [SO_FILES_ARE_STORED_RAW] דחיסת הספריות הנייטיביות ───────────────
+    //
+    // מאז AGP 4.2 ברירת המחדל היא לאחסן קובצי ‎.so‎ ב-APK **בלי דחיסה**
+    // ומיושרים לדף זיכרון, כדי שהמערכת תמפה אותם ישירות מתוך ה-APK בלי
+    // לחלץ. זה טוב לזיכרון ולזמן העלייה, והמחיר הוא גודל ה-APK.
+    //
+    // נמדד ב-1.0.135, הבנייה היחידה שכללה את libVLC (שהוסר מאז — ראה
+    // ההערה בראש NativePlayer.js): קובצי ה-.so תפסו 101.2MB גולמיים
+    // מתוך APK של 115.3MB, ואותם קבצים בדיוק ירדו ל-46.5MB עם דחיסה.
+    // כלומר יחס של כ-46%, שנמדד ולא נאמד.
+    //
+    // גם בלי VLC זה שווה: ה-.so של Media3/FFmpeg, Hermes ו-Firebase
+    // תפסו 22.6MB גולמיים ב-1.0.133, וההורדה היא הצוואר אצל הצופים
+    // שדיווחו על התקנות שנכשלות.
+    //
+    // המחיר, ובמפורש: עם דחיסה המתקין **מחלץ** את הספריות לאחסון המכשיר,
+    // ולכן ההתקנה איטית יותר ותופסת יותר מקום בדיסק מאשר APK גדול שממופה
+    // במקום. כאן זה השיקול הנכון — ההורדה וההתקנה הן הצוואר, ודווח על
+    // התקנות שנכשלות בסטרימר של הטלוויזיה.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     defaultConfig {
         applicationId "com.zovexapp"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 65
-        versionName "1.0.63"
+        versionCode 158
+        versionName "1.0.156"
+
+        // ── הסוד של zv-auth ───────────────────────────────────────────
+        // מגיע ממשתנה סביבה (GitHub Secret ZV_APP_SECRET) ולעולם לא
+        // נשמר בגיט. בנייה בלי הסוד עוברת בהצלחה ומייצרת אפליקציה
+        // שעובדת — היא פשוט לא תשלח app_proof, ותסתמך על Play Integrity.
+        //
+        // נשמר מעורבל (XOR מול גיבוב של שם החבילה) ולא כמחרוזת גלויה,
+        // כדי ש-strings על ה-APK לא יחזיר אותו. זה ערפול ולא הגנה:
+        // הסוד חייב להיות על המכשיר כדי שאפשר יהיה לחתום איתו, ומי
+        // שמפרק את האפליקציה ימצא אותו. ראה ההערה ב-ZvAuth.appSecret.
+        def zvSecret = System.getenv("ZV_APP_SECRET") ?: ""
+        def zvObf = ""
+        if (zvSecret) {
+            def pad = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("zv:com.zovexapp:v1").getBytes("UTF-8"))
+            def raw = zvSecret.getBytes("UTF-8")
+            def out = new byte[raw.length]
+            for (int i = 0; i < raw.length; i++) {
+                out[i] = (byte) (raw[i] ^ pad[i % pad.length])
+            }
+            zvObf = out.encodeBase64().toString()
+        }
+        buildConfigField "String", "ZV_SECRET_OBF", "\"${zvObf}\"" 
+
+        // ── [UNIVERSAL_APK_CARRIED_FOUR_ABIS] ─────────────────────────
+        //
+        // נמדד על ה-APK שפורסם (1.0.132, 68.6MB). פירוק לפי תיקיות:
+        //
+        //     lib/x86_64        14.2MB
+        //     lib/x86           13.7MB
+        //     lib/arm64-v8a     13.4MB
+        //     lib/armeabi-v7a    9.2MB
+        //
+        // כלומר **27.9MB — 44% מהקובץ — הם x86 ו-x86_64.** אין טלפון
+        // ואין סטרימר שמשתמשים בהם; הם של אמולטורים ושל כמה Chromebook
+        // (ושם ממילא רצה תרגום ל-ARM).
+        //
+        // למה הם היו שם למרות ‎splits.abi‎ עם ‎include‎ של שתי ARM בלבד:
+        // ה-‎include‎ מעצב רק את קובצי ה-split. ה-APK **האוניברסלי** —
+        // זה שמתפרסם בפועל — אורז כל ארכיטקטורה שאיזושהי תלות הביאה
+        // איתה. ‎reactNativeArchitectures‎ מגביל רק את מה ש-React Native
+        // בונה בעצמו; Firebase, Cast, play-integrity ומפענחי ה-FFmpeg
+        // מגיעים כ-AAR עם ארבע ארכיטקטורות ונכנסים כולם.
+        //
+        // ‎abiFilters‎ הוא מה שמסנן גם את האוניברסלי.
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
     }
 
     // libVLC נושאת מפענחי FFmpeg מלאים, וב-APK אוניברסלי הם נכנסים פעם אחת
     // לכל ארכיטקטורה — מה שהקפיץ את ה-APK מ-67MB ל-245MB. Splits מייצר קובץ
     // נפרד לכל ארכיטקטורה, כך שמכשיר מוריד רק את שלו.
+    //
+    // [UNIVERSAL_APK_CARRIED_FOUR_ABIS] הערה חשובה לסיבוב הבא על libVLC:
+    // המספר 245MB נמדד כשהאוניברסלי נשא **ארבע** ארכיטקטורות. עם
+    // abiFilters שלמעלה המחיר של libVLC הוא שתיים בלבד — נמדד מול
+    // Maven Central, libvlc-all 3.6.5 (87.2MB ל-ארבע):
+    //     jni/arm64-v8a/libvlc.so     19.3MB דחוס
+    //     jni/armeabi-v7a (סך הכל)    18.8MB דחוס
+    // ובניכוי libc++_shared שכבר קיים אצלנו — תוספת של כ-37MB.
     //
     // universalApk true, ו**הוא** מה שמתפרסם בכל הערוצים. פרסום וריאנט
     // פר-ארכיטקטורה נוסה ובוטל: שלושה קבצים דומים עם אותו versionCode,
@@ -95,9 +176,26 @@ dependencies {
     // אומת בתוך ה-AAR: ff_eac3_decoder, ff_ac3_decoder, ff_dca_decoder,
     // ff_truehd_decoder, ff_mlp_decoder, ff_aac_decoder. ~1.4MB ל-ABI.
     //
-    // חייב לבוא יחד עם scripts/enable-ffmpeg-decoder.sh — בלעדיו
-    // react-native-video מקבע EXTENSION_RENDERER_MODE_OFF ולא ייגע בזה.
+    // [ZV_PLAYER_CORE] The native player core sets
+    // EXTENSION_RENDERER_MODE_ON itself (ZvPlayerView.kt); the old CI
+    // patch scripts against react-native-video are gone with the library.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+2")
+
+    // [ZV_PLAYER_CORE] Explicit Media3 1.3.1 — pinned to match the
+    // Jellyfin FFmpeg decoder AAR above. Previously these arrived
+    // transitively through react-native-video.
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.3.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
+
+
+    // zv-auth: אחסון מוצפן למפתח המכשיר ולסשן.
+    implementation("androidx.security:security-crypto:1.0.0")
+    // Play Integrity (בקשה קלאסית). במכשירים בלי Google Play הקריאה
+    // נכשלת בשקט ו-PlayIntegrity מחזיר null — ראה ההערה שם.
+    implementation("com.google.android.play:integrity:1.4.0")
     // הצמד של coreLibraryDesugaringEnabled שלמעלה. ה-AAR דורש 1.1.5 ומעלה.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 

@@ -1,12 +1,10 @@
 package com.zovexapp
 
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -23,8 +21,17 @@ class MainActivity : ReactActivity() {
         // בטלפון: נעל portrait (ה-UI מעוצב אנכית). בטלוויזיה: אפשר landscape,
         // אחרת התצוגה מופיעה מסובבת. מזהים טלוויזיה לפי UiMode.
         val uiMode = getSystemService(Context.UI_MODE_SERVICE) as android.app.UiModeManager
-        if (uiMode.currentModeType != Configuration.UI_MODE_TYPE_TELEVISION) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val realTv = uiMode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        if (!realTv) {
+            // מצב בדיקת הטלוויזיה: טלוויזיה היא לרוחב, ובדיקה במסך אנכי
+            // לא מראה את מה שבאמת צריך לבדוק — הפריסה, מספר העמודות
+            // וכיוון תנועת ה-focus כולם נגזרים מהיחס. לכן שם לרוחב,
+            // ובכל שאר המקרים נשאר אנכי כרגיל.
+            requestedOrientation = if (DevTvModule.isEnabled(this)) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
         }
         // Most robust fix: listen for insets being (re)applied at all —
         // this fires on rotation, fold/unfold, split-screen, keyboard
@@ -34,24 +41,61 @@ class MainActivity : ReactActivity() {
         // miss, which is what was still leaving the bar visible on some
         // large-screen / tablet transitions.
         window.decorView.setOnApplyWindowInsetsListener { view, insets ->
-            if (PipModule.isFullscreen) {
-                PipModule.applyImmersiveMode(this, true)
-            }
+            applyChrome()
             view.onApplyWindowInsets(insets)
+        }
+        applyChrome()
+    }
+
+    /**
+     * סרגלי המערכת.
+     *
+     * סרגל הניווט של אנדרואיד מוסתר **תמיד**, בכל טלפון, ולא רק בזמן
+     * סרט. הוא אינו משמש את האפליקציה בשום מסך — יש לה ניווט תחתון משלה
+     * ו"אחורה" עובד בתנועה — והוא רק אוכל שורה מהמסך. שורת הסטטוס
+     * (שעה, סוללה, קליטה) נשארת: היא כן נותנת מידע, והמשתמש מצפה לראות
+     * אותה.
+     *
+     * ‎BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE‎ ולא הסתרה קשיחה: החלקה מהקצה
+     * מחזירה את הסרגל לרגע, ולכן מי שרוצה את כפתורי הניווט עדיין מגיע
+     * אליהם. בלי זה היינו נועלים מכשירים עם ניווט בשלושה כפתורים.
+     *
+     * בזמן מסך מלא בנגן ממשיכים למסלול הקיים, שמסתיר גם את שורת הסטטוס.
+     */
+    private fun applyChrome() {
+        if (PipModule.isFullscreen) {
+            PipModule.applyImmersiveMode(this, true)
+            return
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val ctrl = window.insetsController ?: return
+                ctrl.hide(android.view.WindowInsets.Type.navigationBars())
+                ctrl.systemBarsBehavior =
+                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility =
+                    (android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            }
+        } catch (_: Exception) {
+            // תקלה ספציפית ליצרן לא תפיל את האפליקציה בגלל סרגל.
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (PipModule.isFullscreen) {
-            PipModule.applyImmersiveMode(this, true)
-        }
+        applyChrome()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus || !PipModule.isFullscreen) return
-        PipModule.applyImmersiveMode(this, true)
+        // רק כשהחלון שלנו בחזית: החלת מצב סרגלים על חלון שאיבד focus
+        // נלחמת במקלדת ובחלונות מערכת.
+        if (hasFocus) applyChrome()
     }
 
     // The manifest declares configChanges for orientation/screenLayout/
@@ -63,9 +107,7 @@ class MainActivity : ReactActivity() {
     // immersive state here too so fullscreen sticks on large screens.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (PipModule.isFullscreen) {
-            PipModule.applyImmersiveMode(this, true)
-        }
+        applyChrome()
     }
 
     override fun onUserLeaveHint() {
@@ -79,10 +121,12 @@ class MainActivity : ReactActivity() {
             PipModule.supportsPip(this)) {
             // Android 8–11: manually enter PiP when user presses home, only if video is playing
             try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
+                // [PIP_NEEDS_REAL_BUTTONS] אותם params של setVideoPlaying,
+                // מאותה פונקציה. כאן נבנה קודם חלון בלי ‎setActions‎ בכלל,
+                // ולכן באנדרואיד 8–11 החלון הצף נפתח ריק מכפתורים — וזה
+                // המסלול שבו **רוב** המכשירים נכנסים ל-PiP, כי
+                // setAutoEnterEnabled קיים רק מ-12.
+                enterPictureInPictureMode(PipModule.pipParams(this, PipModule.videoPlaying, false))
             } catch (_: Exception) {
                 // מכשיר לא תומך / מצב לא-פולסקרין — מדלגים במקום להקריס.
             }
@@ -100,8 +144,10 @@ class MainActivity : ReactActivity() {
         // מ-PiP (חלון צף) למסך מלא. בלעדיו הסרגלים של המערכת יכולים להישאר
         // גלויים ולשנות את גודל האזור הזמין, מה שיכול לטלטל את הפריסה בדיוק
         // ברגע שהצופה מצפה לחזור ישר לנגן.
-        if (!isInPictureInPictureMode && PipModule.isFullscreen) {
-            PipModule.applyImmersiveMode(this, true)
-        }
+        if (!isInPictureInPictureMode) applyChrome()
+        // [PIP_HIDES_OUR_CONTROLS] וזה החלק שהיה חסר לגמרי: ל-JS. בלי
+        // ההודעה הזאת ה-overlay של הנגן ממשיך להיות מצויר בתוך החלון הצף,
+        // ומתחת לכפתורים האמיתיים של המערכת — "נגן בתוך נגן בתוך נגן".
+        PipModule.notifyPipMode(isInPictureInPictureMode)
     }
 }

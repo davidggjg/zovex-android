@@ -37,6 +37,22 @@ const LEGAL_DOCS_HE = [
       ['איך פונים אלינו', [
         'בכפתור התמיכה שבאפליקציה, בשרת הדיסקורד, או בערוץ הטלגרם.',
       ]],
+      // ── [LGPL_CREDIT] חובה רישויית, לא נימוס ────────────────────────
+      //
+      // מפענחי ה-FFmpeg של Media3 מופצים תחת LGPL-2.1. האפליקציה מקשרת
+      // אליהם דינמית (קובץ .so נפרד שנטען ב-JNI) ולכן אינה חייבת להיפתח
+      // בעצמה, אבל הרישיון כן מחייב לציין את השימוש ולהפנות למקור.
+      // ExoPlayer/Media3 עצמו הוא Apache-2.0, שדורש ייחוס בלבד.
+      //
+      // libVLC אינו נכלל באפליקציה (ראה ההערה בראש NativePlayer.js),
+      // ולכן אינו מוזכר כאן.
+      ['תוכנה פתוחה', [
+        'הנגן של ZOVEX בנוי על ספריות קוד פתוח, ואנחנו מודים ליוצרים שלהן:',
+        'מפענחי FFmpeg ל-Media3, תחת רישיון LGPL-2.1. קוד המקור של ' +
+        'FFmpeg זמין בכתובת ffmpeg.org — הספרייה מקושרת דינמית ' +
+        'וניתנת להחלפה.',
+        'ExoPlayer/Media3 מאת Google, תחת רישיון Apache-2.0.',
+      ]],
     ],
   },
   {
@@ -179,6 +195,14 @@ const LEGAL_DOCS_EN = [
       ]],
       ['How to reach us', [
         'Through the support button in the app, the Discord server, or the Telegram channel.',
+      ]],
+      ['Open Source', [
+        'The ZOVEX player is built on open source libraries, and we thank ' +
+        'their authors:',
+        'FFmpeg decoders for Media3, licensed under LGPL-2.1. FFmpeg ' +
+        'source is available at ffmpeg.org — the library is dynamically ' +
+        'linked and replaceable.',
+        'ExoPlayer/Media3 by Google, licensed under Apache-2.0.',
       ]],
     ],
   },

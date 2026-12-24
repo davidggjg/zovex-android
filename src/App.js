@@ -1,7 +1,8 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   Alert,
   Animated,
+  AppState,
   Easing,
   Linking,
   PermissionsAndroid,
@@ -12,9 +13,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import {tvStyles} from './theme/tvScale';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import SettingsScreen from './screens/SettingsScreen';
+import AccountScreen from './screens/AccountScreen';
+import SupportScreen from './screens/SupportScreen';
 import {initLanguage, onLanguageChange} from './i18n';
 import messaging from '@react-native-firebase/messaging';
 import {GoogleSignin} from '@react-native-google-signin/google-signin';
@@ -25,6 +29,10 @@ import SavedUploadScreen from './screens/SavedUploadScreen';
 import LegalScreen from './screens/LegalScreen';
 import ZovexIntro from './components/ZovexIntro';
 import {initUserId} from './api/userStore';
+import CrashBoundary from './components/CrashBoundary';
+import {IS_TV} from './theme/isTv';
+import BlockedScreen from './components/BlockedScreen';
+import {checkAccess, loadStoredEmail, subscribeEmail} from './api/access';
 
 const Stack = createNativeStackNavigator();
 
@@ -171,9 +179,52 @@ export default function App() {
   const [langEpoch, setLangEpoch] = useState(0);
   useEffect(() => onLanguageChange(() => setLangEpoch(n => n + 1)), []);
   // פתיח קולנועי — משחק פעם אחת בפתיחה. מדלגים עליו בטלוויזיה (WebView חלש).
-  const [introDone, setIntroDone] = useState(Platform.isTV);
+  const [introDone, setIntroDone] = useState(IS_TV);
   const [dialogConfig, setDialogConfig] = useState(null);
   const glowAnim = useRef(new Animated.Value(0)).current;
+
+  // ── חסימת גישה ───────────────────────────────────────────────────────────
+  // יושב ב-App ולא ב-HomeScreen בכוונה: מסך החסימה חייב להיות *לפני* כל
+  // תוכן אחר, ואילו הוא היה בתוך מסך הבית הוא היה מצויר אחרי שהקטלוג כבר
+  // נטען והוצג.
+  //
+  // ברירת המחדל היא "לא חסום", ולכן כל מסלול שלא הגיע לתשובה חיובית
+  // מהשרת — אורח, כשל רשת, בדיקה שעוד רצה — פשוט ממשיך הלאה. זו הדרישה:
+  // עדיף לתת גישה מאשר לנעול משתמש תקין.
+  const [blocked, setBlocked] = useState(null); // null = לא חסום / טרם נבדק
+  const emailRef = useRef(null);
+
+  const runAccessCheck = useCallback(async email => {
+    if (!email) { setBlocked(null); return; }   // אורח — אין את מי לחסום
+    const res = await checkAccess(email);
+    // המייל השתנה בזמן שהבקשה רצה (התנתקות, החלפת חשבון) — התשובה
+    // מתייחסת למשתמש אחר ואסור להחיל אותה.
+    if (emailRef.current !== email) return;
+    setBlocked(res.blocked ? (res.message || '') : null);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    // קריאה ראשונה מהאחסון: HomeScreen עוד לא הורכב ולכן הוא לא יכול
+    // לדווח על המשתמש השמור, ובלי זה חסימה הייתה מתגלה רק בחזרה מהרקע.
+    loadStoredEmail().then(email => {
+      if (!alive) return;
+      emailRef.current = email;
+      runAccessCheck(email);
+    });
+    // כניסה/יציאה מחשבון באמצע ריצה.
+    const unsub = subscribeEmail(email => {
+      emailRef.current = email;
+      if (!email) setBlocked(null);
+      runAccessCheck(email);
+    });
+    // חזרה מהרקע. בדיקה בעלייה בלבד פירושה שמי שמשאיר את האפליקציה
+    // פתוחה לא נחסם עד שיסגור אותה.
+    const sub = AppState.addEventListener('change', st => {
+      if (st === 'active') runAccessCheck(emailRef.current);
+    });
+    return () => { alive = false; unsub(); sub.remove(); };
+  }, [runAccessCheck]);
 
   useEffect(() => {
     let timer;
@@ -303,6 +354,11 @@ export default function App() {
     );
   }
 
+  // לפני כל תוכן אחר — גם לפני דיאלוג העדכון. לנחסם אין מה לעדכן.
+  if (blocked !== null) {
+    return <BlockedScreen message={blocked} />;
+  }
+
   if (dialogConfig) {
     return (
       <View style={styles.dialogOverlay}>
@@ -342,21 +398,52 @@ export default function App() {
   }
 
   return (
+    // עוטף את כל הניווט: שגיאת JS בכל מסך נתפסת כאן במקום לפרק את העץ
+    // ולהשאיר מסך שחור בלי שום הסבר.
+    <CrashBoundary>
     <NavigationContainer linking={linking} key={`lang-${langEpoch}`}>
       <StatusBar barStyle="light-content" backgroundColor="#0a0a0a" />
-      <Stack.Navigator screenOptions={{headerShown: false}}>
+      {/* ── מעברים בין מסכים ─────────────────────────────────────────
+          קודם לא הוגדר כלום, ולכן כל מסך פשוט הוחלף בברירת המחדל. מעבר
+          הוא מה שמסביר למשתמש **לאן הוא הלך**: מסך שנכנס מהצד אומר "זה
+          מעל מה שהיה", ולכן "אחורה" מובן מאליו.
+
+          ‎animationDuration‎ קצר בכוונה. מעבר ארוך נראה מרשים פעם אחת
+          ומעצבן בפעם העשירית, ומי שמשתמש באפליקציה עושה את זה עשרות
+          פעמים ביום.
+
+          הנגן נפתח ב-fade ולא מהצד: וידאו שמחליק פנימה נראה כמו תקלה,
+          והמעבר הנכון אליו הוא החשכה והופעה. ‎animation‎ נקבע פר-מסך
+          ולכן זה לא משנה דבר באף מסך אחר.
+
+          בטלוויזיה אין מחווה של "החלקה אחורה", ושם מעבר מהצד הוא רק
+          תנועה מיותרת על חומרה חלשה — לכן fade. */}
+      <Stack.Navigator
+        screenOptions={{
+          headerShown: false,
+          animation: IS_TV ? 'fade' : 'slide_from_right',
+          animationDuration: IS_TV ? 160 : 260,
+          // מחווה של החלקה מהקצה חזרה — אנדרואיד תומך בה, והיא נכבית
+          // בטלוויזיה כי אין שם מגע בכלל.
+          gestureEnabled: !IS_TV,
+          contentStyle: {backgroundColor: '#07070C'},
+        }}>
         <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="Player" component={PlayerScreen} />
+        <Stack.Screen name="Player" component={PlayerScreen}
+          options={{animation: 'fade', animationDuration: 200}} />
         <Stack.Screen name="Series" component={SeriesScreen} />
         <Stack.Screen name="SavedUpload" component={SavedUploadScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Account" component={AccountScreen} />
+        <Stack.Screen name="Support" component={SupportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
+    </CrashBoundary>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create(tvStyles({
   splash: {
     flex: 1,
     justifyContent: 'center',
@@ -446,4 +533,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-});
+}));
