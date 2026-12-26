@@ -60,7 +60,7 @@ t('יש ביטול והוא ברירת המחדל',
   /\{text: 'ביטול', style: 'cancel'\}/.test(hs));
 t('ההסרה מסומנת כהרסנית', /\{text: 'הסר', style: 'destructive'/.test(hs));
 t('החלון נסגר רק אחרי אישור',
-  /onPress=\{\(\) => onRemoveFromHistory\(item, onClose\)\}/.test(hs) &&
+  /onPress=\{\(\) => onRemoveFromHistory\(active, onClose\)\}/.test(hs) &&
   /after && after\(\);/.test(hs),
   'קודם onClose רץ מיד, גם כשלא באמת רצו למחוק');
 t('ההחזרה למצב הקודם בכישלון נשמרה',

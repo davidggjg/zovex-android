@@ -77,6 +77,8 @@ import {useSwipePager, SwipePane, RowScroll, RowList, claimTouch} from '../compo
 import {MetalFill, Flare, ZovexMark, ZovexLogo, TopShade, Ico, PlayTri, G_ICON} from '../theme/metal';
 import CinemaWall from '../components/CinemaWall';
 import {refreshWall} from '../api/wall';
+import {buildCatalog, pairFor, opensDubbed, dubView, seasonFor, favIdsOf, favouriteItems}
+  from '../utils/dubPick';
 import TvSidebar, {RAIL as TV_RAIL} from '../components/TvSidebar';
 import SupportPanel from '../components/SupportPanel';
 import HomeSkeleton from '../components/Skeleton';
@@ -333,13 +335,57 @@ function DownloadControl({item, compact, downloadedIds, downloadingId, downloadP
   );
 }
 
+// ── מתורגם / מדובב ──────────────────────────────────────────────────────────
+//
+// הכפתור הימני הוא "מתורגם": השורה היא ‎row‎ במנוע פריסה משמאל לימין, ולכן
+// הוא נכתב שני. שני הכפתורים נשארים אותם רכיבים בכל החלפה, וכך בטלוויזיה
+// הסמן נשאר על הכפתור שנלחץ.
+const DubPicker = memo(function DubPicker({dubbed, onPick, style}) {
+  const btn = (label, on, value) => (
+    <TvFocusable style={mdStyles.dubCell} activeOpacity={0.8}
+      accessibilityRole="button" accessibilityState={{selected: on}} accessibilityLabel={label}
+      onPress={() => onPick(value)}>
+      <View style={[mdStyles.dubBtn, on && mdStyles.dubBtnOn]}>
+        {on && <MetalFill />}
+        <Text style={[mdStyles.dubTxt, on && mdStyles.dubTxtOn]}>{label}</Text>
+      </View>
+    </TvFocusable>
+  );
+  return (
+    <View style={[mdStyles.dubRow, style]}>
+      {btn('מדובב', dubbed, true)}
+      {btn('מתורגם', !dubbed, false)}
+    </View>
+  );
+});
+
 function MovieDetailModal({
-  item, allMovies, onClose, onPlayDirect,
+  item: opened, allMovies, pairOf, seriesMap, dubChoice, onClose, onPlayDirect,
   downloadedIds, downloadingId, downloadProgress, onDownload, onDeleteDownload,
   onCancelDownload,
-  isFavorite, onToggleFavorite,
-  isInHistory, onRemoveFromHistory,
+  favIds, onToggleFavorite,
+  historyIds, onRemoveFromHistory,
 }) {
+  // ‎item‎ הוא מה שהדף מציג, ו-‎active‎ הוא מה שמתנגן, יורד ונשמר. בלי גרסה
+  // שנייה שניהם הפריט שנפתח, והדף עובד בדיוק כמו קודם.
+  //
+  // הבחירה נשמרת במסך הבית (‎dubChoice‎) ולא כאן: החלון יורד מהעץ בזמן
+  // הניגון, וחזרה מפרק מדובב הייתה מחזירה את הדף ל"מתורגם".
+  const pair = pairFor(opened, pairOf);
+  const [, redraw] = useState(0);
+  const picked = dubChoice.current;
+  const dubbed = !!pair && (picked && opened && picked.id === opened.id
+    ? picked.dubbed : opensDubbed(opened, pair));
+  const pickDub = useCallback(v => {
+    dubChoice.current = {id: opened?.id, dubbed: v};
+    redraw(n => n + 1);
+  }, [opened?.id, dubChoice]);
+  const view = useMemo(() => dubView(opened, pair, dubbed, seriesMap, allMovies),
+    [opened, pair, dubbed, seriesMap, allMovies]);
+  const {page: item, active, tapped: tappedEp, seriesName} = view;
+  const isFavorite = favIdsOf(opened, pair).some(id => favIds.has(id));
+  const isInHistory = !!active && historyIds.has(String(active.id));
+
   // ── טריילר ────────────────────────────────────────────────────────────
   // מנוגן במקום הפוסטר כשיש. הפוסטר נשאר ברירת המחדל ולא מוחלף עד שהמפתח
   // חוזר בפועל, כך שפריט בלי טריילר נראה בדיוק כמו קודם ואין הבהוב.
@@ -360,15 +406,14 @@ function MovieDetailModal({
   // עכשיו החלון התעלם מזה: הוא נפתח תמיד על העונה הראשונה, וכפתור
   // "הפעל" ניגן את הפרק הראשון שלה. כלומר צפית בעונה 3 פרק 5, לחצת
   // "המשך", וקיבלת עונה 1 פרק 1. גם כפתור ההורדה הוריד את הפרק הראשון.
-  const tappedEp = (item && !item.isSeries && item.series_name && item.episode_number)
-    ? item : null;
+  // ‎tappedEp‎ מגיע מ-‎dubView‎ למעלה.
   const [selectedSeason, setSelectedSeason] = useState(null);
   // עונה חדשה לכל פריט שנפתח. בלי האיפוס, עונה שנבחרה בחלון הקודם נשארה
   // תקועה גם כשנפתחה סדרה אחרת.
   useEffect(() => {
     setSelectedSeason(tappedEp ? (tappedEp.season_number || 1) : null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id]);
+  }, [opened?.id]);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   // מזהה שמתקדם בכל סגירה של הבורר, ומשמש כ-key לכפתור "עונה X ▾".
   //
@@ -452,21 +497,21 @@ function MovieDetailModal({
   const cast = (item?.cast && item.cast.length ? item.cast : fetchedCast) || [];
 
   const episodes = useMemo(() => {
-    if (!item?.series_name) return [];
+    if (!seriesName) return [];
     return allMovies
-      .filter(m => m.series_name === item.series_name)
+      .filter(m => m.series_name === seriesName)
       .sort((a, b) => {
         const sa = a.season_number || 1, sb = b.season_number || 1;
         if (sa !== sb) return sa - sb;
         return (a.episode_number || 0) - (b.episode_number || 0);
       });
-  }, [item, allMovies]);
+  }, [seriesName, allMovies]);
 
   const seasons = useMemo(
     () => [...new Set(episodes.map(e => e.season_number).filter(Boolean))].sort((a, b) => a - b),
     [episodes],
   );
-  const activeSeason = selectedSeason ?? (seasons.length > 0 ? seasons[0] : null);
+  const activeSeason = seasonFor(selectedSeason, seasons);
 
   const visibleEpisodes = useMemo(
     () => (activeSeason ? episodes.filter(e => e.season_number === activeSeason) : episodes),
@@ -483,7 +528,7 @@ function MovieDetailModal({
     setSeasonLoading(false);
   }, [activeSeason, closeSeasonPicker]);
 
-  const displayTitle = item ? (item.series_name || item.title || item.name || '') : '';
+  const displayTitle = item ? (view.name || item.title || item.name || '') : '';
 
   // קישור לשיתוף. ה-slug הוא מה שהאתר משתמש בו (‎/<slug>/watch); בלעדיו
   // נופלים לקישור לפי מזהה, שגם הוא נפתח באתר.
@@ -492,12 +537,15 @@ function MovieDetailModal({
   // ה-hooks השתנה בין רינדור עם פריט לרינדור בלעדיו — הפרה של כללי ה-hooks
   // שמבלבלת את React ומייצרת התנהגות לא צפויה בדיוק במסך הזה.
   const onShare = useCallback(() => {
-    if (!item) return;
+    if (!active) return;
+    // הקישור הוא של הגרסה שנבחרה, ולכן מי שפותח אותו מגיע אליה. ה-slug
+    // שנמשך מהשרת שייך לפריט שבדף, ולא מודבק על הגרסה השנייה.
     const base = shareUrlFor(
-      !item.custom_slug && fetchedSlug ? {...item, custom_slug: fetchedSlug} : item,
+      !active.custom_slug && fetchedSlug && active === item
+        ? {...active, custom_slug: fetchedSlug} : active,
     );
     Share.share({message: `${displayTitle}\n${base}`}).catch(() => {});
-  }, [item, displayTitle, fetchedSlug]);
+  }, [item, active, displayTitle, fetchedSlug]);
 
   if (!item) return null;
   const firstEp = visibleEpisodes.length > 0 ? visibleEpisodes[0] : null;
@@ -630,10 +678,13 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
               <Text style={mdStyles.desc} numberOfLines={5}>{description}</Text>
             )}
 
+            {pair && !seriesName && (
+              <DubPicker dubbed={dubbed} onPick={pickDub} style={mdStyles.dubRowMovie} />
+            )}
             <View style={mdStyles.actionsRow}>
               <TvFocusable style={mdStyles.playBtn} activeOpacity={0.8}
                 hasFocus={IS_TV}
-                onPress={() => onPlayDirect(tappedEp || firstEp || item)}>
+                onPress={() => onPlayDirect(tappedEp || firstEp || active)}>
                 <MetalFill />
                 <PlayTri size={13} />
                 <Text style={mdStyles.playTxt}>
@@ -644,7 +695,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                 <TvFocusable
                   style={[mdStyles.favBtn, isFavorite && mdStyles.favBtnOn]}
                   activeOpacity={0.8}
-                  onPress={() => onToggleFavorite(item)}>
+                  onPress={() => onToggleFavorite(opened, pair)}>
                   <Text style={[mdStyles.favTxt, isFavorite && mdStyles.favTxtOn]}>
                     {isFavorite ? '❤' : '♡'}
                   </Text>
@@ -672,7 +723,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                 <TvFocusable
                   style={mdStyles.rmBtn}
                   activeOpacity={0.8}
-                  onPress={() => onRemoveFromHistory(item, onClose)}>
+                  onPress={() => onRemoveFromHistory(active, onClose)}>
                   {/* שתי שורות ולא אחת: "הסר מהרשימה" לא נכנס בשורה
                       אחת בכפתור צר, והוא נחתך ל"הס…". ראה ACTION_ROW_WRAP. */}
                   <Text style={mdStyles.rmTxt} numberOfLines={2}>
@@ -681,7 +732,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                 </TvFocusable>
               )}
               <DownloadControl
-                item={tappedEp || firstEp || item}
+                item={tappedEp || firstEp || active}
                 downloadedIds={downloadedIds}
                 downloadingId={downloadingId}
                 downloadProgress={downloadProgress}
@@ -725,15 +776,27 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
               </View>
             )}
           </View>
-          {episodes.length > 1 && (
+          {(episodes.length > 1 || (pair && !!seriesName)) && (
             <View style={mdStyles.epsSection}>
+              {/* עם בורר: כותרת, גרסה, עונה. בלי בורר הסדר נשאר כמו שהיה. */}
+              {pair && (
+                <>
+                  <Text style={[mdStyles.epsHeader, mdStyles.epsHeaderTop]}>
+                    פרקים ({visibleEpisodes.length})
+                  </Text>
+                  <DubPicker dubbed={dubbed} onPick={pickDub} />
+                </>
+              )}
               {seasons.length > 0 && (
-                <View style={mdStyles.seasonRow}>
+                <View style={[mdStyles.seasonRow, pair && mdStyles.seasonRowDub]}>
                   {seasons.length > 1 ? (
                     <TvFocusable
                       key={'seasonBtn' + pickerClosedCount}
                       focusNow={IS_TV && pickerClosedCount > 0}
-                      style={mdStyles.seasonBtn}
+                      // [TV_DUB_FOCUS] בטלוויזיה כפתור העונה ברוחב מלא כשיש
+                      // בורר מעליו. חיפוש ה-focus הולך לפי מרחק ממרכז למרכז,
+                      // וכפתור צר בצד היה מדולג מהפרקים ישר אל הבורר.
+                      style={[mdStyles.seasonBtn, pair && IS_TV && mdStyles.seasonBtnWide]}
                       onPress={() => setShowSeasonPicker(true)}
                       activeOpacity={0.8}>
                       <Text style={mdStyles.seasonBtnTxt}>עונה {activeSeason} ▾</Text>
@@ -750,7 +813,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
                   )}
                 </View>
               )}
-              <Text style={mdStyles.epsHeader}>פרקים ({visibleEpisodes.length})</Text>
+              {!pair && <Text style={mdStyles.epsHeader}>פרקים ({visibleEpisodes.length})</Text>}
               {seasonLoading ? (
                 <View style={{alignItems: 'center', paddingVertical: 30}}>
                   <ActivityIndicator size="large" color={colors.primary} />
@@ -1016,6 +1079,21 @@ const mdStyles = StyleSheet.create(tvStyles({
               borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   // עונה יחידה — נראית כתווית ולא ככפתור, כדי שלא תזמין לחיצה שלא תעשה כלום
   seasonBtnStatic: {backgroundColor: colors.surfaceElevated, opacity: 0.85},
+  seasonBtnWide: {flex: 1, alignItems: 'center'},
+  seasonRowDub: {paddingTop: 0, paddingBottom: 12, borderTopWidth: 0},
+  // ── מתורגם / מדובב ──
+  // בטלוויזיה מסגרת הסימון לבנה והכפתור הנבחר כסוף, ולכן היא מקיפה אותו
+  // מבחוץ, על הרקע הכהה. הרווח משאיר מקום להגדלה של הכפתור המסומן.
+  dubRow: {flexDirection: 'row', gap: IS_TV ? 24 : 10, marginBottom: 12,
+           paddingHorizontal: IS_TV ? 12 : 0},
+  dubRowMovie: {marginTop: 2, marginBottom: 14},
+  dubCell: {flex: 1, padding: IS_TV ? 8 : 0, borderRadius: radius.button},
+  dubBtn: {alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+           paddingVertical: 13, borderRadius: radius.button, backgroundColor: colors.surfaceElevated,
+           borderWidth: 1, borderColor: colors.glassBorder},
+  dubBtnOn: {backgroundColor: colors.silver, borderColor: colors.silver},
+  dubTxt: {color: colors.text, fontSize: 15, fontWeight: '700'},
+  dubTxtOn: {color: colors.ink, fontWeight: '800'},
   seasonBtnTxt: {color: colors.text, fontSize: 14, fontWeight: '700'},
   // תופס את מקום ה-Modal שהוסר (ראה fix_season_picker_nested_modal) —
   // כיסוי מלא באותו חלון, לא Dialog נפרד. zIndex מעל sheet (שאין לו
@@ -1045,6 +1123,7 @@ const mdStyles = StyleSheet.create(tvStyles({
   seasonPickerTxt: {color: colors.textSecondary, fontSize: 16, fontWeight: '600'},
   seasonPickerTxtActive: {color: colors.primaryHi, fontSize: 17, fontWeight: '800'},
   epsHeader: {color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'right', marginBottom: 10, paddingTop: 10},
+  epsHeaderTop: {borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14},
   epRow: {flexDirection: 'row', alignItems: 'center', padding: 9, marginBottom: 9,
           backgroundColor: colors.surface, borderRadius: 20,
           borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
@@ -1656,19 +1735,25 @@ export default function HomeScreen({navigation, route}) {
   // מוגדר רק בשורה הזו — שימוש בו קודם היה נופל על TDZ.
   // עדכון אופטימי: הלב מתמלא מיד ומתבטל רק אם השרת נכשל. בלי זה הלב "נתקע"
   // עד שהרשת עונה, וזה מרגיש שבור בחיבור איטי.
-  const toggleFavorite = useCallback(async item => {
+  //
+  // סרט עם גרסה מדובבת הוא כרטיס אחד, ולכן לב אחד: הסרה מורידה את כל מה
+  // שנשמר מהזוג (מי ששמר פעם את המדובב), והוספה שומרת את המקור.
+  const toggleFavorite = useCallback(async (item, pair) => {
     const uid = user?.id;
     if (!uid || !item?.id) return;
-    const id = String(item.id);
-    const had = favIds.has(id);
-    const flip = add => setFavIds(prev => {
+    const saved = favIdsOf(item, pair).filter(id => favIds.has(id));
+    const had = saved.length > 0;
+    const target = pair && !item.series_name ? pair.sub : item;
+    const flip = (id, add) => setFavIds(prev => {
       const next = new Set(prev);
       if (add) next.add(id); else next.delete(id);
       return next;
     });
-    flip(!had);
-    const ok = had ? await removeFavorite(id, uid) : await addFavorite(item, uid);
-    if (!ok) flip(had);            // החזרה למצב הקודם
+    await Promise.all((had ? saved : [String(target.id)]).map(async id => {
+      flip(id, !had);
+      const ok = had ? await removeFavorite(id, uid) : await addFavorite(target, uid);
+      if (!ok) flip(id, had);      // החזרה למצב הקודם
+    }));
   }, [favIds, user]);
 
   // הסרת פריט בודד מ"המשך צפייה"/היסטוריה. אותה תבנית כמו המועדפים:
@@ -2034,12 +2119,16 @@ export default function HomeScreen({navigation, route}) {
     return unsub;
   }, [navigation, syncIfChanged]);
 
+  // [DUB_PAIRS] ‎shown‎ היא הרשימה לתצוגה (כרטיס אחד לזוג), ו-‎movies‎ נשארת
+  // המלאה: היסטוריה, קישורים, פרקים וניגון מחפשים לפי מזהה, וגרסה מדובבת
+  // שהוסתרה מהרשת חייבת להימצא שם.
+  const {movies: shown, pairOf} = useMemo(() => buildCatalog(movies), [movies]);
   const seriesMap = useMemo(() => buildSeriesMap(movies), [movies]);
 
   const liveChannels = useMemo(() => movies.filter(m => m.is_live), [movies]);
 
   const allCategories = useMemo(() => {
-    const cats = [...new Set(movies.filter(m => !m.is_live).map(m => m.category).filter(Boolean))];
+    const cats = [...new Set(shown.filter(m => !m.is_live).map(m => m.category).filter(Boolean))];
     const tabs = ['הכל'];
     if (liveChannels.length > 0) tabs.push('שידורים חיים');
     tabs.push(...cats);
@@ -2047,7 +2136,7 @@ export default function HomeScreen({navigation, route}) {
     tabs.push('מועדפים');
     tabs.push('היסטוריה');
     return tabs;
-  }, [movies, liveChannels]);
+  }, [shown, liveChannels]);
 
   // נרמול חיפוש — זהה לזה שבאתר. חיפוש תת-מחרוזת פשוט על הכותרת בלבד החמיץ
   // כמעט הכל: ניקוד, גרשיים, שם באנגלית, וכל חיפוש של יותר ממילה אחת שלא
@@ -2068,14 +2157,15 @@ export default function HomeScreen({navigation, route}) {
   // שדות של כל פריט בכל הקשה — כלומר מיליוני פעולות regex לכל אות.
   const searchHay = useMemo(() => {
     const map = new Map();
-    (Array.isArray(movies) ? movies : []).forEach(m => {
+    shown.forEach(m => {
       if (m && m.id != null) {
-        map.set(m.id, norm([m.title, m.name, m.series_name, m.en_title, m.original_title]
+        // ‎_dub‎: שם הגרסה המדובבת, כדי ש"מדובב" ימצא את הכרטיס המאוחד.
+        map.set(m.id, norm([m.title, m.name, m.series_name, m.en_title, m.original_title, m._dub]
           .filter(Boolean).join(' ')));
       }
     });
     return map;
-  }, [movies]);
+  }, [shown]);
 
   const qTokens = useMemo(
     () => norm(query).split(' ').filter(Boolean), [query]);
@@ -2084,7 +2174,7 @@ export default function HomeScreen({navigation, route}) {
     if (!qTokens.length) return true;
     if (!m) return false;
     const hay = searchHay.get(m.id)
-      ?? norm([m.title, m.name, m.series_name, m.en_title, m.original_title]
+      ?? norm([m.title, m.name, m.series_name, m.en_title, m.original_title, m._dub]
         .filter(Boolean).join(' '));
     return qTokens.every(t => hay.includes(t));      // כל מילה, בכל סדר
   }, [qTokens, searchHay]);
@@ -2099,8 +2189,7 @@ export default function HomeScreen({navigation, route}) {
         });
     }
     if (cat === 'מועדפים') {
-      if (!Array.isArray(movies)) return [];
-      return movies.filter(m => m && favIds.has(String(m.id)));
+      return favouriteItems(movies, shown, pairOf, favIds);
     }
     if (cat === 'היסטוריה') {
       if (!Array.isArray(history) || !Array.isArray(movies)) return [];
@@ -2116,7 +2205,6 @@ export default function HomeScreen({navigation, route}) {
         }
       }).filter(Boolean);
     }
-    if (!Array.isArray(movies)) return [];
     const seen = {};
     const result = [];
     // שידורים חיים יושבים ברשימה נפרדת, והלולאה למטה מדלגת עליהם (m.is_live).
@@ -2127,7 +2215,7 @@ export default function HomeScreen({navigation, route}) {
         if (ch && matchItem(ch)) result.push({...ch, is_live: true});
       });
     }
-    movies.forEach(m => {
+    shown.forEach(m => {
       if (!m || m.is_live) return;
       const title = m.title || '';
       const seriesName = m.series_name || '';
@@ -2153,7 +2241,7 @@ export default function HomeScreen({navigation, route}) {
       }
     });
     return result;
-  }, [movies, liveChannels, history, favIds, seriesMap, matchItem, qTokens, downloads]);
+  }, [movies, shown, pairOf, liveChannels, history, favIds, seriesMap, matchItem, qTokens, downloads]);
 
   const netflixRows = useMemo(() => {
     // בזמן חיפוש המסך מציג רשת תוצאות, לא את השורות האלה. בלי היציאה
@@ -2180,7 +2268,7 @@ export default function HomeScreen({navigation, route}) {
       rows.push({title: t('home.continueWatching'), items: histItems, showProgress: true});
     if (liveChannels.length > 0)
       rows.push({title: t('common.live'), isLiveRow: true, items: liveChannels});
-    const favItems = movies.filter(m => m && favIds.has(String(m.id)));
+    const favItems = favouriteItems(movies, shown, pairOf, favIds);
     if (favItems.length > 0) rows.push({title: t('home.myFavorites'), items: favItems});
     allCategories
       .filter(c => c !== 'הכל' && c !== 'שידורים חיים' && c !== 'היסטוריה'
@@ -2192,7 +2280,7 @@ export default function HomeScreen({navigation, route}) {
         if (items.length > 0) rows.push({title: catName(cat), items});
       });
     return rows;
-  }, [liveChannels, history, movies, favIds, allCategories, getItemsForCategory, qTokens]);
+  }, [liveChannels, history, movies, shown, pairOf, favIds, allCategories, getItemsForCategory, qTokens]);
 
   // ── שידורים חיים: שורה לכל ז'אנר, כמו באתר ────────────────────────────
   // עד עכשיו כל 103 הערוצים נשפכו לרשת אחת ארוכה, ולמצוא בה ערוץ מסוים היה
@@ -2439,6 +2527,13 @@ export default function HomeScreen({navigation, route}) {
       userId: user?.id || null,
     });
   }, [navigation, user]);
+
+  // הגרסה שנבחרה בדף הפתוח. נמחקת כשהדף נסגר, ולכן פתיחה חדשה מתחילה
+  // מ"מתורגם", או מהגרסה שנפתחה בפועל. ref: שינוי בה מצייר רק את הדף.
+  const dubChoice = useRef(null);
+  useEffect(() => { if (!detailItem) dubChoice.current = null; }, [detailItem]);
+  const historyIds = useMemo(
+    () => new Set(user?.id ? history.map(h => String(h?.media_id)) : []), [history, user]);
 
   // Deep link support: zovex://<slug> or https://davidggjg.github.io/zovex/<slug>
   // land here with the slug in route.params.deepPath (see linking config in
@@ -2735,11 +2830,11 @@ export default function HomeScreen({navigation, route}) {
   // בטלפון הבאנר ברוחב מלא, ומתחתיו הסרגל ושורת הקטגוריות. בטלוויזיה כמו קודם.
   const heroHeader = useMemo(
     () => (IS_TV
-      ? <HeroBanner movies={movies} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
+      ? <HeroBanner movies={shown} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
       : (
         <View>
           {movies.length === 0 && <View style={styles.heroGap} />}
-          <HeroBanner movies={movies} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
+          <HeroBanner movies={shown} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
           {/* השם מעל הבאנר, עם הצללה שמחזיקה אותו קריא על כל תמונה. */}
           <View style={styles.topBarFloat} pointerEvents="none">
             <TopShade height={96} />
@@ -2755,7 +2850,7 @@ export default function HomeScreen({navigation, route}) {
           </View>
         </View>
       )),
-    [movies, handleHeroPlay, handleHeroInfo, openSupport],
+    [movies.length, shown, handleHeroPlay, handleHeroInfo, openSupport],
   );
   const homeFooter = useMemo(() => <HomeFooter navigation={navigation} />, [navigation]);
   const renderNetflixRow = useCallback(
@@ -3579,6 +3674,9 @@ export default function HomeScreen({navigation, route}) {
         <MovieDetailModal
           item={detailItem}
           allMovies={movies}
+          pairOf={pairOf}
+          seriesMap={seriesMap}
+          dubChoice={dubChoice}
           onClose={() => setDetailItem(null)}
           onPlayDirect={handlePlayDirect}
           downloadedIds={downloadedIds}
@@ -3587,9 +3685,9 @@ export default function HomeScreen({navigation, route}) {
           onDownload={handleDownloadItem}
           onDeleteDownload={handleDeleteDownload}
           onCancelDownload={handleCancelDownload}
-          isFavorite={favIds.has(String(detailItem.id))}
+          favIds={favIds}
           onToggleFavorite={user?.id ? toggleFavorite : null}
-          isInHistory={user?.id ? history.some(h => String(h.media_id) === String(detailItem.id)) : false}
+          historyIds={historyIds}
           onRemoveFromHistory={user?.id ? handleRemoveFromHistory : null}
         />
       )}

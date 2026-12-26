@@ -144,7 +144,7 @@ t('פריט הסדרה מעתיק את ה-slug',
 // המלאה מביאה אותו, והשיתוף מעדיף אותו על הנפילה-אחורה.
 t('והרשומה המלאה משמשת רשת ביטחון',
   /if \(full\.custom_slug\) setFetchedSlug\(full\.custom_slug\);/.test(home)
-  && /!item\.custom_slug && fetchedSlug \? \{\.\.\.item, custom_slug: fetchedSlug\}/
+  && /!active\.custom_slug && fetchedSlug && active === item\s*\n\s*\? \{\.\.\.active, custom_slug: fetchedSlug\} : active/
        .test(home), true);
 t('ולסדרה בלי slug המשיכה הזו אכן יוצאת',
   /\(item\.custom_slug \|\| !item\.series_name\)\) return;/.test(home), true);
