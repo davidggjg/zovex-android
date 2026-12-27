@@ -308,29 +308,49 @@ def frames(tag):
     say(tag, 'uptime', up, '| frames', out or names or 'no video surface', '|', re.sub(r'\s+', ' ', snd)[:200])
 
 
+def why(tag):
+    """What the decoder, the sound and the processor are doing."""
+    pid = alive().split()[0]
+    say(tag, 'top\n' + '\n'.join(l[:110] for l in sh('shell', 'top -b -n 1 -m 9 -q -o PID,%CPU,TIME+,CMDLINE').splitlines()[:10]))
+    a = sh('shell', 'dumpsys media.audio_flinger').splitlines()
+    keep = [l.strip()[:200] for l in a if re.search(r'Standby:|Total writes|Frames written|Active Tracks|^\s+(yes|no)\s', l)
+            or (pid in l and re.search(r'\d{4,}', l))]
+    say(tag, 'audio\n' + '\n'.join(keep[:14]))
+    m = sh('shell', 'dumpsys media.metrics').splitlines()
+    keep = [mask(l.strip())[:600] for l in m if 'zovexapp' in l and 'codec' in l]
+    say(tag, 'codec\n' + '\n'.join(keep[-3:]))
+
+
+def player_log(tag):
+    out = sh('logcat', '-d', '-v', 'time', t=30).splitlines()
+    keep = [l for l in out if re.search(r'Exo|MediaCodec|CCodec|C2|Codec2|AudioTrack|AudioSink|BufferQueue|Choreographer|zovex', l, re.I)
+            and not re.search(r'ActivityTaskManager|InputDispatcher|uiautomator|WindowManager|PackageManager', l)]
+    say(tag, 'log', len(keep))
+    for l in keep[:70] + ['   ...'] + keep[-30:]:
+        print('   ', mask(l)[:230], flush=True)
+
+
 def tv_channel():
-    """Three channels: does the picture really move?"""
+    """A live channel whose picture stops: find out why."""
     walk('to live', 'down')
-    for i, (name, way) in enumerate((('HOT cinema', 'left'), ('ערוץ 16', 'left'), ('ספורט 5', 'right'))):
+    for name, way in (('HOT cinema', 'left'), ('ערוץ 16', 'left')):
         if not find(name, way, limit=8):
             continue
         key('ok', gap=6)
         donation()
+        sh('logcat', '-c')
         key('ok', gap=12)
-        for k in range(5):
+        for k in range(3):
             frames(f'{name} {k}')
-            if k in (0, 2, 4):
-                shot(f'05-ch{i}-{k}')
-            time.sleep(9)
-        key('right', gap=0.5)
-        shot(f'06-ch{i}-arrow')
-        texts(name)
+            why(f'{name} {k}')
+            time.sleep(6)
+        player_log(name)
         for _ in range(3):
             key('back', gap=3)
             r = tree()
             if r is not None and any('חיפוש' in label(n) for n in r.iter('node')):
                 break
-        focus('back')
+        why(f'{name} closed')
 
 
 def tv_settings():
