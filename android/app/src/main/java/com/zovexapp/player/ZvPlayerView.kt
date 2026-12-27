@@ -121,6 +121,11 @@ import kotlin.math.max
  *    the player is idle until the retry, so isPlaying is false while
  *    nobody paused. JS took that for a pause and the retry came back
  *    paused, frozen. Playback state now also says wantsPlay.
+ *  - [FROZEN_PICTURE] (1.0.162) A device decoder can stop giving
+ *    pictures in mid-channel while the sound goes on. Media3 reports
+ *    nothing, so the picture stayed frozen until the viewer left.
+ *    Live only: sound plays, no new frame for 5s → reopen the channel
+ *    once, and if it happens again use Android's software decoder.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -179,6 +184,48 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 return
             }
             handler.postDelayed(this, 1_000)
+        }
+    }
+
+    // [FROZEN_PICTURE] Counts frames that really reached the screen.
+    private var framesSeen = -1
+    private var framesMovedAt = 0L
+    private var pictureReopened = false
+    private val pictureWatch = object : Runnable {
+        override fun run() {
+            if (released || !isLive) return
+            checkPicture()
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun checkPicture() {
+        val p = player ?: return
+        val now = SystemClock.elapsedRealtime()
+        val counters = p.videoDecoderCounters
+        counters?.ensureUpdated()
+        val frames = counters?.renderedOutputBufferCount ?: -1
+        // Radio channels, a pause, a loading channel and a covered or
+        // hidden window all have no new frames for a good reason.
+        val shouldMove = p.isPlaying && p.videoFormat != null && pendingRetry == null &&
+            isShown && windowVisibility == VISIBLE && surface.holder.surface.isValid
+        if (!shouldMove || frames != framesSeen) {
+            framesSeen = frames
+            framesMovedAt = now
+            return
+        }
+        if (now - framesMovedAt < FROZEN_PICTURE_MS) return
+        framesMovedAt = now
+        if (!pictureReopened && !softwareHelped) {
+            pictureReopened = true
+            emitNote("התמונה נעצרה, פותח את הערוץ מחדש")
+            val uri = sourceUri ?: return
+            p.setMediaSource(buildMediaSource(uri))
+            p.prepare()
+            p.playWhenReady = !pausedProp
+        } else if (!softwareAvc && p.videoFormat?.sampleMimeType == MimeTypes.VIDEO_H264) {
+            softwareHelped = true
+            switchToSoftwareAvc()
         }
     }
 
@@ -490,6 +537,9 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private fun loadSource(resumePositionMs: Long = 0L) {
         cancelRetry()
         handler.removeCallbacks(fieldCodedWatch)
+        handler.removeCallbacks(pictureWatch)
+        framesSeen = -1
+        pictureReopened = false
         fieldCoded = false
         softwareAvc = false
         generation++
@@ -514,6 +564,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         p.volume = volumeProp
         p.playWhenReady = !pausedProp
         startProgressTicker()
+        if (isLive) {
+            framesMovedAt = SystemClock.elapsedRealtime()
+            handler.postDelayed(pictureWatch, 1_000)
+        }
     }
 
     // ── recovery (same instance, bounded, no remount) ────────────────
@@ -954,6 +1008,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         generation++
         cancelRetry()
         handler.removeCallbacks(fieldCodedWatch)
+        handler.removeCallbacks(pictureWatch)
         handler.removeCallbacks(progressTick)
         player?.let {
             it.removeListener(listener)
@@ -969,5 +1024,9 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         // channel is known to be field-coded and data is buffered.
         const val FIELD_FRAME_WAIT_MS = 6_000L
         const val FIELD_MIN_BUFFER_MS = 4_000L
+        const val FROZEN_PICTURE_MS = 5_000L
+        // This device's decoder froze twice on a channel: the next
+        // frozen channel goes straight to the software decoder.
+        var softwareHelped = false
     }
 }

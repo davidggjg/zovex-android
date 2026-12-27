@@ -123,7 +123,7 @@ def crashes():
         print('   ', mask(l)[:260], flush=True)
 
 
-say('expecting 1.0.161')
+say('expecting 1.0.162')
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
 # 32-bit: the emulator's ARM translator dies (SIGILL) on the 64-bit JS engine.
@@ -308,49 +308,64 @@ def frames(tag):
     say(tag, 'uptime', up, '| frames', out or names or 'no video surface', '|', re.sub(r'\s+', ' ', snd)[:200])
 
 
-def why(tag):
-    """What the decoder, the sound and the processor are doing."""
-    pid = alive().split()[0]
-    say(tag, 'top\n' + '\n'.join(l[:110] for l in sh('shell', 'top -b -n 1 -m 9 -q -o PID,%CPU,TIME+,CMDLINE').splitlines()[:10]))
-    a = sh('shell', 'dumpsys media.audio_flinger').splitlines()
-    keep = [l.strip()[:200] for l in a if re.search(r'Standby:|Total writes|Frames written|Active Tracks|^\s+(yes|no)\s', l)
-            or (pid in l and re.search(r'\d{4,}', l))]
-    say(tag, 'audio\n' + '\n'.join(keep[:14]))
-    m = sh('shell', 'dumpsys media.metrics').splitlines()
-    keep = [mask(l.strip())[:600] for l in m if 'zovexapp' in l and 'codec' in l]
-    say(tag, 'codec\n' + '\n'.join(keep[-3:]))
-
-
-def player_log(tag):
+def decoders(tag):
     out = sh('logcat', '-d', '-v', 'time', t=30).splitlines()
-    keep = [l for l in out if re.search(r'Exo|MediaCodec|CCodec|C2|Codec2|AudioTrack|AudioSink|BufferQueue|Choreographer|zovex', l, re.I)
-            and not re.search(r'ActivityTaskManager|InputDispatcher|uiautomator|WindowManager|PackageManager', l)]
-    say(tag, 'log', len(keep))
-    for l in keep[:70] + ['   ...'] + keep[-30:]:
-        print('   ', mask(l)[:230], flush=True)
+    keep = [l for l in out if re.search(r'Created component|ExoPlayerImpl', l)]
+    say(tag, 'decoders\n' + '\n'.join('    ' + l[:150] for l in keep[-14:]))
+
+
+def channel(i, name):
+    """Opens the focused channel and watches whether the picture moves."""
+    if KIND == 'tv':
+        key('ok', gap=6)
+        donation()
+    sh('logcat', '-c')
+    if KIND == 'tv':
+        key('ok', gap=12)
+    elif not tap('צפה בשידור החי'):
+        return
+    for k in range(7):
+        frames(f'{name} {k}')
+        if k in (0, 3, 6):
+            shot(f'05-ch{i}-{k}')
+        time.sleep(7)
+    decoders(name)
 
 
 def tv_channel():
-    """A live channel whose picture stops: find out why."""
+    """Three channels: does the picture really move?"""
     walk('to live', 'down')
-    for name, way in (('HOT cinema', 'left'), ('ערוץ 16', 'left')):
+    for i, (name, way) in enumerate((('HOT cinema', 'left'), ('ערוץ 16', 'left'), ('ספורט 5', 'right'))):
         if not find(name, way, limit=8):
             continue
-        key('ok', gap=6)
-        donation()
-        sh('logcat', '-c')
-        key('ok', gap=12)
-        for k in range(3):
-            frames(f'{name} {k}')
-            why(f'{name} {k}')
-            time.sleep(6)
-        player_log(name)
+        channel(i, name)
+        key('right', gap=0.5)
+        shot(f'06-ch{i}-arrow')
         for _ in range(3):
             key('back', gap=3)
             r = tree()
             if r is not None and any('חיפוש' in label(n) for n in r.iter('node')):
                 break
-        why(f'{name} closed')
+        focus('back')
+
+
+def phone_channel():
+    tap('המשך ללא כניסה')
+    time.sleep(25)
+    for i, name in enumerate(('HOT cinema', 'ערוץ ההומור')):
+        if not tap(name):
+            swipe(540, 1900, 540, 1500)
+            if not tap(name):
+                continue
+        time.sleep(6)
+        donation()
+        channel(i, name)
+        for _ in range(3):
+            sh('shell', 'input', 'keyevent', '4')
+            time.sleep(3)
+            r = tree()
+            if r is not None and any((n.get('text') or '') == 'קטגוריות' or 'קטגוריות' in (n.get('text') or '') for n in r.iter('node')):
+                break
 
 
 def tv_settings():

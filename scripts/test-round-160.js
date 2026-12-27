@@ -281,6 +281,13 @@ const def = x => ({__esModule: true, default: x});
       /card: IS_TV \? \{borderRadius: radius\.card, overflow: 'hidden', paddingBottom: 6\}/.test(cards));
     const zv = fs.readFileSync(path.join(root,
       'android/app/src/main/java/com/zovexapp/player/ZvPlayerView.kt'), 'utf8');
+    ok('ערוץ חי שהתמונה בו נעצרה והקול ממשיך — נפתח מחדש, ואז עובר למפענח תוכנה',
+      /renderedOutputBufferCount/.test(zv) && /val shouldMove = p\.isPlaying && p\.videoFormat != null/.test(zv) &&
+      /if \(!pictureReopened && !softwareHelped\) \{\s*pictureReopened = true/.test(zv) &&
+      /softwareHelped = true\s*switchToSoftwareAvc\(\)/.test(zv));
+    ok('הבדיקה הזו לא נוגעת בסרטים, ונעצרת כשהנגן נסגר',
+      /if \(released \|\| !isLive\) return\s*checkPicture\(\)/.test(zv) &&
+      (zv.match(/removeCallbacks\(pictureWatch\)/g) || []).length === 2);
     ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו',
       /onDetachedFromWindow\(\) \{\s*clearVideoHole\(\)/.test(zv));
     const pip = fs.readFileSync(path.join(root,
