@@ -293,6 +293,38 @@ def tv_live():
     focus('after live')
 
 
+def tv_channel():
+    """A channel that is known to play, watched for two minutes."""
+    walk('to live', 'down')
+    if not find('HOT cinema', 'left', limit=8):
+        return
+    key('ok', gap=6)
+    donation()
+    focus('channel')
+    key('ok', gap=2)
+    watch('05-playing', 10, 30, 40, 40)
+    key('right', gap=0.8)
+    shot('05-after-arrow')
+    key('back', gap=3)
+    shot('06-back')
+    focus('back')
+
+
+def tv_settings():
+    find('חיפוש', 'up', limit=5)
+    for name in ('הגדרות', 'תמיכה'):
+        if find(name, 'right', 'right', 'right', 'left', 'left', 'left', limit=7):
+            key('ok', gap=6)
+            shot(f'02-{len(name)}')
+            texts(name)
+            focus(name)
+            walk(name, 'down', 'down', 'down', 'down')
+            shot(f'03-{len(name)}-moved')
+            key('back', gap=3)
+            focus('back')
+            find('חיפוש', 'up', limit=5)
+
+
 def tv_search():
     walk('up', 'up', 'up', 'up', 'up')
     if find('חיפוש', 'right', 'right', 'left', 'left', 'left', limit=8):
