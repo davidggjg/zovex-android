@@ -3606,6 +3606,11 @@ export default function HomeScreen({navigation, route}) {
                   <Text style={styles.historyEmptyTitle}>עדיין לא צפית בשום דבר</Text>
                   <Text style={styles.historyEmptyDesc}>ההיסטוריה שלך תופיע כאן</Text>
                 </View>
+              ) : cat === 'מועדפים' && !qTokens.length ? (
+                <View style={styles.historyEmpty}>
+                  <Text style={styles.historyEmptyTitle}>עדיין אין לך מועדפים</Text>
+                  <Text style={styles.historyEmptyDesc}>{t('home.favoritesEmpty')}</Text>
+                </View>
               ) : cat === DOWNLOADS_CATEGORY ? (
                 <View style={styles.historyEmpty}>
                   <Text style={styles.historyEmptyTitle}>עדיין לא הורדת שום דבר</Text>
@@ -3629,8 +3634,9 @@ export default function HomeScreen({navigation, route}) {
               ) : (
                 <View style={styles.emptySearchWrap}>
                   <View style={styles.searchRule} />
-                  <Text style={styles.searchEmptyTitle}>לא נמצאו תוצאות</Text>
-                  <Text style={styles.searchEmptyTxt}>נסו מילה אחרת או בדקו את האיות</Text>
+                  {/* כאן אף אחד לא חיפש: זו קטגוריה ריקה. */}
+                  <Text style={styles.searchEmptyTitle}>אין כאן תוכן כרגע</Text>
+                  <Text style={styles.searchEmptyTxt}>בחרו קטגוריה אחרת</Text>
                 </View>
               )
             }

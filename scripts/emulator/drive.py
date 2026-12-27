@@ -123,7 +123,7 @@ def crashes():
         print('   ', mask(l)[:260], flush=True)
 
 
-say('expecting 1.0.164')
+say('expecting 1.0.166')
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
 # 32-bit: the emulator's ARM translator dies (SIGILL) on the 64-bit JS engine.
@@ -487,6 +487,22 @@ def phone_live():
             say('box', label(n), box(n))
     views('playing')
     shot('04-after')
+    # Is "try again" whole every time the error screen comes back?
+    for i in range(14):
+        b = sh('exec-out', 'screencap', '-p', raw=True)
+        try:
+            im = Image.open(io.BytesIO(b)).convert('L')
+        except Exception:
+            continue
+        w, h = im.size
+        # The light button and the lines of text, by brightness of each row.
+        lit = [y for y in range(int(h * .3), int(h * .75), 4)
+               if max(im.crop((int(w * .3), y, int(w * .7), y + 1)).getdata()) > 120]
+        say('error screen', i, 'lit rows', len(lit), 'last', round(lit[-1] / h, 3) if lit else None)
+        time.sleep(2)
+    out = sh('shell', 'dumpsys SurfaceFlinger | grep -i -A3 transparentRegion | head -40')
+    say('regions', str(out)[:1500])
+    shot('04-late')
     key('back', gap=3)
     shot('05-back')
 
@@ -516,4 +532,4 @@ except LeftApp as e:
 finally:
     say('process', alive())
     crashes()
-# walk: 1.0.164
+# walk: 1.0.166

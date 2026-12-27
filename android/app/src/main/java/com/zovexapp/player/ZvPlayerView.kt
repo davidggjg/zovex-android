@@ -1080,14 +1080,16 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
      *  transparent. Android recomputes that area only on a window layout,
      *  and React Native lays its views out without one, so after the
      *  player was replaced by the error screen the old area stayed
-     *  transparent and "try again" was drawn but not shown. */
+     *  transparent and "try again" was drawn but not shown. A slow
+     *  device draws the new screen late, so it is asked for five seconds;
+     *  when nothing changed this is only an empty layout pass. */
     private fun clearVideoHole() {
         val root = rootView ?: return
         val ask = Runnable {
             try { root.parent?.requestTransparentRegion(root) } catch (_: Throwable) {}
         }
         root.post(ask)
-        root.postDelayed(ask, 300)
+        for (wait in longArrayOf(300, 800, 1_500, 3_000, 5_000)) root.postDelayed(ask, wait)
     }
 
     fun release() {

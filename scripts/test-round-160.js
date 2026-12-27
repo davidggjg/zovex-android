@@ -295,8 +295,13 @@ const def = x => ({__esModule: true, default: x});
     ok('הבדיקה הזו לא נוגעת בסרטים, ונעצרת כשהנגן נסגר',
       /if \(released \|\| !isLive\) return\s*checkLoading\(\)\s*checkPicture\(\)/.test(zv) &&
       (zv.match(/removeCallbacks\(pictureWatch\)/g) || []).length === 2);
-    ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו',
-      /onDetachedFromWindow\(\) \{\s*clearVideoHole\(\)/.test(zv));
+    ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו גם במכשיר איטי',
+      /onDetachedFromWindow\(\) \{\s*clearVideoHole\(\)/.test(zv) &&
+      /longArrayOf\(300, 800, 1_500, 3_000, 5_000\)\) root\.postDelayed\(ask, wait\)/.test(zv));
+    const hs = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
+    ok('מועדפים ריקים וקטגוריה ריקה לא מציעים לבדוק את האיות',
+      /cat === 'מועדפים' && !qTokens\.length \? \([\s\S]{0,260}home\.favoritesEmpty/.test(hs) &&
+      !/>נסו מילה אחרת או בדקו את האיות</.test(hs));
     const pip = fs.readFileSync(path.join(root,
       'android/app/src/main/java/com/zovexapp/PipModule.kt'), 'utf8');
     ok('באנדרואיד 11 המסך לא עולה אל מתחת לשורת השעון',
