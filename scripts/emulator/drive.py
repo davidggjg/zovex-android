@@ -334,52 +334,65 @@ def phone_home():
         texts(f'side{i}')
 
 
-def phone_movie():
-    swipe(540, 1700, 540, 700)
-    inside()
-    sh('shell', 'input', 'tap', '800', '1300')
-    time.sleep(6)
-    donation()
+def phone_play(tag):
+    """From a details page: play, watch, show the controls, use them, go back."""
     shot('02-details')
     texts('details')
-    if not tap('הפעל'):
-        tap('צפ')
+    tap('הפעל') or tap('צפה')
     time.sleep(6)
     donation()
-    watch('03-player', 6, 10, 15)
+    watch(f'03-{tag}', 6, 10, 15)
     inside()
-    sh('shell', 'input', 'tap', '540', '900')
+    sh('shell', 'input', 'tap', '540', '700')
     time.sleep(0.7)
     shot('04-controls')
     texts('controls')
     key('back', gap=3)
     shot('05-back')
-    key('back', gap=3)
-    shot('06-back')
+    texts('back')
+
+
+def phone_movie():
+    # The search screen: a film by name, so the route never lands on a channel.
+    tap('חיפוש')
+    time.sleep(4)
+    if not tap('חייל הצללים'):
+        inside()
+        sh('shell', 'input', 'tap', '200', '800')
+    time.sleep(6)
+    donation()
+    phone_play('player')
 
 
 def phone_live():
-    tap('שידורים') or tap('לייב') or tap('שידור')
+    tap('קטגוריות')
+    time.sleep(3)
+    shot('01-categories')
+    texts('categories')
+    tap('שידורים חיים')
     time.sleep(6)
-    shot('02-live')
+    shot('01-live')
     texts('live')
-    inside()
-    sh('shell', 'input', 'tap', '800', '1100')
+    tap('LIVE')
     time.sleep(6)
     donation()
-    shot('03-channel')
-    texts('channel')
-    watch('04-playing', 5, 25, 30, 30)
-    key('back', gap=3)
-    shot('05-back')
+    phone_play('playing')
 
 
 def phone_tabs():
-    for i, name in enumerate(('חיפוש', 'הורדות', 'תמיכה', 'פרופיל', 'הגדרות', 'בית')):
+    tap('חיפוש')
+    time.sleep(4)
+    shot('02-search')
+    tap('✕')
+    time.sleep(2)
+    # The profile tab opens Google's page when signed out, so it is last.
+    for i, name in enumerate(('מועדפים', 'תמיכה', 'בית', 'קטגוריות')):
         if tap(name):
             time.sleep(4)
-            shot(f'02-tab{i}')
+            shot(f'03-tab{i}')
             texts(name)
+            if name in ('תמיכה', 'קטגוריות'):
+                key('back', gap=3)
 
 
 try:
