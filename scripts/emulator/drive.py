@@ -123,7 +123,6 @@ def crashes():
         print('   ', mask(l)[:260], flush=True)
 
 
-say('expecting 1.0.166')
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
 # 32-bit: the emulator's ARM translator dies (SIGILL) on the 64-bit JS engine.
@@ -523,6 +522,91 @@ def phone_tabs():
                 key('back', gap=3)
 
 
+def stays_on(tag, secs=70):
+    """With a 15 s screen timer and nobody touching: does the screen stay on?"""
+    sh('shell', 'settings', 'put', 'system', 'screen_off_timeout', '15000')
+    t = time.time()
+    seen = []
+    while time.time() - t < secs:
+        time.sleep(5)
+        p = sh('shell', 'dumpsys power | grep -E "mWakefulness=|policy="')
+        wake = re.search(r'mWakefulness=(\w+)', p)
+        light = re.search(r'policy=(\w+)', p)
+        seen.append((wake[1] if wake else '?') + '/' + (light[1] if light else '?'))
+    say('SCREEN', tag, '|', ' '.join(seen))
+    ok = all(x == 'Awake/BRIGHT' for x in seen)
+    say('SCREEN', tag, '=>', 'stayed on' if ok else 'WENT DARK')
+    sh('shell', 'settings', 'put', 'system', 'screen_off_timeout', '1800000')
+    if not ok:
+        sh('shell', 'input', 'keyevent', '224')
+        sh('shell', 'wm', 'dismiss-keyguard')
+        time.sleep(3)
+    return ok
+
+
+def home_again():
+    for _ in range(4):
+        r = tree()
+        if r is not None and any('שידורים חיים' in label(n) for n in r.iter('node')):
+            return
+        key('back', gap=3)
+
+
+def screen_test():
+    sh('shell', 'settings', 'put', 'global', 'stay_on_while_plugged_in', '0')
+    say('SCREEN timer was', sh('shell', 'settings', 'get', 'system', 'screen_off_timeout'))
+    if KIND == 'tv':
+        walk('to card', 'down', 'down')
+        key('ok', gap=7)
+        donation()
+        find('הפעל', 'up', 'left', 'right', 'down')
+        key('ok', gap=6)
+        donation()
+    else:
+        tap('חיפוש')
+        time.sleep(4)
+        inside()
+        sh('shell', 'input', 'tap', '200', '800')
+        time.sleep(6)
+        donation()
+        tap('הפעל') or tap('צפה')
+        time.sleep(6)
+        donation()
+    time.sleep(12)
+    frames('film before')
+    stays_on('film')
+    frames('film after')
+    shot('10-film')
+    home_again()
+    if KIND == 'tv':
+        for _ in range(3):
+            key('up', gap=0.6)
+        key('down', gap=1)
+        if not find('ערוץ 16', 'down', 'left', 'left', 'left', 'right', limit=16):
+            shot('11-lost')
+        key('ok', gap=6)
+        donation()
+        key('ok', gap=12)
+    else:
+        tap('בית')
+        time.sleep(3)
+        tap('ערוץ ההומור') or tap('16')
+        time.sleep(6)
+        donation()
+        tap('צפה בשידור החי')
+        time.sleep(12)
+    frames('live before')
+    stays_on('live')
+    frames('live after')
+    shot('12-live')
+    home_again()
+    # The other way round: with no film playing the timer must work.
+    stays_on('home, nothing playing', 45)
+
+
+tv_screen = phone_screen = screen_test
+
+
 try:
     skip()
     globals()[f'{KIND}_{ROUTE}']()
@@ -532,4 +616,4 @@ except LeftApp as e:
 finally:
     say('process', alive())
     crashes()
-# walk: 1.0.166, all routes
+# walk: screen timer
