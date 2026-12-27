@@ -32,8 +32,10 @@ export default function CastLayer({
       })
       .catch(() => {});
     onCasting && onCasting();
+    // [CAST_LOADS_ONCE] startTime אינו כאן בכוונה: הוא המיקום הנוכחי, וכשהיה
+    // ברשימה כל שינוי שלו טען את הסרט מחדש על הטלוויזיה.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, castUrl, contentType, isLive, startTime]);
+  }, [client, castUrl, contentType, isLive]);
 
   // הכפתור נעלם יחד עם סרגל הבקרה של הנגן, אבל הרכיב עצמו נשאר מורכב:
   // הסרה שלו מה-DOM הייתה מנתקת שידור פעיל בכל פעם שהסרגל נעלם.
