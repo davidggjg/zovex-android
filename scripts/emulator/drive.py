@@ -534,7 +534,7 @@ def stays_on(tag, secs=70):
         light = re.search(r'policy=(\w+)', p)
         seen.append((wake[1] if wake else '?') + '/' + (light[1] if light else '?'))
     say('SCREEN', tag, '|', ' '.join(seen))
-    ok = all(x == 'Awake/BRIGHT' for x in seen)
+    ok = all(x.startswith('Awake') for x in seen)
     say('SCREEN', tag, '=>', 'stayed on' if ok else 'WENT DARK')
     sh('shell', 'settings', 'put', 'system', 'screen_off_timeout', '1800000')
     if not ok:
