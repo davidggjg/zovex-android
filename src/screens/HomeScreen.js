@@ -3721,7 +3721,7 @@ export default function HomeScreen({navigation, route}) {
         onLoginWithGoogle={startSignIn}
       />
 
-      <UpdateDialog />
+      <UpdateDialog active={isFocused && !liveChannel} />
 
       <Modal
         visible={showDonation}

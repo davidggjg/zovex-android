@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p}
-          - {kind: phone, api: 33, target: google_apis, arch: x86_64, profile: pixel_6}
+          - {kind: phone, api: 30, target: google_apis, arch: x86_64, profile: pixel_6}
     steps:
       - uses: actions/checkout@v4
       - name: KVM

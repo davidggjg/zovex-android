@@ -112,7 +112,10 @@ def crashes():
 
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
-say('install', sh('install', '-g', APK, t=240)[-200:])
+got = sh('install', '-g', APK, t=240)
+say('install', got.replace('\n', ' ')[-300:])
+if PKG not in sh('shell', 'pm', 'list', 'packages', PKG):
+    sys.exit('the app was not installed')
 sh('logcat', '-c')
 sh('shell', 'monkey', '-p', PKG, '-c',
    'android.intent.category.LEANBACK_LAUNCHER' if KIND == 'tv' else 'android.intent.category.LAUNCHER', '1')
