@@ -103,7 +103,8 @@ def alive():
 def crashes():
     out = sh('logcat', '-d', '-v', 'brief', t=30)
     keep = [l for l in out.splitlines() if re.search(
-        r'FATAL EXCEPTION|AndroidRuntime|ReactNativeJS|ANR in|SoLoader|UnsatisfiedLink|ZvAuth|zvauth', l)]
+        r'FATAL EXCEPTION|AndroidRuntime|ReactNativeJS|ANR in|ZvAuth|Fatal signal|GoogleSignIn|com\.zovexapp.*Exception', l)]
+    keep = [l for l in keep if not re.search(r'AndroidRuntime\(\s*\d+\): (>>>|Using default|Leaving|Calling|Shutting|VM exit)|KeysetManager', l)]
     say('log lines', len(keep))
     for l in keep[-60:]:
         print('   ', mask(l)[:260], flush=True)
@@ -115,10 +116,90 @@ say('install', sh('install', '-g', APK, t=240)[-200:])
 sh('logcat', '-c')
 sh('shell', 'monkey', '-p', PKG, '-c',
    'android.intent.category.LEANBACK_LAUNCHER' if KIND == 'tv' else 'android.intent.category.LAUNCHER', '1')
-for i, wait in enumerate((6, 10, 15, 20)):
-    time.sleep(wait)
+time.sleep(35)
+say('process', alive())
+shot('00-start')
+
+
+def walk(name, *ks, gap=0.7):
+    """Remote presses with the focused item logged after each one."""
+    for k in ks:
+        key(k, gap=gap)
+        focus(f'{name} {k}')
+
+
+def tv():
+    focus('sign-in')
+    # Google sign-in: what the viewer sees when pressing it.
+    key('ok', gap=9)
+    shot('01-google')
+    texts('google')
+    key('back', gap=3)
+    shot('02-google-back')
+    focus('after google back')
+    r = tree()
+    if r is not None and any('המשך ללא' in (n.get('text') or '') for n in r.iter('node')):
+        walk('sign-in', 'down')
+        key('ok', gap=25)
+    shot('03-home')
+    texts('home')
+    focus('home')
+    walk('home', 'right', 'right', 'down', 'down', 'up', 'up', 'up', 'up')
+    shot('04-home-top')
+    walk('top', 'left', 'left', 'right', 'right')
+    walk('down', 'down', 'down')
+    shot('05-home-rows')
+    walk('menu', 'left', 'left', 'left', 'left')
+    shot('06-menu')
+    walk('menu', 'down', 'down')
+    key('ok', gap=4)
+    shot('07-category')
+    focus('category')
+    walk('category', 'right', 'down')
+    key('ok', gap=6)
+    shot('08-details')
+    texts('details')
+    focus('details')
+    walk('details', 'down', 'down', 'down', 'up', 'up', 'up', 'up')
+    shot('09-details-top')
+    if not tap('הפעל', exact=True):
+        key('ok')
+    for i, w in enumerate((8, 15, 20)):
+        time.sleep(w)
+        shot(f'10-player{i}')
+    texts('player')
+    key('ok', gap=1)
+    shot('11-player-controls')
+    focus('player controls')
+    walk('player', 'right', 'down')
+    key('back', gap=3)
+    shot('12-player-back')
+    key('back', gap=3)
+    shot('13-back')
+    focus('after back')
+
+
+def phone():
+    texts('start')
+    if tap('כניסה עם Google'):
+        time.sleep(9)
+        shot('01-google')
+        texts('google')
+        key('back', gap=3)
+        shot('02-google-back')
+    if tap('המשך ללא כניסה'):
+        time.sleep(25)
+    shot('03-home')
+    texts('home')
+    for i in range(3):
+        sh('shell', 'input', 'swipe', '540', '1700', '540', '600', '400')
+        time.sleep(2)
+        shot(f'04-scroll{i}')
+    texts('scrolled')
+
+
+try:
+    tv() if KIND == 'tv' else phone()
+finally:
     say('process', alive())
-    shot(f'start{i}')
-texts('after start')
-focus('after start')
-crashes()
+    crashes()

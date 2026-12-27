@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p}
-          - {kind: phone, api: 34, target: google_apis, arch: x86_64, profile: pixel_6}
+          - {kind: phone, api: 33, target: google_apis, arch: x86_64, profile: pixel_6}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
@@ -44,5 +44,5 @@ jobs:
           profile: ${{ matrix.profile }}
           ram-size: 4096M
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: python3 -u scripts/emulator/drive.py ${{ matrix.kind }} app.apk
