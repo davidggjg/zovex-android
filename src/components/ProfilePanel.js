@@ -134,10 +134,12 @@ const s = StyleSheet.create(tvStyles({
   body: {padding: 16, paddingBottom: 40, width: '100%', maxWidth: 640, alignSelf: 'center'},
   section: {color: colors.text, fontSize: font.cardTitle + 1, fontWeight: '800',
             textAlign: 'right', marginTop: 24, marginBottom: 11, marginRight: 6},
-  card: {backgroundColor: colors.surface, borderRadius: 26, overflow: 'hidden',
+  // בטלוויזיה בלי חיתוך: מסגרת הסימון גדלה מעט מעבר לשורה, והצדדים שלה נחתכו.
+  card: {backgroundColor: colors.surface, borderRadius: 26,
+         overflow: IS_TV ? 'visible' : 'hidden',
          borderWidth: 1, borderColor: colors.hairline},
 
-  userCard: {alignItems: 'center', paddingTop: 26, paddingBottom: 22, paddingHorizontal: 18},
+  userCard: {overflow: 'hidden', alignItems: 'center', paddingTop: 26, paddingBottom: 22, paddingHorizontal: 18},
   userGlow: {position: 'absolute', top: -150, left: '8%', width: '84%', height: 300,
              tintColor: colors.auroraRed, opacity: 0.42},
   userFlare: {position: 'absolute', top: 0, left: '30%', width: '40%', height: 3},

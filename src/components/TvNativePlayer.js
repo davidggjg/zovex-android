@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {View, StyleSheet, ActivityIndicator, Image, Text} from 'react-native';
+import {View, StyleSheet, ActivityIndicator, Image, Text, DeviceEventEmitter} from 'react-native';
 import {ts, tvStyles} from '../theme/tvScale';
 import {BACK10, FWD10} from './playerIcons';
 import Video from './ZvVideo';
@@ -27,6 +27,8 @@ const fmt = s => {
   const pad = n => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
+
+const ARROWS = ['up', 'down', 'left', 'right', 'info', 'menu'];
 
 export default function TvNativePlayer({
   src,
@@ -101,6 +103,18 @@ export default function TvNativePlayer({
     return () => { if (hideTimer.current) clearTimeout(hideTimer.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused]);
+
+  // [LIVE_ARROW_SHOWS_CONTROLS] בערוץ חי יש כפתור אחד בלבד, ולכן חץ לא
+  // מזיז focus ולא קרה כלום: הכפתורים נעלמו אחרי ארבע שניות ורק אישור
+  // החזיר אותם. ‎select‎ בכוונה לא כאן — אישור מטופל ב-‎act‎.
+  const pokeRef = useRef(poke);
+  pokeRef.current = poke;
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('onHWKeyEvent', e => {
+      if (e && ARROWS.includes(e.eventType)) pokeRef.current();
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!debug) return undefined;

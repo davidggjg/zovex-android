@@ -53,6 +53,11 @@ const RN = {
   Platform: {OS: 'android'}, Linking: {openURL: async () => {}},
   Alert: {alert: (...a) => alerts.push(a)},
   NativeModules: {}, NativeEventEmitter: class {},
+  DeviceEventEmitter: {
+    on: new Set(),
+    addListener(n, f) { const o = {n, f}; this.on.add(o); return {remove: () => this.on.delete(o)}; },
+    emit(n, e) { for (const o of [...this.on]) if (o.n === n) o.f(e); },
+  },
 };
 function load(file, mocks, globals = {}) {
   const src = fs.readFileSync(path.join(root, file), 'utf8');
@@ -128,7 +133,17 @@ const def = x => ({__esModule: true, default: x});
     await act(async () => { video().props.onProgress({currentTime: 74, seekableDuration: 371}); });
     ok('סרט שעוד מומר מוצג ונשמר עם האורך האמיתי',
       JSON.stringify(r.toJSON()).includes('1:14 / 1:40:00') && sent2 === 6000);
-    r.unmount();
+    await act(async () => { r.update(React.createElement(P, {src: 'https://x/live.m3u8', isLive: true})); });
+    await act(async () => { video().props.onLoad({duration: 0, isLive: true}); await go(4500); });
+    const gone = hidden();
+    await act(async () => { RN.DeviceEventEmitter.emit('onHWKeyEvent', {eventType: 'right'}); });
+    ok('בערוץ חי, שיש בו כפתור אחד, כל חץ מחזיר אותו', foc().length === 1 && gone && !hidden());
+    await act(async () => { await go(4500); });
+    await act(async () => { RN.DeviceEventEmitter.emit('onHWKeyEvent', {eventType: 'select'}); });
+    await act(async () => { foc()[0].props.onPress(); });
+    ok('ואישור ראשון עדיין רק מציג, בלי לעצור', !hidden() && video().props.paused === false);
+    await act(async () => { r.unmount(); });
+    ok('ביציאה מהנגן ההאזנה לשלט נסגרת', RN.DeviceEventEmitter.on.size === 0);
   }
 
   console.log('\n2. רשת שנתקעה');
@@ -254,6 +269,13 @@ const def = x => ({__esModule: true, default: x});
       'android/app/src/main/java/com/zovexapp/TvFocusableViewManager.kt'), 'utf8');
     ok('פינות עגולות וקו מתאר מגיעים לרכיב', /class TvFocusableViewManager : ReactViewManager\(\)/.test(kt));
     ok('גלילה שמשאירה את המסגרת שלמה', /if \(gainFocus\) post \{ revealWithMargin\(\) \}/.test(kt));
+    const prof = fs.readFileSync(path.join(root, 'src/components/ProfilePanel.js'), 'utf8');
+    ok('פרופיל: מסגרת הסימון לא נחתכת בטלוויזיה',
+      /overflow: IS_TV \? 'visible' : 'hidden'/.test(prof));
+    const set = fs.readFileSync(path.join(root, 'src/screens/SettingsScreen.js'), 'utf8');
+    ok('הגדרות: בעברית השם מימין, ומסגרת הסימון לא נחתכת בטלוויזיה',
+      /const row = \[s\.row, he && s\.rowHe\]/.test(set) && !/style=\{s\.row\}/.test(set) &&
+      /overflow: IS_TV \? 'visible' : 'hidden'/.test(set));
     const cards = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
     ok('בטלוויזיה המסגרת לא חותכת את השנה בכרטיס',
       /card: IS_TV \? \{borderRadius: radius\.card, overflow: 'hidden', paddingBottom: 6\}/.test(cards));

@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {View, Text, TouchableOpacity, StyleSheet, ScrollView, StatusBar, NativeModules} from 'react-native';
 import {tvStyles} from '../theme/tvScale';
-import {LANGS, getLanguage, setLanguage, t} from '../i18n';
+import {LANGS, getLanguage, setLanguage, isRTL, t} from '../i18n';
 import TvFocusable from '../components/TvFocusable';
 import {rtl} from '../utils/rtl';
 import {colors, BTN_R} from '../theme/tokens';
@@ -50,6 +50,12 @@ export default function SettingsScreen({navigation}) {
     setLang(code);
   };
 
+  // הפריסה נעולה על שמאל-לימין, ולכן בעברית השורה מתהפכת כאן: השם מימין,
+  // הסימון משמאל. נקרא בזמן הציור כדי שהחלפת שפה תיכנס לתוקף מיד.
+  const he = isRTL();
+  const row = [s.row, he && s.rowHe];
+  const btn = [s.freeBtn, he && s.freeBtnHe];
+
   return (
     <View style={s.wrap}>
       <AuroraBackdrop height={320} />
@@ -70,7 +76,7 @@ export default function SettingsScreen({navigation}) {
               שפה ולא לצאת. hasFocus על הראשון מציב את השלט בתוך הרשימה
               ברגע שהמסך נפתח. */}
           {Object.keys(LANGS).map((code, i) => (
-            <TvFocusable key={code} hasFocus={i === 0} style={s.row}
+            <TvFocusable key={code} hasFocus={i === 0} style={row}
               onPress={() => pick(code)}>
               <Text style={[s.rowTxt, code === lang && s.rowTxtSel]}>{LANGS[code]}</Text>
               <Text style={s.check}>{code === lang ? '✓' : ''}</Text>
@@ -81,7 +87,7 @@ export default function SettingsScreen({navigation}) {
 
         <Text style={s.section}>{t('settings.about')}</Text>
         <View style={s.card}>
-          <View style={s.row}>
+          <View style={row}>
             <Text style={s.rowTxt}>ZOVEX</Text>
             <Text style={s.dim}>{t('settings.version', {v: APP_VERSION})}</Text>
           </View>
@@ -93,7 +99,7 @@ export default function SettingsScreen({navigation}) {
             <Text style={s.freeTtl}>{rtl(t('free.title'))}</Text>
             <Text style={s.freeTxt}>{t('free.body')}</Text>
             <Text style={s.freeTxt}>{t('free.paid')}</Text>
-            <TvFocusable style={s.freeBtn}
+            <TvFocusable style={btn}
               onPress={() => navigation.navigate('Home', {openSupport: true})}>
               <MetalFill /><Text style={s.freeBtnTxt}>{t('free.cta')}</Text>
             </TvFocusable>
@@ -116,7 +122,7 @@ export default function SettingsScreen({navigation}) {
                   : 'לא הצלחנו להתחבר לשרת. בדוק את החיבור לאינטרנט ונסה שוב.'}
               </Text>
               {!zv.blocked && (
-                <TvFocusable style={s.freeBtn}
+                <TvFocusable style={btn}
                   onPress={() => { setZv(null); ZvAuth?.handshake?.().finally?.(refreshZv) || refreshZv(); }}>
                   <MetalFill /><Text style={s.freeBtnTxt}>נסה שוב</Text>
                 </TvFocusable>
@@ -147,7 +153,7 @@ export default function SettingsScreen({navigation}) {
             <Text style={s.section}>דוח קריסה אחרון</Text>
             <View style={s.card}>
               <Text style={s.crashTxt} selectable>{crash}</Text>
-              <TvFocusable style={s.freeBtn}
+              <TvFocusable style={btn}
                 onPress={() => {
                   CrashLog?.clearLastCrash?.().catch(() => {});
                   setCrash('');
@@ -165,7 +171,7 @@ export default function SettingsScreen({navigation}) {
             החלונית כבר קיימת בנגן; עד עכשיו היא פשוט לא נדלקה בטלפון. */}
         <Text style={s.section}>אבחון הנגן</Text>
         <View style={s.card}>
-          <TvFocusable style={s.row}
+          <TvFocusable style={row}
             onPress={() => { const v = !diag; setDiag(v); setPlayerDiag(v); }}>
             <Text style={[s.rowTxt, diag && s.rowTxtSel]}>
               הצג פרטי אבחון על הסרט
@@ -189,7 +195,7 @@ export default function SettingsScreen({navigation}) {
             <Text style={s.section}>גודל התמונה בנגן</Text>
             <View style={s.card}>
               {PICTURE_SIZES.map(v => (
-                <TvFocusable key={String(v)} style={s.row}
+                <TvFocusable key={String(v)} style={row}
                   onPress={() => { setPic(v); setPictureSize(v); }}>
                   <Text style={[s.rowTxt, v === pic && s.rowTxtSel]}>
                     {PICTURE_LABEL[v]}
@@ -216,11 +222,11 @@ export default function SettingsScreen({navigation}) {
           <>
             <Text style={s.section}>תצוגה</Text>
             <View style={s.card}>
-              <View style={s.row}>
+              <View style={row}>
                 <Text style={s.rowTxt}>גודל מסך</Text>
                 <Text style={s.dim}>{TV_W}×{TV_H} dp</Text>
               </View>
-              <View style={s.row}>
+              <View style={row}>
                 <Text style={s.rowTxt}>מקדם התאמה</Text>
                 <Text style={s.dim}>×{TV_SCALE.toFixed(2)}</Text>
               </View>
@@ -252,10 +258,13 @@ const s = StyleSheet.create(tvStyles({
   body: {padding: 16, paddingBottom: 40},
   section: {color: colors.textSecondary, fontSize: 13, marginTop: 14, marginBottom: 8,
             marginHorizontal: 4},
-  card: {backgroundColor: colors.surfaceElevated, borderRadius: 26, overflow: 'hidden',
+  // בטלוויזיה בלי חיתוך: מסגרת הסימון גדלה מעט מעבר לשורה, והצדדים שלה נחתכו.
+  card: {backgroundColor: colors.surfaceElevated, borderRadius: 26,
+         overflow: IS_TV ? 'visible' : 'hidden',
          borderWidth: StyleSheet.hairlineWidth, borderColor: colors.glassBorder},
   row: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingVertical: 17, paddingHorizontal: 20},
+  rowHe: {flexDirection: 'row-reverse'},
   rowTxt: {color: colors.text, fontSize: 16},
   rowTxtSel: {color: colors.primaryHi, fontWeight: '700'},
   check: {color: colors.primaryHi, fontSize: 16, fontWeight: '700'},
@@ -268,5 +277,6 @@ const s = StyleSheet.create(tvStyles({
   freeTxt: {color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 4},
   freeBtn: {alignSelf: 'flex-start', marginTop: 8, paddingVertical: 11,
             paddingHorizontal: 20, borderRadius: BTN_R, overflow: 'hidden', backgroundColor: colors.silver},
+  freeBtnHe: {alignSelf: 'flex-end'},
   freeBtnTxt: {color: colors.ink, fontSize: 13, fontWeight: '700'},
 }));
