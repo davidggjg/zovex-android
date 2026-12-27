@@ -123,11 +123,13 @@ def crashes():
         print('   ', mask(l)[:260], flush=True)
 
 
+say('expecting 1.0.160')
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
 # 32-bit: the emulator's ARM translator dies (SIGILL) on the 64-bit JS engine.
 got = sh('install', '-g', '--abi', 'armeabi-v7a', APK, t=240)
 say('install', got.replace('\n', ' ')[-300:])
+say('version', sh('shell', f'dumpsys package {PKG} | grep -m2 version'))
 if PKG not in sh('shell', 'pm', 'list', 'packages', PKG):
     sys.exit('the app was not installed')
 sh('logcat', '-c')
