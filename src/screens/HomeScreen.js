@@ -1239,9 +1239,11 @@ const fbStyles = StyleSheet.create(tvStyles({
     backgroundColor: 'rgba(224,16,25,0.09)',
     borderWidth: 1, borderColor: 'rgba(224,16,25,0.32)', borderRadius: 22,
     marginHorizontal: IS_TV ? OVERSCAN_X : 14, marginTop: 8, marginBottom: 10,
-    paddingHorizontal: 12, paddingVertical: 8,
+    paddingHorizontal: IS_TV ? 6 : 12, paddingVertical: IS_TV ? 4 : 8,
   },
-  main: {flex: 1, paddingVertical: 2, paddingHorizontal: 4},
+  // בטלוויזיה הריווח בפנים: מסגרת הסימון ישבה על האותיות. גובה הפס זהה.
+  main: {flex: 1, paddingVertical: IS_TV ? 6 : 2, paddingHorizontal: IS_TV ? 10 : 4,
+         borderRadius: IS_TV ? 14 : 0},
   txt: {color: colors.text, fontSize: 12, lineHeight: 17},
   strong: {color: colors.primaryHi, fontWeight: '900'},
   cta: {color: colors.text, fontWeight: '800', textDecorationLine: 'underline'},
