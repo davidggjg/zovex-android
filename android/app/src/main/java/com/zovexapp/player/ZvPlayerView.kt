@@ -129,6 +129,11 @@ import kotlin.math.max
  *    A channel that played and then only loads (6s with data waiting,
  *    20s without) is reopened too. Three times without a good minute
  *    in between is an error, so JS can try the next source.
+ *  - [WHOLE_PICTURES] (1.0.164) FLAG_DETECT_ACCESS_UNITS also cut the
+ *    channels that do carry delimiters: half of what the decoder got
+ *    held no picture. The repair of [FIELD_CODED_LIVE] now joins those
+ *    pieces on every live channel, playlist or endless TS. With the
+ *    software decoder both fields of a picture also go in together.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -531,7 +536,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 val extractors = DefaultExtractorsFactory()
                     .setTsExtractorFlags(tsFlags)
                     .setTsExtractorTimestampSearchBytes(338_400)
-                ProgressiveMediaSource.Factory(dataSourceFactory(), extractors)
+                val repaired = if (!isLive) extractors
+                    else FieldAwareHlsExtractorFactory.wrap(
+                        extractors, softwareAvc, fieldCodedListener())
+                ProgressiveMediaSource.Factory(dataSourceFactory(), repaired)
                     .setLoadErrorHandlingPolicy(policy)
                     .createMediaSource(item)
             }
@@ -543,8 +551,12 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private fun hlsExtractorFactory(tsFlags: Int): HlsExtractorFactory {
         val stock = DefaultHlsExtractorFactory(tsFlags, true)
         if (!isLive) return stock
+        return FieldAwareHlsExtractorFactory(stock, softwareAvc, fieldCodedListener())
+    }
+
+    private fun fieldCodedListener(): FieldAwareHlsExtractorFactory.Listener {
         val gen = generation
-        return FieldAwareHlsExtractorFactory(stock) {
+        return FieldAwareHlsExtractorFactory.Listener {
             // Loading thread → main thread.
             handler.post {
                 if (!released && gen == generation && !fieldCoded) {

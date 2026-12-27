@@ -33,9 +33,17 @@ t('רק שידור חי עובר דרך העטיפה', /if \(!isLive\) return st
 t('העטיפה יושבת על המפעל הרגיל עם אותם דגלים',
   /val stock = DefaultHlsExtractorFactory\(tsFlags, true\)/.test(kt)
   && /setExtractorFactory\(hlsExtractorFactory\(tsFlags\)\)/.test(kt));
-t('וידאו רגיל יוצא מהבדיקה מיד', /sps\.frameMbsOnlyFlag\) \{\s*stopInspecting\(\)/.test(jv));
-t('בלי זיהוי חיובי הקריאה מועברת כמו שהיא',
-  /if \(!fieldCoded \|\| cryptoData != null\)[\s\S]{0,220}delegate\.sampleMetadata\(timeUs, flags, size, offset, cryptoData\)/.test(jv));
+t('[WHOLE_PICTURES] חתיכה בלי תמונה מחכה לתמונה שאחריה, בכל ערוץ',
+  /if \(slice == null\) \{[\s\S]{0,260}pendingFlags \|= flags;\s*return;/.test(jv)
+  && !/!fieldCoded \|\| cryptoData/.test(jv));
+t('[WHOLE_PICTURES] גם ערוץ שהוא קובץ TS אחד מתמשך, ורק בשידור חי',
+  /if \(!isLive\) extractors\s*else FieldAwareHlsExtractorFactory\.wrap\(/.test(kt)
+  && /ProgressiveMediaSource\.Factory\(dataSourceFactory\(\), repaired\)/.test(kt));
+t('[WHOLE_PICTURES] שני חצאי תמונה מתחברים רק במפענח התוכנה',
+  /FieldAwareHlsExtractorFactory\(stock, softwareAvc, /.test(kt)
+  && /slice\.bottom != half\.bottom\s*&& slice\.frameNum == half\.frameNum/.test(jv));
+t('וידאו שאינו H.264 מועבר כמו שהוא',
+  /if \(!inspecting \|\| cryptoData != null\)[\s\S]{0,220}delegate\.sampleMetadata\(timeUs, flags, size, offset, cryptoData\)/.test(jv));
 t('הגדרות הכתוביות מועברות הלאה',
   /delegate\.setSubtitleParserFactory/.test(jv) && /delegate\.getOutputTextFormat/.test(jv));
 t('מפענח תוכנה רק בערוץ כזה, ורק פעם אחת',
