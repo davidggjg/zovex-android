@@ -366,19 +366,36 @@ def phone_movie():
     phone_play('player')
 
 
+def views(tag):
+    """The native view tree of the visible activity, with bounds."""
+    d = sh('shell', 'dumpsys', 'activity', 'top')
+    i = d.rfind('View Hierarchy')
+    for l in d[i:].splitlines()[:140]:
+        print('VIEW', tag, mask(l)[:200], flush=True)
+
+
 def phone_live():
     tap('קטגוריות')
     time.sleep(3)
     shot('01-categories')
-    texts('categories')
     tap('שידורים חיים')
     time.sleep(6)
     shot('01-live')
-    texts('live')
     tap('LIVE')
     time.sleep(6)
     donation()
-    phone_play('playing')
+    shot('02-details')
+    tap('צפה')
+    watch('03-playing', 8, 25, 25)
+    texts('playing')
+    r = tree()
+    for n in (r.iter('node') if r is not None else []):
+        if label(n):
+            say('box', label(n), box(n))
+    views('playing')
+    shot('04-after')
+    key('back', gap=3)
+    shot('05-back')
 
 
 def phone_tabs():
