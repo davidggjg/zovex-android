@@ -123,7 +123,7 @@ def crashes():
         print('   ', mask(l)[:260], flush=True)
 
 
-say('expecting 1.0.163')
+say('expecting 1.0.164')
 say('abis', sh('shell', 'getprop', 'ro.product.cpu.abilist'), '| size', sh('shell', 'wm', 'size'),
     sh('shell', 'wm', 'density'))
 # 32-bit: the emulator's ARM translator dies (SIGILL) on the 64-bit JS engine.
@@ -516,4 +516,4 @@ except LeftApp as e:
 finally:
     say('process', alive())
     crashes()
-# walk: 1.0.163, the TV alone
+# walk: 1.0.164
