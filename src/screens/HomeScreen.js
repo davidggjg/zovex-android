@@ -2996,7 +2996,7 @@ export default function HomeScreen({navigation, route}) {
         <Text style={styles.signInLegal}>
           בכניסה או בהמשך אתה מסכים ל
           <Text style={styles.signInLegalLink}
-                onPress={() => navigation.navigate('Legal', {doc: 'terms'})}> תנאי השימוש </Text>
+                onPress={() => navigation.navigate('Legal', {doc: 'terms'})}>תנאי השימוש</Text>{' '}
           ול
           <Text style={styles.signInLegalLink}
                 onPress={() => navigation.navigate('Legal', {doc: 'privacy'})}>מדיניות הפרטיות</Text>

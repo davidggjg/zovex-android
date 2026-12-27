@@ -69,6 +69,7 @@ class MainActivity : ReactActivity() {
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                PipModule.stickyOnR(window, false)
                 val ctrl = window.insetsController ?: return
                 ctrl.hide(android.view.WindowInsets.Type.navigationBars())
                 ctrl.systemBarsBehavior =

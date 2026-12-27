@@ -170,6 +170,29 @@ class PipModule(private val reactContext: ReactApplicationContext) :
         // (rotation, fold/unfold, split-screen, large-screen size-class
         // changes) — those events don't always trigger onWindowFocusChanged,
         // which is what used to leave the navigation bar visible again.
+        /** [FIRST_TOUCH_SWALLOWED] אנדרואיד 11 בלבד.
+         *
+         *  שם ‎systemBarsBehavior‎ לבדו לא נשמר על החלון, והמערכת חוזרת
+         *  לברירת המחדל שלה: "נגיעה מחזירה את הסרגל". היא שמה שכבה נסתרת
+         *  על כל המסך (‎nav_input_consumer‎) שבולעת את הנגיעה הראשונה —
+         *  הכפתור לא מגיב, הסרגל קופץ והמסך זז. נמדד באמולטור API 30:
+         *  שתיים-שלוש לחיצות עד ש"המשך ללא כניסה" הגיב.
+         *
+         *  הדגלים הישנים אומרים למערכת את אותו דבר בדרך שהיא כן שומרת. */
+        @Suppress("DEPRECATION")
+        fun stickyOnR(window: android.view.Window, full: Boolean) {
+            if (Build.VERSION.SDK_INT != Build.VERSION_CODES.R) return
+            var f = (View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            if (full) f = f or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            if (window.decorView.systemUiVisibility != f) {
+                window.decorView.systemUiVisibility = f
+            }
+        }
+
         fun applyImmersiveMode(activity: Activity, enter: Boolean) {
             try {
                 val window = activity.window
@@ -178,6 +201,7 @@ class PipModule(private val reactContext: ReactApplicationContext) :
                 // OEM skins and large-screen taskbars.
                 WindowCompat.setDecorFitsSystemWindows(window, !enter)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    stickyOnR(window, enter)
                     val ctrl = window.insetsController ?: return
                     if (enter) {
                         ctrl.hide(WindowInsets.Type.navigationBars() or WindowInsets.Type.statusBars())
