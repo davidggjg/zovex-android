@@ -108,7 +108,14 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
         translationZ = if (gainFocus) dp(9f) else 0f
         // ההגדלה חייבת לבוא *אחרי* translationZ, אחרת הכרטיס המוגדל נחתך
         // על ידי שכניו במקום לעלות מעליהם.
-        val target = if (gainFocus) FOCUS_SCALE else 1f
+        // [WIDE_BUTTON_FITS] 6% מכרטיס הם כמה פיקסלים, אבל 6% מכפתור ברוחב
+        // המסך הוציאו אותו ואת המסגרת שלו מעבר לקצה. ההגדלה מוגבלת בגודלה.
+        val side = maxOf(width, height).toFloat()
+        val target = when {
+            !gainFocus -> 1f
+            side <= 0f -> FOCUS_SCALE
+            else -> minOf(FOCUS_SCALE, 1f + dp(16f) / side)
+        }
         animate().cancel()
         animate().scaleX(target).scaleY(target).setDuration(130).start()
         if (dimUnfocused) alpha = if (gainFocus) 1f else 0.55f
