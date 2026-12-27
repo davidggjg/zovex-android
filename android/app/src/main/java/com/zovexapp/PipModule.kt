@@ -182,11 +182,13 @@ class PipModule(private val reactContext: ReactApplicationContext) :
         @Suppress("DEPRECATION")
         fun stickyOnR(window: android.view.Window, full: Boolean) {
             if (Build.VERSION.SDK_INT != Build.VERSION_CODES.R) return
-            var f = (View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            // בלי דגלי LAYOUT_* במצב רגיל: כל אחד מהם מבטל את הריווח של
+            // שורת השעון, והמסך כולו עולה אל מתחתיה (נמדד: הלוגו נחתך).
+            var f = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             if (full) f = f or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             if (window.decorView.systemUiVisibility != f) {
                 window.decorView.systemUiVisibility = f

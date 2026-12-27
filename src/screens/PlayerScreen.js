@@ -825,6 +825,7 @@ export default function PlayerScreen({route, navigation}) {
           isLive={isLive}
           startTime={playerStart}
           hold={resumeAsk != null}
+          knownDuration={knownDuration}
           debug={diagOn}
           onProgress={handleProgress}
           onEnd={handleEnd}

@@ -37,6 +37,7 @@ export default function TvNativePlayer({
   onEnd,
   onError,
   onPlayingChange,
+  knownDuration = 0,
   debug = false,
   liveReloadSignal = 0,
 }) {
@@ -130,6 +131,12 @@ export default function TvNativePlayer({
 
   // לחיצה כשהפקדים מוסתרים רק מציגה אותם: אין לעצור סרט בלי לראות על מה
   // עומדים.
+  // [REAL_LENGTH] סרט שהשרת ממיר תוך כדי צפייה מדווח רק את מה שכבר הומר:
+  // נמדד 6:11, אחר כך 8:38, אחר כך 10:58. הפס קפץ אחורה, וההתקדמות נשמרה
+  // מול אורך שגוי — כולל "נצפה עד הסוף" באמצע הסרט. השרת יודע את האורך
+  // האמיתי, ונגן הטלפון כבר השתמש בו.
+  const totalOf = d => (isLive ? d : Math.max(d || 0, knownDuration || 0));
+  const total = totalOf(dur);
   const act = fn => () => { if (shown) fn(); else poke(); };
 
   const seekBy = d => {
@@ -185,7 +192,7 @@ export default function TvNativePlayer({
           if (p.seekableDuration > 0) setDur(p.seekableDuration);
           if (onProgress) {
             onProgress(p.currentTime || 0,
-              p.seekableDuration || p.playableDuration || 0);
+              totalOf(p.seekableDuration || p.playableDuration || 0));
           }
         }}
         onVideoTracks={e => {
@@ -235,7 +242,7 @@ export default function TvNativePlayer({
           {!uiLive && (
             <View style={styles.track}>
               <View style={[styles.fill,
-                {width: `${(dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0) * 100}%`}]} />
+                {width: `${(total > 0 ? Math.max(0, Math.min(1, pos / total)) : 0) * 100}%`}]} />
             </View>
           )}
           <View style={styles.bar}>
@@ -267,7 +274,7 @@ export default function TvNativePlayer({
                 <View style={styles.liveDot} />
                 <Text style={styles.liveTxt}>שידור חי</Text>
               </View>
-            : <Text style={styles.time}>{`${fmt(pos)} / ${fmt(dur)}`}</Text>}
+            : <Text style={styles.time}>{`${fmt(pos)} / ${fmt(total)}`}</Text>}
           </View>
         </View>
       )}

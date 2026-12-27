@@ -927,10 +927,25 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        clearVideoHole()
         super.onDetachedFromWindow()
         if (!playInBackground) {
             player?.playWhenReady = false
         }
+    }
+
+    /** [HOLE_AFTER_VIDEO] A SurfaceView makes its area of the window
+     *  transparent. Android recomputes that area only on a window layout,
+     *  and React Native lays its views out without one, so after the
+     *  player was replaced by the error screen the old area stayed
+     *  transparent and "try again" was drawn but not shown. */
+    private fun clearVideoHole() {
+        val root = rootView ?: return
+        val ask = Runnable {
+            try { root.parent?.requestTransparentRegion(root) } catch (_: Throwable) {}
+        }
+        root.post(ask)
+        root.postDelayed(ask, 300)
     }
 
     fun release() {

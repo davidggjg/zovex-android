@@ -122,6 +122,12 @@ const def = x => ({__esModule: true, default: x});
     ok('זמן של יותר משעה מוצג כשעות', text.includes('1:06:40'));
     await act(async () => { r.update(React.createElement(P, {src: 'https://x/a.mp4', hold: true})); });
     ok('כששואלים "להמשיך מאיפה שעצרת" הנגן לא חוטף את הסמן', foc()[1].props.focusNow === false);
+    let sent2 = 0;
+    await act(async () => { r.update(React.createElement(P, {
+      src: 'https://x/b.mp4', knownDuration: 6000, onProgress: (_, d) => { sent2 = d; }})); });
+    await act(async () => { video().props.onProgress({currentTime: 74, seekableDuration: 371}); });
+    ok('סרט שעוד מומר מוצג ונשמר עם האורך האמיתי',
+      JSON.stringify(r.toJSON()).includes('1:14 / 1:40:00') && sent2 === 6000);
     r.unmount();
   }
 
@@ -248,6 +254,14 @@ const def = x => ({__esModule: true, default: x});
       'android/app/src/main/java/com/zovexapp/TvFocusableViewManager.kt'), 'utf8');
     ok('פינות עגולות וקו מתאר מגיעים לרכיב', /class TvFocusableViewManager : ReactViewManager\(\)/.test(kt));
     ok('גלילה שמשאירה את המסגרת שלמה', /if \(gainFocus\) post \{ revealWithMargin\(\) \}/.test(kt));
+    const zv = fs.readFileSync(path.join(root,
+      'android/app/src/main/java/com/zovexapp/player/ZvPlayerView.kt'), 'utf8');
+    ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו',
+      /onDetachedFromWindow\(\) \{\s*clearVideoHole\(\)/.test(zv));
+    const pip = fs.readFileSync(path.join(root,
+      'android/app/src/main/java/com/zovexapp/PipModule.kt'), 'utf8');
+    ok('באנדרואיד 11 המסך לא עולה אל מתחת לשורת השעון',
+      /var f = View\.SYSTEM_UI_FLAG_HIDE_NAVIGATION or\s*View\.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\s*if \(full\)/.test(pip));
     const up = fs.readFileSync(path.join(root, 'src/components/UpdateScreen.js'), 'utf8');
     ok('מכשיר בלי מסך הרשאת התקנה ממשיך בעדכון',
       /openInstallSettings\(\)\.catch\(\(\) => \{\s*resumeStart\.current = false;\s*start\(true\);/.test(up));

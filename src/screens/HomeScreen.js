@@ -3464,6 +3464,7 @@ export default function HomeScreen({navigation, route}) {
         data={Array.isArray(searchScreenItems) ? searchScreenItems.filter(item => item && item.id) : []}
         keyExtractor={item => String(item?.id || '')}
         numColumns={NUM_COLS}
+        columnWrapperStyle={IS_TV ? styles.gridRow : undefined}
         contentContainerStyle={styles.grid}
         keyboardShouldPersistTaps="handled"
         renderItem={renderGridItem}
@@ -3586,6 +3587,7 @@ export default function HomeScreen({navigation, route}) {
             data={Array.isArray(items) ? items.filter(item => item && item.id) : []}
             keyExtractor={item => String(item?.id || '')}
             numColumns={NUM_COLS}
+            columnWrapperStyle={IS_TV ? styles.gridRow : undefined}
             contentContainerStyle={styles.grid}
             initialNumToRender={IS_TV ? 12 : 9}
             maxToRenderPerBatch={IS_TV ? 6 : 9}
@@ -4175,6 +4177,9 @@ const styles = StyleSheet.create(tvStyles({
   // הסרגל יושב ב-bottom:56, וגובהו padding 6 + 7 + אייקון 24 + תווית ~16
   // + 7 + 6 ≈ 66. יחד ~122, ועוד אוויר כדי שהשם האחרון לא ייצמד לסרגל.
   // בטלוויזיה אין סרגל (BottomNav הוא ‎!IS_TV‎) ולכן שם לא השתנה כלום.
+  // בטלוויזיה הכרטיס הממוקד גדל, ובלי אוויר השורה הבאה כיסתה את תחתית
+  // המסגרת שלו ואת השנה.
+  gridRow: {marginBottom: 14},
   grid: {paddingHorizontal: 8 + OVERSCAN_X, paddingTop: 4 + OVERSCAN_Y,
          paddingBottom: IS_TV ? 20 + OVERSCAN_Y : BOTTOM_CHROME,
          // רוחב הרצועה הסגורה. ראה TvSidebar.
