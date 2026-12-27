@@ -126,6 +126,9 @@ import kotlin.math.max
  *    nothing, so the picture stayed frozen until the viewer left.
  *    Live only: sound plays, no new frame for 5s → reopen the channel
  *    once, and if it happens again use Android's software decoder.
+ *    A channel that played and then only loads (6s with data waiting,
+ *    20s without) is reopened too. Three times without a good minute
+ *    in between is an error, so JS can try the next source.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -191,12 +194,64 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private var framesSeen = -1
     private var framesMovedAt = 0L
     private var pictureReopened = false
+    private var pictureGaveUp = false
+    private var loadingSince = 0L
+    private var loadingHad = 0L
+    private var goodSince = 0L
+    private var liveReopens = 0
     private val pictureWatch = object : Runnable {
         override fun run() {
             if (released || !isLive) return
+            checkLoading()
             checkPicture()
             handler.postDelayed(this, 1_000)
         }
+    }
+
+    private fun checkLoading() {
+        val p = player ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (p.isPlaying) {
+            if (goodSince == 0L) goodSince = now
+            if (now - goodSince >= GOOD_PLAY_MS) liveReopens = 0
+        } else {
+            goodSince = 0L
+        }
+        // Before the first picture the usual failover decides.
+        val stuck = loadEmitted && p.playWhenReady && pendingRetry == null &&
+            p.playbackState == Player.STATE_BUFFERING
+        if (!stuck) { loadingSince = 0L; return }
+        val buffered = p.totalBufferedDuration
+        if (loadingSince == 0L) { loadingSince = now; loadingHad = buffered; return }
+        // Playback resumes at 5s of data: 8s waiting means the decoder
+        // is stuck. Below that a slow line that still moves is left alone.
+        val hasData = buffered >= STUCK_DATA_MS
+        if (!hasData && buffered > loadingHad + 300) {
+            loadingHad = buffered
+            loadingSince = now
+            return
+        }
+        val limit = if (hasData) STUCK_WITH_DATA_MS else STUCK_WITHOUT_DATA_MS
+        if (now - loadingSince < limit) return
+        loadingSince = 0L
+        reopenLive()
+    }
+
+    private fun reopenLive() {
+        val p = player ?: return
+        val uri = sourceUri ?: return
+        if (liveReopens >= MAX_LIVE_REOPENS) {
+            liveReopens = 0
+            p.stop()
+            emitLiveEnded()
+            return
+        }
+        liveReopens++
+        goodSince = 0L
+        emitNote("הערוץ נתקע, פותח אותו מחדש")
+        p.setMediaSource(buildMediaSource(uri))
+        p.prepare()
+        p.playWhenReady = !pausedProp
     }
 
     private fun checkPicture() {
@@ -218,14 +273,15 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         framesMovedAt = now
         if (!pictureReopened && !softwareHelped) {
             pictureReopened = true
-            emitNote("התמונה נעצרה, פותח את הערוץ מחדש")
-            val uri = sourceUri ?: return
-            p.setMediaSource(buildMediaSource(uri))
-            p.prepare()
-            p.playWhenReady = !pausedProp
+            reopenLive()
         } else if (!softwareAvc && p.videoFormat?.sampleMimeType == MimeTypes.VIDEO_H264) {
             softwareHelped = true
             switchToSoftwareAvc()
+        } else if (!pictureGaveUp) {
+            // Last try. A radio channel with one still picture ends
+            // here too and simply keeps playing.
+            pictureGaveUp = true
+            reopenLive()
         }
     }
 
@@ -540,6 +596,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         handler.removeCallbacks(pictureWatch)
         framesSeen = -1
         pictureReopened = false
+        pictureGaveUp = false
+        loadingSince = 0L
+        goodSince = 0L
+        liveReopens = 0
         fieldCoded = false
         softwareAvc = false
         generation++
@@ -681,13 +741,17 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                 p.playWhenReady = !pausedProp
             }
         } else {
-            val map = Arguments.createMap()
-            val err = Arguments.createMap()
-            err.putInt("errorCode", PlaybackException.ERROR_CODE_UNSPECIFIED)
-        err.putString("errorString", "ERROR_CODE_UNSPECIFIED live stream ended")
-            map.putMap("error", err)
-            emit("topZvError", map)
+            emitLiveEnded()
         }
+    }
+
+    private fun emitLiveEnded() {
+        val map = Arguments.createMap()
+        val err = Arguments.createMap()
+        err.putInt("errorCode", PlaybackException.ERROR_CODE_UNSPECIFIED)
+        err.putString("errorString", "ERROR_CODE_UNSPECIFIED live stream ended")
+        map.putMap("error", err)
+        emit("topZvError", map)
     }
 
     // ── listener ─────────────────────────────────────────────────────
@@ -1025,6 +1089,11 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         const val FIELD_FRAME_WAIT_MS = 6_000L
         const val FIELD_MIN_BUFFER_MS = 4_000L
         const val FROZEN_PICTURE_MS = 5_000L
+        const val STUCK_DATA_MS = 8_000L
+        const val STUCK_WITH_DATA_MS = 6_000L
+        const val STUCK_WITHOUT_DATA_MS = 20_000L
+        const val GOOD_PLAY_MS = 60_000L
+        const val MAX_LIVE_REOPENS = 3
         // This device's decoder froze twice on a channel: the next
         // frozen channel goes straight to the software decoder.
         var softwareHelped = false

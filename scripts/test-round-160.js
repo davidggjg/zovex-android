@@ -285,8 +285,15 @@ const def = x => ({__esModule: true, default: x});
       /renderedOutputBufferCount/.test(zv) && /val shouldMove = p\.isPlaying && p\.videoFormat != null/.test(zv) &&
       /if \(!pictureReopened && !softwareHelped\) \{\s*pictureReopened = true/.test(zv) &&
       /softwareHelped = true\s*switchToSoftwareAvc\(\)/.test(zv));
+    ok('רשת איטית שמתקדמת וערוץ רדיו עם תמונה קבועה לא נפתחים מחדש שוב ושוב',
+      /if \(!hasData && buffered > loadingHad \+ 300\)/.test(zv) &&
+      /else if \(!pictureGaveUp\) \{[\s\S]{0,160}pictureGaveUp = true\s*reopenLive\(\)/.test(zv));
+    ok('ערוץ חי שנתקע בטעינה נפתח מחדש עד 3 פעמים, ואז מוצגת שגיאה ולא גלגל אינסופי',
+      /val stuck = loadEmitted && p\.playWhenReady && pendingRetry == null/.test(zv) &&
+      /if \(liveReopens >= MAX_LIVE_REOPENS\) \{\s*liveReopens = 0\s*p\.stop\(\)\s*emitLiveEnded\(\)/.test(zv) &&
+      /MAX_LIVE_REOPENS = 3/.test(zv));
     ok('הבדיקה הזו לא נוגעת בסרטים, ונעצרת כשהנגן נסגר',
-      /if \(released \|\| !isLive\) return\s*checkPicture\(\)/.test(zv) &&
+      /if \(released \|\| !isLive\) return\s*checkLoading\(\)\s*checkPicture\(\)/.test(zv) &&
       (zv.match(/removeCallbacks\(pictureWatch\)/g) || []).length === 2);
     ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו',
       /onDetachedFromWindow\(\) \{\s*clearVideoHole\(\)/.test(zv));
