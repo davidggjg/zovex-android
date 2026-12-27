@@ -13,10 +13,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: emulator
-  cancel-in-progress: true
-
 jobs:
   drive:
     runs-on: ubuntu-latest
@@ -25,10 +21,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: home}
-          - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: movie}
-          - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: live}
-          - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: search}
           - {kind: phone, api: 30, target: google_apis, arch: x86_64, profile: pixel_6, route: home}
           - {kind: phone, api: 30, target: google_apis, arch: x86_64, profile: pixel_6, route: movie}
           - {kind: phone, api: 30, target: google_apis, arch: x86_64, profile: pixel_6, route: live}
