@@ -827,6 +827,8 @@ export default function PlayerScreen({route, navigation}) {
           hold={resumeAsk != null}
           knownDuration={knownDuration}
           debug={diagOn}
+          initialRate={sessionRateRef.current}
+          onRateChange={r => { sessionRateRef.current = r; }}
           onProgress={handleProgress}
           onEnd={handleEnd}
           onError={handleError}

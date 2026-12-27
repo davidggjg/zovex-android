@@ -105,10 +105,10 @@ const def = x => ({__esModule: true, default: x});
     const hidden = () => JSON.stringify(foc()[0].parent.parent.parent.props.style || '').includes('"opacity":0')
       || r.root.findAllByType('View').some(v => JSON.stringify(v.props.style || '').includes('"opacity":0'));
     await act(async () => { video().props.onLoad({duration: 4000}); await go(100); });
-    ok('בפתיחה הפקדים מוצגים, והסמן על עצור/נגן', foc().length === 3 && !hidden() && foc()[1].props.focusNow);
+    ok('בפתיחה הפקדים מוצגים, והסמן על עצור/נגן', foc().length === 4 && !hidden() && foc()[1].props.focusNow);
     await act(async () => { await go(4500); });
     ok('אחרי 4 שניות הם מוסתרים', hidden());
-    ok('אבל עדיין מקבלים את השלט', foc().length === 3);
+    ok('אבל עדיין מקבלים את השלט', foc().length === 4);
     await act(async () => { foc()[1].props.onPress(); });
     ok('אישור ראשון מציג אותם ולא עוצר את הסרט', !hidden() && video().props.paused === false);
     await act(async () => { foc()[1].props.onPress(); });
@@ -118,6 +118,30 @@ const def = x => ({__esModule: true, default: x});
     ok('חץ מחזיר את הפקדים', !hidden());
     await act(async () => { foc()[2].props.onPress(); });
     ok('קדימה 10 שניות', sent.pop() === 10);
+    // [TV_SPEED]
+    const seeks = sent.length;
+    const label = () => foc()[3].findByType('Text').props.children;
+    const seen = [[label(), video().props.rate]];
+    for (let i = 0; i < 3; i++) {
+      await act(async () => { foc()[3].props.onPress(); });
+      seen.push([label(), video().props.rate]);
+    }
+    ok('כפתור המהירות: 1x, 1.5x, 2x, וחזרה', JSON.stringify(seen) ===
+      JSON.stringify([['1x', 1], ['1.5x', 1.5], ['2x', 2], ['1x', 1]]));
+    ok('החלפת מהירות לא קופצת ולא עוצרת', sent.length === seeks && video().props.paused === false);
+    await act(async () => { await go(4500); });
+    await act(async () => { foc()[3].props.onPress(); });
+    ok('כשהכפתורים מוסתרים, אישור רק מציג אותם', !hidden() && video().props.rate === 1);
+    await act(async () => { foc()[3].props.onPress(); });
+    let kept = 0;
+    await act(async () => { r.update(React.createElement(P, {
+      src: 'https://x/a.mp4', onRateChange: x => { kept = x; }})); });
+    await act(async () => { foc()[3].props.onPress(); });
+    ok('הבחירה נמסרת למסך, בשביל הפרק הבא', kept === 2 && video().props.rate === 2);
+    let r2;
+    await act(async () => { r2 = TR.create(React.createElement(P, {src: 'https://x/n.mp4', initialRate: kept})); });
+    ok('והפרק הבא נפתח באותה מהירות', r2.root.findByType('Video').props.rate === 2);
+    await act(async () => { r2.unmount(); });
     await act(async () => { video().props.onBuffer({isBuffering: true}); await go(300); });
     const spins = () => r.root.findAllByType('Spin').length;
     const early = spins();
@@ -138,6 +162,7 @@ const def = x => ({__esModule: true, default: x});
     const gone = hidden();
     await act(async () => { RN.DeviceEventEmitter.emit('onHWKeyEvent', {eventType: 'right'}); });
     ok('בערוץ חי, שיש בו כפתור אחד, כל חץ מחזיר אותו', foc().length === 1 && gone && !hidden());
+    ok('ובשידור חי אין כפתור מהירות, והמהירות רגילה', video().props.rate === 1);
     await act(async () => { await go(4500); });
     await act(async () => { RN.DeviceEventEmitter.emit('onHWKeyEvent', {eventType: 'select'}); });
     await act(async () => { foc()[0].props.onPress(); });

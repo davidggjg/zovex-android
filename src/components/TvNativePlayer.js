@@ -28,6 +28,9 @@ const fmt = s => {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
 
+// [TV_SPEED] לחיצה על אישור עוברת למהירות הבאה, ומהאחרונה חוזרת לרגילה.
+const RATES = [1, 1.5, 2];
+
 const ARROWS = ['up', 'down', 'left', 'right', 'info', 'menu'];
 
 export default function TvNativePlayer({
@@ -42,6 +45,8 @@ export default function TvNativePlayer({
   knownDuration = 0,
   debug = false,
   liveReloadSignal = 0,
+  initialRate = 1,
+  onRateChange,
 }) {
   const ref = useRef(null);
   const [ready, setReady] = useState(false);
@@ -76,6 +81,15 @@ export default function TvNativePlayer({
   const hideTimer = useRef(null);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
+
+  // הבחירה נשמרת במסך הנגן, כמו בטלפון, ולכן הפרק הבא ממשיך באותה מהירות.
+  const [rate, setRate] = useState(initialRate || 1);
+  const nextRate = () => {
+    const r = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+    setRate(r);
+    if (onRateChange) onRateChange(r);
+    poke();
+  };
 
   const [pic, setPic] = useState(PICTURE_DEFAULT);
   useEffect(() => {
@@ -175,6 +189,7 @@ export default function TvNativePlayer({
           ? StyleSheet.absoluteFill
           : [StyleSheet.absoluteFill, {transform: [{scale: pic}]}]}
         paused={paused || hold}
+        rate={uiLive ? 1 : rate}
         resizeMode="contain"
         progressUpdateInterval={1000}
         onBuffer={({isBuffering}) => {
@@ -283,6 +298,12 @@ export default function TvNativePlayer({
               <Image source={FWD10} style={styles.skipIcon} resizeMode="contain" />
             </TvFocusable>
           )}
+          {!uiLive && (
+            <TvFocusable style={styles.btn} onPress={act(nextRate)}
+              onFocusChange={f => { if (f) poke(); }}>
+              <Text style={[styles.rateTxt, rate !== 1 && styles.rateTxtOn]}>{`${rate}x`}</Text>
+            </TvFocusable>
+          )}
           {uiLive
             ? <View style={styles.liveTag}>
                 <View style={styles.liveDot} />
@@ -327,6 +348,8 @@ const styles = StyleSheet.create(tvStyles({
     alignItems: 'center', justifyContent: 'center',
   },
   skipIcon: {width: ts(42), height: ts(42)},
+  rateTxt: {color: '#fff', fontSize: 20, fontWeight: '700'},
+  rateTxtOn: {color: '#FF6A6B'},
   playTri: {width: 0, height: 0, marginLeft: 5,
     borderTopWidth: ts(14), borderBottomWidth: ts(14), borderLeftWidth: ts(24),
     borderTopColor: 'transparent', borderBottomColor: 'transparent',

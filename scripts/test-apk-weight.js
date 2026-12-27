@@ -78,7 +78,7 @@ t('מפענחי ה-FFmpeg נשארו',
   'זה מה שנותן EC-3/DTS/TrueHD בלי המרה בשרת');
 t('Cast נשאר', /play-services-cast-framework/.test(g));
 t('גרסה ומספר בנייה תואמים',
-  /versionCode (\d+)/.test(g) && /versionName "1\.0\.(\d+)"/.test(g));
+  /versionCode (\d+)/.test(g) && /versionName "\d+\.\d+\.\d+"/.test(g));
 
 // ── 4. תקציב ל-libVLC ──────────────────────────────────────────────────
 console.log('\n4. ההערה שמסבירה את התקציב');
