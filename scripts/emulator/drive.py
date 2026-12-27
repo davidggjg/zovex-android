@@ -170,12 +170,42 @@ def watch(name, *waits):
         shot(f'{name}{i}')
 
 
+def bars(tag):
+    """What the system thinks about the navigation bar."""
+    w = sh('shell', 'dumpsys window windows | grep -A45 "Window{.*com.zovexapp" | '
+                    'grep -iE "behavior|sysui=|pfl=|fitTypes|hasSurface" | head -8')
+    c = sh('shell', 'dumpsys input | grep -iE "nav_input_consumer" | head -2')
+    say(tag, '| bars:', re.sub(r'\s+', ' ', w)[:500], '| consumer:', c[:160] or 'none')
+
+
+def donation():
+    """The donation window covers the first title; continue past it."""
+    r = tree()
+    if r is None or not any(n.get('text') == 'המשך לצפייה' for n in r.iter('node')):
+        return False
+    say('donation window; focus is on', [label(n) for n in r.iter('node') if n.get('focused') == 'true'])
+    if KIND == 'tv':
+        find('המשך לצפייה', 'down', 'down', 'up', limit=6)
+        key('ok', gap=6)
+    else:
+        tap('המשך לצפייה')
+        time.sleep(6)
+    return True
+
+
 def skip():
     if KIND == 'tv':
         walk('sign-in', 'down')
         key('ok', gap=2)
     else:
-        tap('המשך ללא כניסה')
+        bars('before the first tap')
+        # How many taps it takes is itself a result: it must be one.
+        for i in range(1, 5):
+            if not tap('המשך ללא כניסה'):
+                break
+            time.sleep(3)
+            bars(f'after tap {i}')
+        shot('00-after-taps')
     watch('01-home', 4, 20)
     texts('home')
 
@@ -203,6 +233,7 @@ def tv_home():
 def tv_movie():
     walk('to card', 'down', 'down')
     key('ok', gap=7)
+    donation()
     shot('02-details')
     texts('details')
     focus('details')
@@ -210,14 +241,23 @@ def tv_movie():
     shot('03-details-moved')
     if not find('הפעל', 'up', 'left', 'right', 'down'):
         find('צפ', 'up', 'left', 'right', 'down')
-    key('ok', gap=1)
+    key('ok', gap=6)
+    donation()
     watch('04-player', 6, 10, 15)
     texts('player')
-    key('ok', gap=0.6)
-    shot('05-controls')
-    for k in ('right', 'right', 'down', 'left', 'up'):
+    focus('player, controls hidden')
+    # The controls hide after 4 s. Arrows and OK must bring them back.
+    key('right', gap=0.8)
+    shot('05-after-arrow')
+    focus('after an arrow')
+    time.sleep(6)
+    key('ok', gap=0.8)
+    shot('05-after-ok')
+    focus('after OK')
+    for k in ('right', 'right', 'ok', 'left', 'left', 'ok'):
         key(k)
     shot('06-controls-moved')
+    texts('controls')
     key('back', gap=3)
     shot('07-back')
     focus('after player')
@@ -239,8 +279,13 @@ def tv_live():
     shot('04-channel')
     texts('channel')
     focus('channel')
-    key('ok', gap=1)
+    donation()
+    texts('channel open')
+    focus('channel open')
     watch('05-playing', 8, 25, 30, 30)
+    key('ok', gap=0.8)
+    shot('05-after-ok')
+    focus('live after OK')
     key('back', gap=3)
     shot('06-back')
     focus('after live')
@@ -294,10 +339,13 @@ def phone_movie():
     inside()
     sh('shell', 'input', 'tap', '800', '1300')
     time.sleep(6)
+    donation()
     shot('02-details')
     texts('details')
     if not tap('הפעל'):
         tap('צפ')
+    time.sleep(6)
+    donation()
     watch('03-player', 6, 10, 15)
     inside()
     sh('shell', 'input', 'tap', '540', '900')
@@ -318,6 +366,7 @@ def phone_live():
     inside()
     sh('shell', 'input', 'tap', '800', '1100')
     time.sleep(6)
+    donation()
     shot('03-channel')
     texts('channel')
     watch('04-playing', 5, 25, 30, 30)
