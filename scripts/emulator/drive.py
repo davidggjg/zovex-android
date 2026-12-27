@@ -259,6 +259,7 @@ def tv_movie():
         key(k)
     shot('06-controls-moved')
     texts('controls')
+    tv_speed()
     key('back', gap=3)
     shot('07-back')
     focus('after player')
@@ -522,6 +523,38 @@ def phone_tabs():
                 key('back', gap=3)
 
 
+def clock():
+    """Film position in seconds as the player shows it, and the time it was read."""
+    r = tree()
+    now = float(sh('shell', 'cat /proc/uptime').split()[0])
+    for n in (r.iter('node') if r is not None else []):
+        m = re.match(r'([\d:]+) / [\d:]+$', n.get('text') or '')
+        if m:
+            s = 0
+            for x in m[1].split(':'):
+                s = s * 60 + int(x)
+            return s, now
+    return None
+
+
+def tv_speed():
+    """The speed button: does the film really run faster, from the same place?"""
+    if not find('x', 'right', limit=5):
+        return
+    for want in ('1x', '1.5x', '2x', '1x'):
+        r = tree()
+        on = [label(n) for n in r.iter('node') if n.get('focused') == 'true'] if r is not None else '?'
+        a = clock()
+        shot('09-speed-' + want)
+        time.sleep(14)
+        b = clock()
+        real = round((b[0] - a[0]) / (b[1] - a[1]), 2) if a and b else '?'
+        say('SPEED button', on, 'expected', want, '| film seconds per real second', real, a, b)
+        key('ok', gap=0.7)       # the controls are hidden by now: this only shows them
+        if want != '1x' or on == ['1x']:
+            key('ok', gap=2.5)
+
+
 def stays_on(tag, secs=70):
     """With a 15 s screen timer and nobody touching: does the screen stay on?"""
     sh('shell', 'settings', 'put', 'system', 'screen_off_timeout', '15000')
@@ -616,4 +649,4 @@ except LeftApp as e:
 finally:
     say('process', alive())
     crashes()
-# walk: screen timer
+# walk: 1.1.0, all routes
