@@ -254,6 +254,9 @@ const def = x => ({__esModule: true, default: x});
       'android/app/src/main/java/com/zovexapp/TvFocusableViewManager.kt'), 'utf8');
     ok('פינות עגולות וקו מתאר מגיעים לרכיב', /class TvFocusableViewManager : ReactViewManager\(\)/.test(kt));
     ok('גלילה שמשאירה את המסגרת שלמה', /if \(gainFocus\) post \{ revealWithMargin\(\) \}/.test(kt));
+    const cards = fs.readFileSync(path.join(root, 'src/screens/HomeScreen.js'), 'utf8');
+    ok('בטלוויזיה המסגרת לא חותכת את השנה בכרטיס',
+      /card: IS_TV \? \{borderRadius: radius\.card, overflow: 'hidden', paddingBottom: 6\}/.test(cards));
     const zv = fs.readFileSync(path.join(root,
       'android/app/src/main/java/com/zovexapp/player/ZvPlayerView.kt'), 'utf8');
     ok('אחרי שהנגן יורד, מסך השגיאה נראה כולו',

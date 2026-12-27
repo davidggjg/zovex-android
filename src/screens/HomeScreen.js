@@ -4131,7 +4131,8 @@ const styles = StyleSheet.create(tvStyles({
   // כרטיס שידור חי זוהר באדום (elevation + shadowColor צבעוני, אנדרואיד 9+).
   // בטלוויזיה לא: שם הסימון מצויר בנייטיב והצל רק מכביד.
   cardShadowLive: {},
-  card: IS_TV ? {borderRadius: radius.card, overflow: 'hidden'} : {},
+  // הריווח מלמטה: בלעדיו מסגרת הסימון עברה על שורת השנה וחתכה אותה.
+  card: IS_TV ? {borderRadius: radius.card, overflow: 'hidden', paddingBottom: 6} : {},
   // פס "המשך צפייה" על התמונה (לא מתחתיה) — cardImg כבר חותך
   // (overflow:hidden), אז flush לקצה התחתון נשאר בתוך הרדיוס המעוגל.
   progressTrack: {position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
