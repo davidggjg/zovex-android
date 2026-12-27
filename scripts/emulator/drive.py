@@ -293,21 +293,44 @@ def tv_live():
     focus('after live')
 
 
+def frames(tag):
+    """How many new video frames reached the screen, and the sound state."""
+    names = [l.strip() for l in sh('shell', 'dumpsys SurfaceFlinger --list').splitlines()
+             if 'SurfaceView' in l and PKG in l]
+    out = []
+    for n in names:
+        rows = sh('shell', f"dumpsys SurfaceFlinger --latency '{n}'").splitlines()[1:]
+        t = [int(r.split()[1]) for r in rows if len(r.split()) == 3 and 0 < int(r.split()[1]) < 2 ** 62]
+        if t:
+            out.append((n[-28:], len(t), 'last', round(max(t) / 1e9, 1), 'span', round((max(t) - min(t)) / 1e9, 1)))
+    up = sh('shell', 'cat /proc/uptime').split()[0]
+    snd = sh('shell', f'dumpsys media_session | grep -E "state=PlaybackState" | head -2')
+    say(tag, 'uptime', up, '| frames', out or names or 'no video surface', '|', re.sub(r'\s+', ' ', snd)[:200])
+
+
 def tv_channel():
-    """A channel that is known to play, watched for two minutes."""
+    """Three channels: does the picture really move?"""
     walk('to live', 'down')
-    if not find('HOT cinema', 'left', limit=8):
-        return
-    key('ok', gap=6)
-    donation()
-    focus('channel')
-    key('ok', gap=2)
-    watch('05-playing', 10, 30, 40, 40)
-    key('right', gap=0.8)
-    shot('05-after-arrow')
-    key('back', gap=3)
-    shot('06-back')
-    focus('back')
+    for i, (name, way) in enumerate((('HOT cinema', 'left'), ('ערוץ 16', 'left'), ('ספורט 5', 'right'))):
+        if not find(name, way, limit=8):
+            continue
+        key('ok', gap=6)
+        donation()
+        key('ok', gap=12)
+        for k in range(5):
+            frames(f'{name} {k}')
+            if k in (0, 2, 4):
+                shot(f'05-ch{i}-{k}')
+            time.sleep(9)
+        key('right', gap=0.5)
+        shot(f'06-ch{i}-arrow')
+        texts(name)
+        for _ in range(3):
+            key('back', gap=3)
+            r = tree()
+            if r is not None and any('חיפוש' in label(n) for n in r.iter('node')):
+                break
+        focus('back')
 
 
 def tv_settings():

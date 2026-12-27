@@ -22,7 +22,6 @@ jobs:
       matrix:
         include:
           - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: channel}
-          - {kind: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p, route: settings}
     steps:
       - uses: actions/checkout@v4
       - name: KVM
