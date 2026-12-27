@@ -92,7 +92,7 @@ t('שני הנגנים מחוברים לחילוץ דרך handleEnd משותף',
 console.log('\n2. מצב הניגון מסתנכרן עם המערכת');
 
 t('ההחלטה תועדה', /\[SYSTEM_OWNS_PLAYBACK_TOO\]/.test(np));
-t('יש מאזין לשינוי מצב הניגון', /onPlaybackStateChanged=\{\(\{isPlaying, isSeeking\}\) => \{/.test(np),
+t('יש מאזין לשינוי מצב הניגון', /onPlaybackStateChanged=\{\(\{isPlaying, isSeeking, wantsPlay\}\) => \{/.test(np),
   'זה האירוע היחיד שמדווח מה ExoPlayer באמת עושה, מאיפה שלא תגיע ההוראה');
 t('גרירה לא נחשבת עצירה', /if \(isSeeking \|\| seekingRef\.current\) return;/.test(np));
 t('חזרה לניגון מעדכנת מיד',

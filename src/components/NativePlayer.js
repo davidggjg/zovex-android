@@ -762,14 +762,18 @@ export default function NativePlayer({
         }}
         // [SYSTEM_OWNS_PLAYBACK_TOO] ExoPlayer מדווח מה באמת קורה, גם
         // כשההוראה הגיעה מההתראה, מהאוזניות או מהחלון הצף.
-        onPlaybackStateChanged={({isPlaying, isSeeking}) => {
+        //
+        // [RECONNECT_IS_NOT_A_PAUSE] ‎wantsPlay‎: הנגן ממתין או מתחבר מחדש,
+        // ואיש לא עצר. בלי זה נפילת רשת של רגע נרשמה כהשהיה, והחיבור
+        // החדש חזר מושהה — ערוץ שנתקע אחרי חצי דקה ולא ממשיך לבד.
+        onPlaybackStateChanged={({isPlaying, isSeeking, wantsPlay}) => {
           if (isSeeking || seekingRef.current) return;
           if (pauseCheck.current) { clearTimeout(pauseCheck.current); pauseCheck.current = null; }
           if (isPlaying) {
             if (pausedRef.current) setPaused(false);
             return;
           }
-          if (pausedRef.current) return;
+          if (pausedRef.current || wantsPlay) return;
           pauseCheck.current = setTimeout(() => {
             pauseCheck.current = null;
             if (bufferingRef.current || seekingRef.current) return;

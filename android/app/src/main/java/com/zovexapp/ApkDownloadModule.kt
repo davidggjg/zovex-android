@@ -47,6 +47,8 @@ class ApkDownloadModule(private val ctx: ReactApplicationContext) :
     companion object {
         private const val PREFS = "zovex_apk_dl"
         private const val KEY_ID = "id"
+        /** הורדה שהסתיימה ונמסרה למתקין. נמחקת רק כשמתחילה הורדה חדשה. */
+        private const val KEY_DONE = "done"
         private const val FILE = "zovex-update.apk"
         /** מתחת לזה זה לא APK אלא דף שגיאה שהתחזה להורדה מוצלחת. */
         private const val MIN_SIZE = 1_000_000L
@@ -88,6 +90,11 @@ class ApkDownloadModule(private val ctx: ReactApplicationContext) :
         try {
             if (savedId() >= 0) manager.remove(savedId())
             clearId()
+            val done = prefs.getLong(KEY_DONE, -1L)
+            if (done >= 0) {
+                manager.remove(done)
+                prefs.edit().remove(KEY_DONE).apply()
+            }
             target().delete()
 
             val req = DownloadManager.Request(Uri.parse(url))
@@ -201,15 +208,18 @@ class ApkDownloadModule(private val ctx: ReactApplicationContext) :
     }
 
     /**
-     * אחרי התקנה מוצלחת אין צורך בקובץ של 65MB באחסון. נקרא מה-JS ברגע
-     * שמתקין המערכת נפתח, ולא מחכה לאישור — אם ההתקנה בוטלה, הורדה חדשה
-     * תיקח את מקומו ממילא.
+     * ההורדה הסתיימה והקובץ עובר למתקין: שוכחים את המזהה, כדי שהשאילתה
+     * הבאה לא תדווח שוב "הסתיים" ותפתח את המתקין פעמיים.
+     *
+     * [REMOVE_DELETES_THE_FILE] בלי ‎dm.remove‎. הוא מוחק גם את הקובץ
+     * שירד, ולכן בגרסאות 1.0.105 עד 1.0.158 המתקין קיבל נתיב לקובץ שכבר
+     * לא קיים: "קובץ העדכון לא נמצא". הניקוי נעשה ב-‎start‎ הבא.
      */
     @ReactMethod
     fun clear(promise: Promise) {
         try {
             val id = savedId()
-            if (id >= 0) dm?.remove(id)
+            if (id >= 0) prefs.edit().putLong(KEY_DONE, id).apply()
             clearId()
             promise.resolve(true)
         } catch (e: Exception) {

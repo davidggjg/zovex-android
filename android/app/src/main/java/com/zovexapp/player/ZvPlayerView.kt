@@ -114,6 +114,13 @@ import kotlin.math.max
  *    and is inert on every other channel. If such a channel still has
  *    data but no frame, the hardware decoder cannot do interlaced
  *    video: rebuild once with Android's software H.264 decoder.
+ *  - [SCREEN_STAYS_ON] (1.0.159) The view holds the screen on while
+ *    playback is wanted. react-native-video did this by itself and it
+ *    was lost with the library, so screens dimmed in mid-film.
+ *  - [RECONNECT_IS_NOT_A_PAUSE] (1.0.159) After a dropped connection
+ *    the player is idle until the retry, so isPlaying is false while
+ *    nobody paused. JS took that for a pause and the retry came back
+ *    paused, frozen. Playback state now also says wantsPlay.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -633,6 +640,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+            updateKeepScreenOn()
             val nowBuffering = state == Player.STATE_BUFFERING
             if (nowBuffering != buffering) {
                 buffering = nowBuffering
@@ -658,6 +666,10 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             emitPlaybackState()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            updateKeepScreenOn()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -832,10 +844,23 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         emit("topZvProgress", m)
     }
 
+    // True through buffering and reconnects; false once the viewer or
+    // the system (call, headphones out) paused, or a film has ended.
+    private fun wantsPlay(): Boolean {
+        val p = player ?: return false
+        return p.playWhenReady && (isLive || p.playbackState != Player.STATE_ENDED)
+    }
+
+    // [SCREEN_STAYS_ON]
+    private fun updateKeepScreenOn() {
+        keepScreenOn = !released && wantsPlay()
+    }
+
     private fun emitPlaybackState() {
         val p = player ?: return
         val m = Arguments.createMap()
         m.putBoolean("isPlaying", p.isPlaying)
+        m.putBoolean("wantsPlay", wantsPlay())
         m.putBoolean("isSeeking", seeking)
         emit("topZvPlaybackStateChanged", m)
     }
@@ -910,6 +935,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
 
     fun release() {
         released = true
+        keepScreenOn = false
         generation++
         cancelRetry()
         handler.removeCallbacks(fieldCodedWatch)
