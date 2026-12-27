@@ -310,7 +310,7 @@ def frames(tag):
 
 def decoders(tag):
     out = sh('logcat', '-d', '-v', 'time', t=30).splitlines()
-    keep = [l for l in out if re.search(r'Created component|ExoPlayerImpl', l)]
+    keep = [l for l in out if re.search(r'Created component|ExoPlayerImpl|C2SoftAvc|SoftAvc|CodecException|Exo.*(rror|xception)|MediaCodecRenderer|signalError', l)]
     say(tag, 'decoders\n' + '\n'.join('    ' + l[:150] for l in keep[-14:]))
 
 
@@ -516,4 +516,4 @@ except LeftApp as e:
 finally:
     say('process', alive())
     crashes()
-# walk: 1.0.163
+# walk: 1.0.163, the TV alone
