@@ -44,9 +44,6 @@ import java.util.Map;
  * follow as another. Some decoders stop on such empty input while the sound goes on. Pieces
  * without a slice are therefore joined to the picture that follows, on every H.264 channel. A
  * channel without delimiters has no such pieces and passes through call for call.
- *
- * <p>With {@code joinFields} the two fields of a picture also become one sample. That is only
- * asked for after a decoder stopped on a field-coded channel; others keep one field per sample.
  */
 public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory {
 
@@ -56,19 +53,15 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
   }
 
   private final HlsExtractorFactory delegate;
-  private final boolean joinFields;
   @Nullable private final Listener listener;
 
-  public FieldAwareHlsExtractorFactory(
-      HlsExtractorFactory delegate, boolean joinFields, @Nullable Listener listener) {
+  public FieldAwareHlsExtractorFactory(HlsExtractorFactory delegate, @Nullable Listener listener) {
     this.delegate = delegate;
-    this.joinFields = joinFields;
     this.listener = listener;
   }
 
   /** The same repair for a channel that is one endless TS file instead of a playlist. */
-  public static ExtractorsFactory wrap(
-      ExtractorsFactory delegate, boolean joinFields, @Nullable Listener listener) {
+  public static ExtractorsFactory wrap(ExtractorsFactory delegate, @Nullable Listener listener) {
     return new ExtractorsFactory() {
       @Override
       public Extractor[] createExtractors() {
@@ -83,7 +76,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
       private Extractor[] repair(Extractor[] extractors) {
         for (int i = 0; i < extractors.length; i++) {
           if (extractors[i] instanceof TsExtractor) {
-            extractors[i] = new TsFileExtractor(extractors[i], joinFields, listener);
+            extractors[i] = new TsFileExtractor(extractors[i], listener);
           }
         }
         return extractors;
@@ -93,13 +86,11 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
 
   private static final class TsFileExtractor implements Extractor {
     private final Extractor delegate;
-    private final boolean joinFields;
     @Nullable private final Listener listener;
     @Nullable private Output output;
 
-    TsFileExtractor(Extractor delegate, boolean joinFields, @Nullable Listener listener) {
+    TsFileExtractor(Extractor delegate, @Nullable Listener listener) {
       this.delegate = delegate;
-      this.joinFields = joinFields;
       this.listener = listener;
     }
 
@@ -110,7 +101,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
 
     @Override
     public void init(ExtractorOutput extractorOutput) {
-      output = new Output(extractorOutput, joinFields, listener);
+      output = new Output(extractorOutput, listener);
       delegate.init(output);
     }
 
@@ -157,7 +148,6 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
             responseHeaders,
             sniffingExtractorInput,
             playerId),
-        joinFields,
         listener);
   }
 
@@ -185,19 +175,16 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
 
   private static final class ChunkExtractor implements HlsMediaChunkExtractor {
     private final HlsMediaChunkExtractor delegate;
-    private final boolean joinFields;
     @Nullable private final Listener listener;
 
-    ChunkExtractor(
-        HlsMediaChunkExtractor delegate, boolean joinFields, @Nullable Listener listener) {
+    ChunkExtractor(HlsMediaChunkExtractor delegate, @Nullable Listener listener) {
       this.delegate = delegate;
-      this.joinFields = joinFields;
       this.listener = listener;
     }
 
     @Override
     public void init(ExtractorOutput extractorOutput) {
-      delegate.init(new Output(extractorOutput, joinFields, listener));
+      delegate.init(new Output(extractorOutput, listener));
     }
 
     @Override
@@ -217,7 +204,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
 
     @Override
     public HlsMediaChunkExtractor recreate() {
-      return new ChunkExtractor(delegate.recreate(), joinFields, listener);
+      return new ChunkExtractor(delegate.recreate(), listener);
     }
 
     @Override
@@ -229,13 +216,11 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
   /** Wraps the video track only; audio and metadata outputs are handed over untouched. */
   static final class Output implements ExtractorOutput {
     private final ExtractorOutput delegate;
-    private final boolean joinFields;
     @Nullable private final Listener listener;
     private final Map<Integer, FieldTrackOutput> wrapped = new HashMap<>();
 
-    Output(ExtractorOutput delegate, boolean joinFields, @Nullable Listener listener) {
+    Output(ExtractorOutput delegate, @Nullable Listener listener) {
       this.delegate = delegate;
-      this.joinFields = joinFields;
       this.listener = listener;
     }
 
@@ -253,7 +238,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
       }
       FieldTrackOutput track = wrapped.get(id);
       if (track == null) {
-        track = new FieldTrackOutput(output, joinFields, listener);
+        track = new FieldTrackOutput(output, listener);
         wrapped.put(id, track);
       }
       return track;
@@ -270,25 +255,12 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
     }
   }
 
-  /** The first slice of a picture: where it starts and, for a field, which half it is. */
-  private static final class Slice {
-    final long start;
-    boolean field;
-    boolean bottom;
-    int frameNum;
-
-    Slice(long start) {
-      this.start = start;
-    }
-  }
-
   static final class FieldTrackOutput implements TrackOutput {
 
-    /** Slice header bytes needed to reach the field flags, with room for emulation prevention. */
+    /** Slice header bytes needed to reach field_pic_flag, with room for emulation prevention. */
     private static final int HEADER_BYTES = 24;
 
     private final TrackOutput delegate;
-    private final boolean joinFields;
     @Nullable private final Listener listener;
 
     /** False once the stream is known not to be H.264; nothing is inspected from then on. */
@@ -308,8 +280,8 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
 
     private final byte[] header = new byte[HEADER_BYTES];
 
-    /** Slices whose sample has not been reported yet. */
-    private final ArrayDeque<Slice> slices = new ArrayDeque<>();
+    /** Start positions of slices whose sample has not been reported yet. */
+    private final ArrayDeque<Long> slices = new ArrayDeque<>();
 
     // Leading pieces of a picture (delimiter, SPS, PPS, SEI) waiting for its slice data.
     private boolean pending;
@@ -317,16 +289,8 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
     private long pendingEnd;
     private int pendingFlags;
 
-    // [joinFields] The first half of a picture, waiting for the second.
-    @Nullable private Slice half;
-    private long halfStart;
-    private long halfEnd;
-    private long halfTimeUs;
-    private int halfFlags;
-
-    FieldTrackOutput(TrackOutput delegate, boolean joinFields, @Nullable Listener listener) {
+    FieldTrackOutput(TrackOutput delegate, @Nullable Listener listener) {
       this.delegate = delegate;
-      this.joinFields = joinFields;
       this.listener = listener;
     }
 
@@ -338,7 +302,6 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
       earlySliceLength = 0;
       slices.clear();
       pending = false;
-      half = null;
     }
 
     @Override
@@ -384,8 +347,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
       if (pending && pendingEnd != start) {
         pending = false; // no picture ever came for it
       }
-      Slice slice = takeSlicesBefore(end);
-      if (slice == null) {
+      if (!takeSlicesBefore(end)) {
         if (!pending) {
           pending = true;
           pendingStart = start;
@@ -400,58 +362,20 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
         flags |= pendingFlags;
         pending = false;
       }
-      if (joinFields) {
-        if (half != null
-            && halfEnd == start
-            && slice.field
-            && slice.bottom != half.bottom
-            && slice.frameNum == half.frameNum) {
-          start = halfStart;
-          timeUs = halfTimeUs;
-          flags |= halfFlags;
-          half = null;
-        } else {
-          sendHalf();
-          if (slice.field) {
-            half = slice;
-            halfStart = start;
-            halfEnd = end;
-            halfTimeUs = timeUs;
-            halfFlags = flags;
-            return;
-          }
-        }
-      }
-      send(timeUs, flags, start, end);
+      delegate.sampleMetadata(timeUs, flags, (int) (end - start), offset, /* cryptoData= */ null);
     }
 
-    private void send(long timeUs, int flags, long start, long end) {
-      delegate.sampleMetadata(
-          timeUs, flags, (int) (end - start), (int) (total - end), /* cryptoData= */ null);
-    }
-
-    private void sendHalf() {
-      if (half != null) {
-        half = null;
-        send(halfTimeUs, halfFlags, halfStart, halfEnd);
+    /** Drops the slices that start before {@code end}; returns whether there were any. */
+    private boolean takeSlicesBefore(long end) {
+      boolean any = false;
+      while (!slices.isEmpty() && slices.peekFirst() < end) {
+        slices.removeFirst();
+        any = true;
       }
-    }
-
-    /** Drops the slices that start before {@code end}; returns the first one, if any. */
-    @Nullable
-    private Slice takeSlicesBefore(long end) {
-      Slice first = null;
-      while (!slices.isEmpty() && slices.peekFirst().start < end) {
-        Slice slice = slices.removeFirst();
-        if (first == null) {
-          first = slice;
-        }
-      }
-      return first;
+      return any;
     }
 
     private void stopInspecting() {
-      sendHalf();
       pending = false;
       inspecting = false;
       fieldCoded = false;
@@ -466,7 +390,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
           typeNext = false;
           int type = b & 0x1F;
           if (type == 1 || type == 5) {
-            slices.addLast(new Slice(total + i - 3)); // where its 00 00 01 begins
+            slices.addLast(total + i - 3); // where its 00 00 01 begins
             headerLength = 0;
           }
         } else if (headerLength >= 0) {
@@ -500,11 +424,7 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
     }
 
     private void checkHeader(int length) {
-      Slice slice = slices.peekLast();
-      if (sps == null || slice == null || (fieldCoded && !joinFields)) {
-        return;
-      }
-      if (!readField(header, length, sps, slice) || fieldCoded) {
+      if (fieldCoded || sps == null || !isFieldPicture(header, length, sps)) {
         return;
       }
       fieldCoded = true;
@@ -536,9 +456,8 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
     }
   }
 
-  /** Reads field_pic_flag and what follows it from a slice header (ITU-T H.264, 7.3.3). */
-  private static boolean readField(
-      byte[] header, int length, NalUnitUtil.SpsData sps, Slice slice) {
+  /** Reads field_pic_flag from a slice header (ITU-T H.264, 7.3.3). */
+  static boolean isFieldPicture(byte[] header, int length, NalUnitUtil.SpsData sps) {
     if (sps.frameMbsOnlyFlag) {
       return false;
     }
@@ -549,16 +468,8 @@ public final class FieldAwareHlsExtractorFactory implements HlsExtractorFactory 
     if (sps.separateColorPlaneFlag) {
       bits.read(2);
     }
-    int frameNum = bits.read(sps.frameNumLength);
-    boolean field = bits.read(1) == 1;
-    boolean bottom = field && bits.read(1) == 1;
-    if (!field || bits.overrun) {
-      return false;
-    }
-    slice.field = true;
-    slice.bottom = bottom;
-    slice.frameNum = frameNum;
-    return true;
+    bits.read(sps.frameNumLength);
+    return bits.read(1) == 1 && !bits.overrun;
   }
 
   /** Bit reader that skips emulation prevention bytes and never throws on short input. */

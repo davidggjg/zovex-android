@@ -132,8 +132,11 @@ import kotlin.math.max
  *  - [WHOLE_PICTURES] (1.0.164) FLAG_DETECT_ACCESS_UNITS also cut the
  *    channels that do carry delimiters: half of what the decoder got
  *    held no picture. The repair of [FIELD_CODED_LIVE] now joins those
- *    pieces on every live channel, playlist or endless TS. With the
- *    software decoder both fields of a picture also go in together.
+ *    pieces on every live channel, playlist or endless TS.
+ *  - [DEAD_PICTURE_IS_AN_ERROR] (1.0.165) When reopening and the
+ *    software decoder did not bring the picture back, the viewer was
+ *    left with sound over a frozen picture. Now JS gets an error and
+ *    tries the next source. Radio channels simply keep playing.
  */
 class ZvPlayerView(context: Context) : FrameLayout(context) {
 
@@ -200,6 +203,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private var framesMovedAt = 0L
     private var pictureReopened = false
     private var pictureGaveUp = false
+    private var realVideo = false
     private var loadingSince = 0L
     private var loadingHad = 0L
     private var goodSince = 0L
@@ -265,6 +269,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         val counters = p.videoDecoderCounters
         counters?.ensureUpdated()
         val frames = counters?.renderedOutputBufferCount ?: -1
+        if (fieldCoded || frames >= REAL_VIDEO_FRAMES) realVideo = true
         // Radio channels, a pause, a loading channel and a covered or
         // hidden window all have no new frames for a good reason.
         val shouldMove = p.isPlaying && p.videoFormat != null && pendingRetry == null &&
@@ -287,6 +292,12 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
             // here too and simply keeps playing.
             pictureGaveUp = true
             reopenLive()
+        } else if (realVideo) {
+            // [DEAD_PICTURE_IS_AN_ERROR]
+            pictureGaveUp = false
+            liveReopens = 0
+            p.stop()
+            emitLiveEnded()
         }
     }
 
@@ -538,7 +549,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
                     .setTsExtractorTimestampSearchBytes(338_400)
                 val repaired = if (!isLive) extractors
                     else FieldAwareHlsExtractorFactory.wrap(
-                        extractors, softwareAvc, fieldCodedListener())
+                        extractors, fieldCodedListener())
                 ProgressiveMediaSource.Factory(dataSourceFactory(), repaired)
                     .setLoadErrorHandlingPolicy(policy)
                     .createMediaSource(item)
@@ -551,7 +562,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
     private fun hlsExtractorFactory(tsFlags: Int): HlsExtractorFactory {
         val stock = DefaultHlsExtractorFactory(tsFlags, true)
         if (!isLive) return stock
-        return FieldAwareHlsExtractorFactory(stock, softwareAvc, fieldCodedListener())
+        return FieldAwareHlsExtractorFactory(stock, fieldCodedListener())
     }
 
     private fun fieldCodedListener(): FieldAwareHlsExtractorFactory.Listener {
@@ -609,6 +620,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         framesSeen = -1
         pictureReopened = false
         pictureGaveUp = false
+        realVideo = false
         loadingSince = 0L
         goodSince = 0L
         liveReopens = 0
@@ -1101,6 +1113,7 @@ class ZvPlayerView(context: Context) : FrameLayout(context) {
         const val FIELD_FRAME_WAIT_MS = 6_000L
         const val FIELD_MIN_BUFFER_MS = 4_000L
         const val FROZEN_PICTURE_MS = 5_000L
+        const val REAL_VIDEO_FRAMES = 60
         const val STUCK_DATA_MS = 8_000L
         const val STUCK_WITH_DATA_MS = 6_000L
         const val STUCK_WITHOUT_DATA_MS = 20_000L

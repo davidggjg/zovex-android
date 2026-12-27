@@ -34,14 +34,14 @@ t('העטיפה יושבת על המפעל הרגיל עם אותם דגלים',
   /val stock = DefaultHlsExtractorFactory\(tsFlags, true\)/.test(kt)
   && /setExtractorFactory\(hlsExtractorFactory\(tsFlags\)\)/.test(kt));
 t('[WHOLE_PICTURES] חתיכה בלי תמונה מחכה לתמונה שאחריה, בכל ערוץ',
-  /if \(slice == null\) \{[\s\S]{0,260}pendingFlags \|= flags;\s*return;/.test(jv)
+  /if \(!takeSlicesBefore\(end\)\) \{[\s\S]{0,260}pendingFlags \|= flags;\s*return;/.test(jv)
   && !/!fieldCoded \|\| cryptoData/.test(jv));
 t('[WHOLE_PICTURES] גם ערוץ שהוא קובץ TS אחד מתמשך, ורק בשידור חי',
   /if \(!isLive\) extractors\s*else FieldAwareHlsExtractorFactory\.wrap\(/.test(kt)
   && /ProgressiveMediaSource\.Factory\(dataSourceFactory\(\), repaired\)/.test(kt));
-t('[WHOLE_PICTURES] שני חצאי תמונה מתחברים רק במפענח התוכנה',
-  /FieldAwareHlsExtractorFactory\(stock, softwareAvc, /.test(kt)
-  && /slice\.bottom != half\.bottom\s*&& slice\.frameNum == half\.frameNum/.test(jv));
+t('[DEAD_PICTURE_IS_AN_ERROR] תמונה שמתה סופית היא שגיאה, ורדיו ממשיך לנגן',
+  /pictureGaveUp = true\s*reopenLive\(\)\s*\} else if \(realVideo\) \{[\s\S]{0,160}p\.stop\(\)\s*emitLiveEnded\(\)/.test(kt)
+  && /if \(fieldCoded \|\| frames >= REAL_VIDEO_FRAMES\) realVideo = true/.test(kt));
 t('וידאו שאינו H.264 מועבר כמו שהוא',
   /if \(!inspecting \|\| cryptoData != null\)[\s\S]{0,220}delegate\.sampleMetadata\(timeUs, flags, size, offset, cryptoData\)/.test(jv));
 t('הגדרות הכתוביות מועברות הלאה',
