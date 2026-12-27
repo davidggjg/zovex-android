@@ -207,7 +207,7 @@ class DownloadService : Service() {
             phase = "encrypting"
             push(title, "מצפין…", -1)
             emit()
-            val size = SecureDownloadModule.encryptSync(part, secure)
+            val size = encryptWhenUnlocked(part, secure, title)
             writeDone(id, secure, size)
             ok = true
         } catch (e: Throwable) {
@@ -243,6 +243,22 @@ class DownloadService : Service() {
     }
 
     /** ההורדה עצמה. מדווחת התקדמות להתראה ול-JS לכל היותר פעמיים בשנייה. */
+    /** [ENCRYPT_WHEN_UNLOCKED] המפתח במכשירים עם שבב אבטחה עובד רק כשהמסך
+     *  פתוח (setUnlockedDeviceRequired). הורדה שהסתיימה עם מסך נעול נכשלה
+     *  בהצפנה, והקובץ השלם נמחק. מחכים לפתיחת המסך במקום לזרוק אותו. */
+    private fun encryptWhenUnlocked(part: String, secure: String, title: String): Long {
+        while (true) {
+            try {
+                return SecureDownloadModule.encryptSync(part, secure)
+            } catch (e: Throwable) {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                if (km == null || !km.isDeviceLocked || cancelFlag.get()) throw e
+                push(title, "ההורדה תסתיים כשהמסך ייפתח", -1)
+                Thread.sleep(5000)
+            }
+        }
+    }
+
     private fun download(url: String, dst: File, title: String) {
         dst.parentFile?.mkdirs()
         if (dst.exists()) dst.delete()

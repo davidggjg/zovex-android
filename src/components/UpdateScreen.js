@@ -355,12 +355,12 @@ export default function UpdateScreen({info, forced, onClose}) {
     }
   }, [dest, fail, info.size, info.url, openInstaller]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async skipCheck => {
     if (!ApkInstaller) return openBrowser();
     say('בודקים הרשאות…');
     let allowed = true;
     try { allowed = await ApkInstaller.canInstall(); } catch (_) { allowed = true; }
-    if (!allowed) {
+    if (!allowed && skipCheck !== true) {
       setMode('settings');
       say('פעם אחת בלבד: אנדרואיד מבקש אישור להתקין עדכונים מהאפליקציה. לוחצים "פתיחת ההגדרות", מפעילים "התרה ממקור זה" וחוזרים לכאן — העדכון ימשיך לבד.');
       return;
@@ -406,14 +406,21 @@ export default function UpdateScreen({info, forced, onClose}) {
     let alive = true;
     ApkDownloader.status().then(st => {
       if (!alive || !st || st.state === 'none') return;
-      if (st.state === 'success') { onStatus(st); return; }
+      if (st.state === 'success') {
+        // הורדה שהסתיימה ברקע ושייכת לגרסה קודמת: מתחילים נקי.
+        const want = Number(info.size) || 0;
+        const have = Number(st.bytes) || 0;
+        if (want && have && want !== have) { ApkDownloader.cancel().catch(() => {}); return; }
+        onStatus(st);
+        return;
+      }
       if (st.state === 'failed') { ApkDownloader.cancel().catch(() => {}); return; }
       setMode('downloading');
       onStatus(st);
       watch();
     }).catch(() => {});
     return () => { alive = false; stopPoll(); };
-  }, [onStatus, watch, stopPoll]);
+  }, [onStatus, watch, stopPoll, info.size]);
 
   // חזרה מההגדרות ממשיכה לבד. בלי זה המשתמש נותן אישור, חוזר, ורואה את אותו
   // מסך בדיוק — ולא ברור לו שמשהו השתנה.
@@ -428,7 +435,13 @@ export default function UpdateScreen({info, forced, onClose}) {
     if (mode === 'settings') {
       resumeStart.current = true;
       say('מחכים שתחזרו מההגדרות…');
-      ApkInstaller.openInstallSettings().catch(() => {});
+      // [NO_SETTINGS_SCREEN] יש קופסאות טלוויזיה בלי מסך ההגדרות הזה.
+      // קודם הכישלון נבלע, והמסך נתקע על "מחכים שתחזרו" בלי דרך הלאה.
+      // מורידים בכל זאת: המתקין של אנדרואיד מבקש את האישור בעצמו.
+      ApkInstaller.openInstallSettings().catch(() => {
+        resumeStart.current = false;
+        start(true);
+      });
       return;
     }
     if (mode === 'reinstall') { openInstaller(donePath.current || dest); return; }

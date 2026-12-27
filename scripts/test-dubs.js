@@ -255,8 +255,8 @@ async function open(env, item, opts = {}) {
       await d.press('מתורגם');
       check('הכפתורים לא נבנים מחדש, והסמן נשאר עליהם',
         (d.btn('מתורגם').instance ?? d.btn('מתורגם')) === before && d.on() === 'מתורגם');
-      check('הסמן ההתחלתי עדיין על "הפעל"', d.btn('הפעל').props.hasFocus === true
-        && !d.btn('מדובב').props.hasFocus && !d.btn('מתורגם').props.hasFocus);
+      check('הסמן ההתחלתי עדיין על "הפעל"', d.btn('הפעל').props.focusNow === true
+        && !d.btn('מדובב').props.focusNow && !d.btn('מתורגם').props.focusNow);
     }
     d.close();
 

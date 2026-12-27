@@ -169,10 +169,10 @@ t('הגבהים מוכפלים בטלוויזיה',
 // שתי הבדיקות כאן שומרות על שני הצדדים גם יחד.
 console.log('\n7. השורה הקצרה לא קופצת, והארוכה לא נעלמת');
 t('שורה שנכנסת למסך מיושרת ותופסת את כל הרוחב',
-  /rowListFit: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X, flexGrow: 1,\s*\n\s*justifyContent: 'flex-end'\}/.test(home),
+  /rowListFit: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X, paddingVertical: ROW_AIR, flexGrow: 1,\s*\n\s*justifyContent: 'flex-end'\}/.test(home),
   'בלי flexGrow נשאר אוויר, והיישור בתוכו משתנה בכל בנייה מחדש של הרשימה');
 t('ברירת המחדל של שורה היא ריווח בלבד',
-  /rowList: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X\},/.test(home),
+  /rowList: \{paddingLeft: 10, paddingRight: 10 \+ OVERSCAN_X, paddingVertical: ROW_AIR\},/.test(home),
   'יישור על שורה שגולשת מהמסך חותך את הכרטיסים הראשונים');
 t('היישור מותנה במדידה אמיתית של רוחב השורה',
   /const fits = items\.length \* CARD_STRIDE\s+<= SW - 20 - \(IS_TV \? TV_RAIL \+ OVERSCAN_X : 0\);/.test(home),

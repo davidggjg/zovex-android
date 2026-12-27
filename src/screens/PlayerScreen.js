@@ -340,6 +340,8 @@ function postMsg(m){try{window.ReactNativeWebView&&window.ReactNativeWebView.pos
 const NEAR_END_S = 60;
 const NEAR_RATIO = 0.95;
 const SAVE_EVERY_MS = 10000;
+const LIVE_AUTO_RETRIES = 4;
+const LIVE_AUTO_RETRY_MS = 8000;
 
 function progressToSave(pos, dur) {
   if (!(dur > 0)) return pos;
@@ -398,6 +400,10 @@ export default function PlayerScreen({route, navigation}) {
   const pendingVtRef = useRef(null);
   const [nativeFailed, setNativeFailed] = useState(false);
   const [nativeErr, setNativeErr] = useState('');
+  // [FAILURE_IS_NOT_THE_END] ראה retryPlayback.
+  const [attempt, setAttempt] = useState(0);
+  const autoRetries = useRef(0);
+  const lastLivePos = useRef(null);
 
   const [diagOn, setDiagOn] = useState(false);
   useEffect(() => { getPlayerDiag().then(setDiagOn).catch(() => {}); }, []);
@@ -680,20 +686,56 @@ export default function PlayerScreen({route, navigation}) {
   // [RESUME_POINT_IS_SAFE] כל עוד לא ידוע אם ממשיכים או מתחילים מחדש, מה
   // שמתנגן מאחורי השאלה אינו צפייה. בלי זה, מי שחשב כמה שניות ויצא דרס את
   // המקום השמור שלו ב-"שנייה 6".
+  // ── מסך השגיאה הוא לא סוף הדרך  [FAILURE_IS_NOT_THE_END] ─────────────
+  //
+  // הנגן הנייטיבי מנסה להתחבר מחדש כ-15 שניות ואז מוותר. מי שהאינטרנט שלו
+  // נפל לדקה נשאר מול "לא ניתן לנגן" עם "חזרה" בלבד, גם אחרי שהרשת חזרה.
+  // עכשיו יש "נסה שוב", ובשידור חי מנסים גם לבד, עד ארבע פעמים ברצף.
+  const retryPlayback = useCallback(() => {
+    audioFixFailedRef.current = false;
+    vtFixFailedRef.current = false;
+    if (isLive) {
+      setLiveIdx(0);
+    } else {
+      const at = resumePoint();
+      setResumeAt(at);
+      setAudioFix(f => (f ? {...f, at} : f));
+    }
+    setNativeErr('');
+    setNativeFailed(false);
+    setAttempt(n => n + 1);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLive, resumeAt]);
+
+  const autoRetry = nativeFailed && isLive && autoRetries.current < LIVE_AUTO_RETRIES;
+  useEffect(() => {
+    if (!autoRetry) return undefined;
+    const id = setTimeout(() => {
+      autoRetries.current += 1;
+      retryPlayback();
+    }, LIVE_AUTO_RETRY_MS);
+    return () => clearTimeout(id);
+  }, [autoRetry, retryPlayback]);
+
   const resumePendingRef = useRef(false);
   resumePendingRef.current = resumeAt === null;
   const handleProgress = useCallback((pos, dur) => {
     if (resumePendingRef.current) return;
+    if (isLive) {
+      // הערוץ מתקדם באמת: הניתוק הבא מתחיל לספור ניסיונות מחדש.
+      if (lastLivePos.current != null && pos > lastLivePos.current) autoRetries.current = 0;
+      lastLivePos.current = pos;
+    }
     progressRef.current = {position: pos, duration: dur || progressRef.current.duration};
     persistProgress(pos, dur);
-  }, [persistProgress]);
+  }, [persistProgress, isLive]);
 
   if (!src) {
     return (
       <View style={styles.error}>
         <Text style={styles.errorTitle}>לא נמצא קישור לניגון</Text>
         <Text style={styles.errorBody}>{movie.title || ''}</Text>
-        <TvFocusable style={styles.errorBtn} hasFocus onPress={() => navigation.goBack()}>
+        <TvFocusable style={styles.errorBtn} focusNow onPress={() => navigation.goBack()}>
           <MetalFill />
           <Text style={styles.errorBtnTxt}>חזרה</Text>
         </TvFocusable>
@@ -705,7 +747,7 @@ export default function PlayerScreen({route, navigation}) {
     : vtFix ? vtFix.at
     : isLive ? 0
     : (resumeAt != null ? resumeAt : startTime || 0);
-  const routeKey = `${audioFix ? 'vh' : vtFix ? 'vt' : 'direct'}:${liveIdx}`;
+  const routeKey = `${audioFix ? 'vh' : vtFix ? 'vt' : 'direct'}:${liveIdx}:${attempt}`;
 
   return (
     <View style={styles.container}>
@@ -721,14 +763,15 @@ export default function PlayerScreen({route, navigation}) {
             <Text style={styles.resumeSub} numberOfLines={2}>{movie.title || ''}</Text>
             <Text style={styles.resumeTime}>{fmtClock(resumeAsk)}</Text>
             <TvFocusable
-              hasFocus
+              focusNow
+              trapFocus
               dimUnfocused
               style={[styles.resumeBtn, styles.resumeBtnMain]}
               onPress={() => answerResume(resumeAsk)}>
               <MetalFill />
               <Text style={styles.resumeBtnMainTxt}>המשך מכאן</Text>
             </TvFocusable>
-            <TvFocusable dimUnfocused style={styles.resumeBtn}
+            <TvFocusable dimUnfocused trapFocus style={styles.resumeBtn}
               onPress={() => answerResume(0)}>
               <Text style={styles.resumeBtnTxt}>התחל מההתחלה</Text>
             </TvFocusable>
@@ -759,10 +802,20 @@ export default function PlayerScreen({route, navigation}) {
           <Text style={styles.dlErrSub}>
             {srcTag(src)}{nativeErr ? `\n${nativeErr}` : ''}
           </Text>
-          <TvFocusable style={styles.dlErrBtn} hasFocus
-            onPress={() => navigation.goBack()}>
-            <MetalFill />
-            <Text style={styles.dlErrBtnTxt}>חזרה</Text>
+          {autoRetry && <Text style={styles.dlErrWait}>מתחבר שוב לערוץ בעוד רגע…</Text>}
+          {!isDownload && (
+            <TvFocusable style={styles.dlErrBtn} focusNow
+              onPress={() => { autoRetries.current = 0; retryPlayback(); }}>
+              <MetalFill />
+              <Text style={styles.dlErrBtnTxt}>נסה שוב</Text>
+            </TvFocusable>
+          )}
+          <TvFocusable style={[styles.dlErrBtn, !isDownload && styles.dlErrBack]}
+            focusNow={isDownload} onPress={() => navigation.goBack()}>
+            {isDownload && <MetalFill />}
+            {isDownload
+              ? <Text style={styles.dlErrBtnTxt}>חזרה</Text>
+              : <Text style={styles.dlErrBackTxt}>חזרה</Text>}
           </TvFocusable>
         </View>
       ) : isTv ? (
@@ -868,6 +921,9 @@ const styles = StyleSheet.create(tvStyles({
              textAlign: 'center', marginBottom: 26},
   dlErrBtn: {paddingHorizontal: 30, paddingVertical: 14, borderRadius: BTN_R, overflow: 'hidden',
              backgroundColor: colors.silver},
+  dlErrBack: {marginTop: 14, backgroundColor: 'rgba(255,255,255,0.09)'},
+  dlErrBackTxt: {color: colors.text, fontSize: 15, fontWeight: '700'},
+  dlErrWait: {color: colors.text, fontSize: 14, textAlign: 'center', marginBottom: 18},
   dlErrBtnTxt: {color: colors.ink, fontSize: 15, fontWeight: '800'},
   error: {flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#000', padding: 28},
   errorTitle: {color: '#fff', fontSize: 20, fontWeight: '800', marginBottom: 10, textAlign: 'center'},

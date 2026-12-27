@@ -13,10 +13,10 @@ import android.widget.EditText
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.uimanager.ThemedReactContext
-import com.facebook.react.uimanager.ViewGroupManager
 import com.facebook.react.uimanager.annotations.ReactProp
 import com.facebook.react.uimanager.events.RCTEventEmitter
 import com.facebook.react.views.view.ReactViewGroup
+import com.facebook.react.views.view.ReactViewManager
 
 /**
  * מיכל שאפשר לנווט אליו עם שלט (D-pad) ושמדווח ל-JS מתי הוא מקבל/מאבד focus.
@@ -41,7 +41,8 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
      *  משנה גודל או מיקום של שום דבר, ולא מזיז את השורה כמו מסגרת רגילה. */
     private val focusRect = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(10f)
+        // 12 — אותו רדיוס כמו הכרטיסים והכפתורים בטלוויזיה (tokens.js).
+        cornerRadius = dp(12f)
         setColor(Color.TRANSPARENT)
         // 4dp ולא 3: נקרא ממרחק של שלושה מטרים, וזה ההבדל בין "רואים
         // איפה אני" לבין "צריך לחפש". מיקרוסופט וגוגל שתיהן מנחות שסימון
@@ -111,6 +112,7 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
         animate().cancel()
         animate().scaleX(target).scaleY(target).setDuration(130).start()
         if (dimUnfocused) alpha = if (gainFocus) 1f else 0.55f
+        if (gainFocus) post { revealWithMargin() }
         if (reportFocus) emit("topFocusChange", gainFocus)
     }
 
@@ -173,6 +175,19 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
     override fun requestRectangleOnScreen(rect: android.graphics.Rect, immediate: Boolean): Boolean {
         rect.inset(-lead(width), -lead(height))
         return super.requestRectangleOnScreen(rect, immediate)
+    }
+
+    /** [FOCUS_FRAME_IS_WHOLE] גלילה שמשאירה את המסגרת כולה על המסך.
+     *
+     *  ‎requestChildFocus‎ של ReactScrollView גולל לפי גודל הכרטיס *לפני*
+     *  ההגדלה ובלי שום מרווח, ולכן המסגרת הלבנה נחתכה בקצה המסך, ובעלייה
+     *  לשורה כותרת השורה נשארה מוסתרת. נראה באמולטור טלוויזיה.
+     *  למעלה המרווח גדול יותר: שם יושבת כותרת השורה. */
+    private fun revealWithMargin() {
+        if (!isFocused || !isAttachedToWindow) return
+        val side = dp(48f).toInt()
+        super.requestRectangleOnScreen(android.graphics.Rect(
+            -side, -dp(56f).toInt(), width + side, height + dp(16f).toInt()), false)
     }
 
     /** true לשדה החיפוש: לחיצה על המקש המרכזי מעבירה את ה-focus לתיבת הטקסט
@@ -405,11 +420,16 @@ class TvFocusableView(context: Context) : ReactViewGroup(context) {
     }
 }
 
-class TvFocusableViewManager : ViewGroupManager<TvFocusableView>() {
+/** [TV_ROUNDED_CORNERS] יורש מ-ReactViewManager ולא מ-ViewGroupManager.
+ *
+ *  ‎borderRadius‎, ‎borderWidth‎, ‎borderColor‎ ו-‎overflow‎ מוגדרים
+ *  ב-ReactViewManager בלבד. בלי הירושה הם נבלעו בשקט, ולכן בטלוויזיה כל
+ *  כפתור היה מלבן חד בלי קו המתאר שלו, עם פינות שיוצאות מהמסגרת הלבנה. */
+class TvFocusableViewManager : ReactViewManager() {
 
     override fun getName() = "TvFocusable"
 
-    override fun createViewInstance(ctx: ThemedReactContext) = TvFocusableView(ctx)
+    override fun createViewInstance(ctx: ThemedReactContext): ReactViewGroup = TvFocusableView(ctx)
 
     /** האם לשלוח ל-JS אירוע על כל תזוזת focus. ברירת המחדל היא לא — ראה
      *  reportFocus ב-TvFocusableView: זה היה המחיר של כל לחיצת חץ. */

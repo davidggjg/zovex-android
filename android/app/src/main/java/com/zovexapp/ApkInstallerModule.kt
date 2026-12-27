@@ -48,7 +48,14 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${reactContext.packageName}")
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                reactContext.startActivity(i)
+                try {
+                    reactContext.startActivity(i)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    // בחלק מהטלוויזיות קיימת רק הרשימה הכללית.
+                    reactContext.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
             promise.resolve(true)
         } catch (e: Exception) {

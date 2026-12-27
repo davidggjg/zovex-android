@@ -106,7 +106,7 @@ export default function LiveChannelModal({channel, onPlay, onClose}) {
               </View>
             )}
 
-            <TvFocusable style={s.playBtn} onPress={play} hasFocus>
+            <TvFocusable style={s.playBtn} onPress={play} focusNow>
               <MetalFill />
               <PlayTri size={13} />
               <Text style={s.playTxt}>צפה בשידור החי</Text>

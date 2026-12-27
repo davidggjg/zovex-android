@@ -43,14 +43,20 @@ function state(status) {
 
 async function call(path, {method = 'GET', body = null, userId = null} = {}) {
   let res;
+  // בלי הגבלת זמן, רשת תקועה השאירה כאן גלגל טעינה לנצח.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
   try {
     const headers = {'Content-Type': 'application/json'};
     if (userId) headers['x-user-id'] = userId;
     res = await fetch(`${BACKEND_URL}${path}`, {
       method, headers, body: body ? JSON.stringify(body) : undefined,
+      signal: ctl.signal,
     });
   } catch {
     return {status: 'offline', data: null};
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) {
     // ‎detail‎ הוא מה שהשרת רוצה שייאמר לאדם (כמה זמן להמתין, למשל).

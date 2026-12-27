@@ -12,6 +12,25 @@ const ITEM_URL = 'https://zovex.duckdns.org/content/item/';
 const VERSION_URL = 'https://zovex.duckdns.org/content/version';
 const BACKEND_URL = 'https://zovex.duckdns.org';
 
+// [NO_ENDLESS_WAIT] לכל פנייה יש סוף.
+//
+// ל-fetch של React Native אין הגבלת זמן כלל (OkHttpClientProvider קובע 0,
+// כלומר "לנצח"). חיבור שנתקע באמצע — מעבר בין Wi-Fi לסלולר, ראוטר עמוס —
+// השאיר את הבקשה פתוחה עד סגירת האפליקציה, ובדיקת העדכון ורענון הקטלוג
+// שחיכו לה לא רצו שוב. מבחוץ זה נראה כמו "פתאום לא מעודכן".
+const SHORT_MS = 20000;
+const FAST_MS = 45000;
+const FULL_MS = 120000;   // הקטלוג המלא: רשת איטית צריכה להספיק
+async function timed(url, opts, ms = SHORT_MS) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    return await fetch(url, {...opts, signal: c.signal});
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 let _moviesCache = null;
 let _moviesCacheTime = 0;
 // הגרסה שממנה נבנה מה ששמור אצלנו כרגע, מתוך הכותרת X-Content-Version.
@@ -97,7 +116,7 @@ export async function fetchMovies() {
   if (_moviesCache && now - _moviesCacheTime < CACHE_MS) return _moviesCache;
   return once('full', async () => {
     try {
-      const res = await fetch(LITE_URL);
+      const res = await timed(LITE_URL, undefined, FULL_MS);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = await res.json();
       const data = _mapImages(raw);
@@ -119,7 +138,7 @@ export async function fetchMovies() {
 export async function fetchMoviesFast() {
   return once('fast', async () => {
     try {
-      const res = await fetch(LITE_URL + '?limit=800');
+      const res = await timed(LITE_URL + '?limit=800', undefined, FAST_MS);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = await res.json();
       _lastError = '';
@@ -140,7 +159,7 @@ export async function fetchItemDetail(id) {
     // חוזר בעברית — וזו התנהגות תקינה, לא כשל.
     const lang = getLanguage();
     const q = lang && lang !== 'he' ? `?lang=${encodeURIComponent(lang)}` : '';
-    const res = await fetch(ITEM_URL + encodeURIComponent(id) + q);
+    const res = await timed(ITEM_URL + encodeURIComponent(id) + q);
     if (!res.ok) throw new Error('fetch failed');
     const m = await res.json();
     if (m && m.thumbnail_url) m.thumbnail_url = resolveImage(m.thumbnail_url);
@@ -190,7 +209,7 @@ export function getCachedVersion() {
 // null גורר "אל תעשה כלום": ההתנהגות נשארת כמו קודם ולא נגרמת משיכה מיותרת.
 export async function fetchContentVersion() {
   try {
-    const res = await fetch(VERSION_URL);
+    const res = await timed(VERSION_URL);
     if (!res.ok) return null;
     const j = await res.json();
     const v = parseInt(j && j.version, 10);
@@ -213,7 +232,7 @@ async function apiCall(path, method = 'GET', body = null, userId = null) {
   try {
     const headers = {'Content-Type': 'application/json'};
     if (userId) headers['x-user-id'] = userId;
-    const res = await fetch(`${BACKEND_URL}${path}`, {
+    const res = await timed(`${BACKEND_URL}${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -284,7 +303,7 @@ export async function removeProgress(mediaId, userId) {
 export async function fetchTrailerKey(id) {
   if (!id) return null;
   try {
-    const res = await fetch(`${BACKEND_URL}/content/trailer/${encodeURIComponent(String(id))}`);
+    const res = await timed(`${BACKEND_URL}/content/trailer/${encodeURIComponent(String(id))}`);
     if (!res.ok) return null;
     const j = await res.json();
     return j && j.key ? String(j.key) : null;
@@ -353,7 +372,9 @@ export async function sendFeedback({userId, name, email, text, kind}) {
 export async function fetchMyFeedback(userId) {
   if (!userId) return {messages: []};
   const res = await apiCall(`/feedback/mine?user_id=${encodeURIComponent(userId)}`, 'GET');
-  return res || {messages: []};
+  // null = לא הגענו לשרת. קודם חזרה כאן רשימה ריקה, ורגע בלי רשת מחק מהמסך
+  // את כל השיחה.
+  return res || null;
 }
 
 // משווה שתי גרסאות "x.y.z". מחזיר -1/0/1.

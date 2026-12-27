@@ -72,6 +72,8 @@ import {DarkGradient, EmptyState, AuroraBackdrop, PulseDot} from '../theme/compo
 import LiveChannelModal from '../components/LiveChannelModal';
 import SupportModal from '../components/SupportModal';
 import UpdateDialog from '../components/UpdateDialog';
+import {rtl} from '../utils/rtl';
+import {signInMessage} from '../utils/signInError';
 import ProfilePanel from '../components/ProfilePanel';
 import {useSwipePager, SwipePane, RowScroll, RowList, claimTouch} from '../components/SwipePager';
 import {MetalFill, Flare, ZovexMark, ZovexLogo, TopShade, Ico, PlayTri, G_ICON} from '../theme/metal';
@@ -216,6 +218,9 @@ const CARD_TEXT_H = CARD_TITLE_H + CARD_META_H;
 // בטלפון הבאנר הוא כרטיס מעוגל עם שוליים (כמו נטפליקס לנייד), ולכן קצת נמוך
 // יותר מרצועה במסך מלא — נשאר מקום להצצה לשורה הראשונה מתחתיו.
 const HERO_MARGIN = 0;
+// הכרטיס הממוקד בטלוויזיה גדל ב-6%, ושורה אופקית חותכת לפי גובהה. האוויר
+// הזה הוא המקום שבו המסגרת הלבנה מצוירת בשלמותה.
+const ROW_AIR = IS_TV ? 10 : 0;
 const HERO_H = IS_TV
   ? Math.round(SH * 0.58)
   : Math.min(Math.round((SW - HERO_MARGIN * 2) * 1.3), Math.round(SH * 0.62));
@@ -683,7 +688,7 @@ iframe{border:0;width:100%;height:100%;display:block}</style></head><body>
             )}
             <View style={mdStyles.actionsRow}>
               <TvFocusable style={mdStyles.playBtn} activeOpacity={0.8}
-                hasFocus={IS_TV}
+                focusNow={IS_TV}
                 onPress={() => onPlayDirect(tappedEp || firstEp || active)}>
                 <MetalFill />
                 <PlayTri size={13} />
@@ -1161,7 +1166,7 @@ function HomeFooter({navigation}) {
       {/* מי שקנה את ZOVEX ממישהו לא יחשוד בכך מעצמו — הוא שילם, אז
           מבחינתו זה מוצר בתשלום. לכן זה נאמר בכותרת התחתונה, שנראית
           תמיד ואינה חוסמת כלום, ולא רק בדף משפטי שאיש אינו פותח. */}
-      <Text style={ftStyles.note}>{t('free.footer')}</Text>
+      <Text style={ftStyles.note}>{rtl(t('free.footer'))}</Text>
     </View>
   );
 }
@@ -1213,7 +1218,7 @@ const FreeBar = memo(function FreeBar({onSupport}) {
       <TvFocusable style={fbStyles.main} onPress={onSupport}>
         <Text style={[fbStyles.txt, {textAlign: isRTL() ? 'right' : 'left'}]}
               numberOfLines={2}>
-          <Text style={fbStyles.strong}>{t('free.title')}</Text>
+          <Text style={fbStyles.strong}>{rtl(t('free.title'))}</Text>
           {'  '}
           {t('free.paid')}{' '}
           <Text style={fbStyles.cta}>{t('free.cta')} ›</Text>
@@ -1246,7 +1251,13 @@ const fbStyles = StyleSheet.create(tvStyles({
 
 // memo: הבאנר מחזיק טיימר ואנימציה משלו, ובלי memo הוא צויר מחדש בכל רינדור
 // של מסך הבית — כלומר בכל לחיצה, בכל מעבר focus ובכל שינוי חיפוש.
-const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
+// [HERO_FIRST] בטלוויזיה הסמן מתחיל על "צפה" בבאנר. קודם הוא התחיל על
+// הכרטיס הראשון שמתחתיו, הרשימה נגללה אליו, והבאנר נפתח חתוך באמצע.
+let heroFocusedOnce = false;
+const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo, grabFocus = 0, onTopFocus}) {
+  const [takeFocus] = useState(() => IS_TV && !heroFocusedOnce);
+  useEffect(() => { heroFocusedOnce = true; }, []);
+  const topFocus = IS_TV && onTopFocus ? f => { if (f) onTopFocus(); } : undefined;
   const heroMovies = useMemo(() => {
     // Sort by created_date first (newest first) - movies.json isn't
     // guaranteed to be in any particular order (different tools that write
@@ -1360,12 +1371,14 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
             <Text style={styles.heroTitle} numberOfLines={2}>{movie.series_name || movie.title}</Text>
             {!!movie.description && <Text style={styles.heroDesc} numberOfLines={2}>{movie.description}</Text>}
             <View style={styles.heroBtns}>
-              <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}>
+              <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}
+                focusNow={takeFocus} hasFocus={IS_TV && !takeFocus} grabFocus={grabFocus} onFocusChange={topFocus}>
                 <MetalFill />
                 <PlayTri size={12} />
                 <Text style={styles.heroBtnPlayText}>צפה</Text>
               </TvFocusable>
-              <TvFocusable style={styles.heroBtnInfo} activeOpacity={0.8} onPress={() => onInfo(movie)}>
+              <TvFocusable style={styles.heroBtnInfo} activeOpacity={0.8} onPress={() => onInfo(movie)}
+                onFocusChange={topFocus}>
                 <Text style={styles.heroBtnInfoText}>מידע נוסף</Text>
               </TvFocusable>
             </View>
@@ -1376,7 +1389,8 @@ const HeroBanner = memo(function HeroBanner({movies, onPlay, onInfo}) {
           <View style={styles.heroContent}>
             <Text style={styles.heroTitle}>{movie.series_name || movie.title}</Text>
             <View style={styles.heroBtns}>
-              <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}>
+              <TvFocusable style={styles.heroBtnPlay} activeOpacity={0.8} onPress={() => onPlay(movie)}
+                focusNow={takeFocus} hasFocus={IS_TV && !takeFocus} grabFocus={grabFocus} onFocusChange={topFocus}>
                 <MetalFill />
                 <PlayTri size={12} />
                 <Text style={styles.heroBtnPlayText}>צפה</Text>
@@ -1876,13 +1890,8 @@ export default function HomeScreen({navigation, route}) {
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(info)).catch(() => {});
       await AsyncStorage.setItem(SEEN_LOGIN_KEY, '1').catch(() => {});
     } catch (e) {
-      const code = String(e?.code ?? '');
-      // 12501 = user cancelled, -5 = cancelled — ignore silently
-      if (code === '12501' || code === '-5') return;
-      Alert.alert(
-        'שגיאת כניסה',
-        `קוד: ${code}\n${e?.message ?? String(e)}`,
-      );
+      const msg = signInMessage(e);
+      if (msg) Alert.alert('הכניסה לא הצליחה', msg);
     }
   }, []);
 
@@ -2828,9 +2837,12 @@ export default function HomeScreen({navigation, route}) {
   // והרשימה מחשיבה אותם כשונים ומציירת מחדש את הכותרת, התחתית והשורות
   // הגלויות — בכל לחיצה ובכל תזוזת focus בשלט.
   // בטלפון הבאנר ברוחב מלא, ומתחתיו הסרגל ושורת הקטגוריות. בטלוויזיה כמו קודם.
+  const showHero = useCallback(
+    () => tvListRef.current?.scrollToOffset({offset: 0, animated: true}), []);
   const heroHeader = useMemo(
     () => (IS_TV
-      ? <HeroBanner movies={shown} onPlay={handleHeroPlay} onInfo={handleHeroInfo} />
+      ? <HeroBanner movies={shown} onPlay={handleHeroPlay} onInfo={handleHeroInfo}
+          grabFocus={tvPick} onTopFocus={showHero} />
       : (
         <View>
           {movies.length === 0 && <View style={styles.heroGap} />}
@@ -2850,17 +2862,19 @@ export default function HomeScreen({navigation, route}) {
           </View>
         </View>
       )),
-    [movies.length, shown, handleHeroPlay, handleHeroInfo, openSupport],
+    [movies.length, shown, handleHeroPlay, handleHeroInfo, openSupport, tvPick, showHero],
   );
   const homeFooter = useMemo(() => <HomeFooter navigation={navigation} />, [navigation]);
+  // כשיש באנר מעל השורות הוא מקבל את הסמן; בשידורים החיים אין באנר.
+  const heroLeads = IS_TV && category === 'הכל' && shown.length > 0;
   const renderNetflixRow = useCallback(
     ({item: row, index}) => (
       <NetflixRow title={row.title} items={row.items} isLiveRow={row.isLiveRow}
                   showProgress={row.showProgress}
-                  onPress={handleItemPress} firstRow={index === 0}
-                  grabFocus={index === 0 ? tvPick : 0} />
+                  onPress={handleItemPress} firstRow={index === 0 && !heroLeads}
+                  grabFocus={index === 0 && !heroLeads ? tvPick : 0} />
     ),
-    [handleItemPress, tvPick],
+    [handleItemPress, tvPick, heroLeads],
   );
   const renderGridItem = useCallback(
     ({item, index}) => (
@@ -3102,6 +3116,13 @@ export default function HomeScreen({navigation, route}) {
             <Text style={styles.tvSupportTxt}>➤ {t('home.support')}</Text>
           </TvFocusable>
 
+          {/* בלי חשבון אין מסך פרופיל, וזו הייתה הדרך היחידה להגדרות —
+              כולל גודל המסך, שדווקא בטלוויזיה צריך. */}
+          {!user && (
+            <TvFocusable onPress={() => navigation.navigate('Settings')} style={styles.tvSupportBtn}>
+              <Text style={styles.tvSupportTxt}>{t('common.settings')}</Text>
+            </TvFocusable>
+          )}
           {UserAvatarBtn}
         </>
       ) : (
@@ -3738,7 +3759,7 @@ export default function HomeScreen({navigation, route}) {
             <ZovexMark height={34} style={styles.donEmoji} />
             <Text style={styles.donTitle}>עזרו לנו לשפר את האפליקציה</Text>
             <Text style={styles.donBody}>
-              {'ZOVEX פועל ללא מטרות רווח ובהתנדבות מלאה.\nתרומה קטנה תעזור לנו לשפר את איכות האפליקציה,\nלשדרג את הנגנים ולהוסיף עוד תכנים כיפיים לצפייה'}
+              {rtl('ZOVEX פועל ללא מטרות רווח ובהתנדבות מלאה.\nתרומה קטנה תעזור לנו לשפר את איכות האפליקציה,\nלשדרג את הנגנים ולהוסיף עוד תכנים כיפיים לצפייה')}
             </Text>
             <TvFocusable
               style={styles.donBitBtn}
@@ -3752,7 +3773,9 @@ export default function HomeScreen({navigation, route}) {
               /* בטלוויזיה ה-focus מתחיל דווקא כאן ולא על כפתור התרומה: בשלט
                  אין "לחיצה מחוץ לחלון", ולכן אם ה-focus נוחת על התרומה המשתמש
                  נתקע ולא מצליח לצאת מהחלון בכלל. */
-              hasFocus={IS_TV}
+              // focusNow ולא hasFocus: החלון נפתח מעל כרטיס ממוקד, ובקשה
+              // רגילה ויתרה לפעמים ל-✕ — ואז אישור סגר במקום להמשיך.
+              focusNow={IS_TV}
               onPress={handleDonationContinue}>
               <MetalFill />
               <Text style={styles.donContinueTxt}>המשך לצפייה</Text>
@@ -3776,7 +3799,7 @@ export default function HomeScreen({navigation, route}) {
               <TvFocusable
                 style={styles.exitNoBtn}
                 activeOpacity={0.85}
-                hasFocus={IS_TV}
+                focusNow={IS_TV}
                 onPress={() => setShowExit(false)}>
                 <MetalFill />
                 <Text style={styles.exitNoTxt}>לא, להישאר</Text>
@@ -4061,15 +4084,15 @@ const styles = StyleSheet.create(tvStyles({
   // מרוכז כאן כדי שלא יתפזרו מספרי קסם שמתיישנים בנפרד.
   rowsListContent: {paddingBottom: IS_TV ? 24 : BOTTOM_CHROME,
                     paddingLeft: IS_TV ? TV_RAIL : 0},
-  rowWrap: {marginBottom: 24},
+  rowWrap: {marginBottom: 24 - ROW_AIR},
   // ‎+OVERSCAN_X‎: טלוויזיות רבות חותכות את שולי התמונה. גוגל מנחה
   // להשאיר 48dp בצדדים ו-27dp למעלה/למטה לכל מה שחייב להיראות.
   // הרקע והבאנר נשארים במסך מלא בכוונה — רק התוכן נכנס פנימה.
-  rowHeader: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 + OVERSCAN_X, marginBottom: 10, justifyContent: 'flex-end'},
+  rowHeader: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 + OVERSCAN_X, marginBottom: IS_TV ? 0 : 10, justifyContent: 'flex-end'},
   // מבטא אדום קטן ליד כותרת השורה — אותה שפה כמו הפס האדום שמסמן שידור חי,
   // רק כאן קבוע. באתר זה מגיע מ-gradient על הטקסט; כאן, בלי ליצור תלות
   // חדשה, פס צר ומעוגל נותן אפקט דומה בעלות אפסית.
-  liveIconWrap: {marginLeft: 8, justifyContent: 'center'},
+  liveIconWrap: {marginRight: 8, justifyContent: 'center'},
   rowTitle: {color: colors.text, fontSize: font.section + 1, fontWeight: '800', textAlign: 'right', letterSpacing: 0.2},
   // ── למה flexGrow כאן ────────────────────────────────────────────
   //
@@ -4092,8 +4115,8 @@ const styles = StyleSheet.create(tvStyles({
   // ‎rowListFit‎ בלבד, ולא ברירת המחדל: בשורה שגולשת מהמסך היישור הזה
   // דוחף את הכרטיסים הראשונים אל מחוץ למיכל (ראו ההערה ב-NetflixRow).
   // בשמאל אין צורך ב-OVERSCAN: עמודת התפריט כבר מרחיקה מהקצה.
-  rowList: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X},
-  rowListFit: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X, flexGrow: 1,
+  rowList: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X, paddingVertical: ROW_AIR},
+  rowListFit: {paddingLeft: 10, paddingRight: 10 + OVERSCAN_X, paddingVertical: ROW_AIR, flexGrow: 1,
                justifyContent: 'flex-end'},
 
   // ── Card ──
@@ -4123,7 +4146,7 @@ const styles = StyleSheet.create(tvStyles({
   // גוש הטקסט של הכרטיס בגובה קבוע — ראה CARD_TEXT_H.
   cardText: {height: CARD_TEXT_H, overflow: 'hidden'},
   cardTitle: {color: colors.text, fontSize: font.cardTitle, lineHeight: CARD_TITLE_LH,
-              fontWeight: '700', paddingTop: 5, paddingHorizontal: 2, textAlign: 'right',
+              fontWeight: '700', paddingTop: 5, paddingHorizontal: IS_TV ? 8 : 2, textAlign: 'right',
               height: CARD_TITLE_H, textAlignVertical: 'top'},
   badge: {position: 'absolute', top: 8, right: 8, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.glass, borderRadius: radius.pill,
           paddingHorizontal: 8, paddingVertical: 3,
@@ -4135,7 +4158,7 @@ const styles = StyleSheet.create(tvStyles({
   // תמיד מצויר, גם כשאין מה לכתוב בו: שורה שמופיעה רק לחלק מהפריטים
   // היא בדיוק מה שמשנה את גובה השורה באמצע גלילה.
   cardMetaRow: {flexDirection: 'row-reverse', alignItems: 'center', gap: 6,
-                height: CARD_META_H, paddingHorizontal: 2},
+                height: CARD_META_H, paddingHorizontal: IS_TV ? 8 : 2},
   cardMetaTxt: {color: colors.textMuted, fontSize: 11, fontWeight: '600',
                 textAlign: 'right'},
   cardRate: {color: colors.primaryHi, fontSize: 11, fontWeight: '800'},

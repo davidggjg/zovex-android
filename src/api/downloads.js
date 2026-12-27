@@ -343,7 +343,11 @@ export async function downloadItem(item, onProgress) {
   });
 
   return await new Promise((resolve, reject) => {
+    let started = false;
+    let ended = false;
     const finish = async st => {
+      if (ended) return;
+      ended = true;
       sub.remove();
       if (st && st.error) {
         try { await RNFS.unlink(metaPathFor(id)); } catch (_) {}
@@ -362,12 +366,22 @@ export async function downloadItem(item, onProgress) {
     };
     const sub = bgDownloads.addListener(BG_EVENT, st => {
       if (st.phase === 'idle') { finish(st); return; }
+      started = true;
       onProgress?.(bgProgress(st));
     });
     // אם השירות כבר סיים לפני שהספקנו להירשם, אף אירוע לא יגיע.
-    MovieDownloader.status().then(st => {
-      if (st && st.phase === 'idle') finish(st);
+    //
+    // [DOWNLOAD_NOT_STARTED_YET] אבל "idle" הוא גם המצב *לפני* שהשירות עלה:
+    // ‎start‎ חוזר מיד, ואנדרואיד מפעיל את השירות רגע אחריו. בדיקה באותו
+    // רגע הכריזה "ההורדה בוטלה" ומחקה את שם הסרט, בזמן שההורדה רצה. לכן
+    // מאמינים ל-idle רק אם יש שגיאה, או שהוא נשאר גם אחרי כמה שניות.
+    const settle = last => MovieDownloader.status().then(st => {
+      if (ended || !st) return;
+      if (st.phase !== 'idle') { started = true; return; }
+      if (st.error || started || last) finish(st);
+      else setTimeout(() => settle(true), 4000);
     }).catch(() => {});
+    settle(false);
   });
 }
 

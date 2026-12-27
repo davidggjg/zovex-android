@@ -3,6 +3,7 @@ import {View, Text, TouchableOpacity, StyleSheet, ScrollView, StatusBar, NativeM
 import {tvStyles} from '../theme/tvScale';
 import {LANGS, getLanguage, setLanguage, t} from '../i18n';
 import TvFocusable from '../components/TvFocusable';
+import {rtl} from '../utils/rtl';
 import {colors, BTN_R} from '../theme/tokens';
 import {MetalFill} from '../theme/metal';
 import {AuroraBackdrop} from '../theme/components';
@@ -89,7 +90,7 @@ export default function SettingsScreen({navigation}) {
               במקום שאליו הוא מגיע כשהוא מחפש "מי עומד מאחורי זה", ולא
               רק בכותרת התחתונה שעוברים עליה במהירות. */}
           <View style={s.free}>
-            <Text style={s.freeTtl}>{t('free.title')}</Text>
+            <Text style={s.freeTtl}>{rtl(t('free.title'))}</Text>
             <Text style={s.freeTxt}>{t('free.body')}</Text>
             <Text style={s.freeTxt}>{t('free.paid')}</Text>
             <TvFocusable style={s.freeBtn}

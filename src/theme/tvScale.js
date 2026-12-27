@@ -36,7 +36,7 @@ export {IS_TV};
 
 // 'screen' ולא 'window': בטלוויזיה אין סרגלי מערכת שמקטינים את החלון,
 // ו-'window' מחזיר לפעמים 0 ברגע הראשון.
-const {width: TV_W, height: TV_H} = Dimensions.get(IS_TV ? 'screen' : 'window');
+export const {width: TV_W, height: TV_H} = Dimensions.get(IS_TV ? 'screen' : 'window');
 
 // בסיס העיצוב של גוגל לטלוויזיה.
 export const TV_BASE_W = 960;

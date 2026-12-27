@@ -49,6 +49,8 @@ export async function fetchChannelSchedule(channel) {
 
   if (!programs) {
     const all = await getJson(`${BASE}/epg.json`, 20000);
+    // שתי הפניות נכשלו: אין רשת, לא "אין לוח". לא שומרים את זה לעשר דקות.
+    if (!one && !all) return [];
     const entry = all && all.channels && all.channels[slug];
     programs = (entry && entry.programs) || [];
   }

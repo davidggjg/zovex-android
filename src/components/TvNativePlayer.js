@@ -23,8 +23,9 @@ import {effectiveLiveUi} from '../utils/liveWindow';
 // final error to PlayerScreen (source advance / /vt / error screen).
 const fmt = s => {
   s = Math.max(0, Math.floor(s || 0));
-  const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, '0')}`;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  const pad = n => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
 
 export default function TvNativePlayer({
@@ -59,6 +60,16 @@ export default function TvNativePlayer({
   const posRef = useRef(startTime || 0);
   const everReadyRef = useRef(false);
   const bufferingRef = useRef(false);
+  // [TV_SHOWS_BUFFERING] בטעינה באמצע צפייה לא היה שום סימן, והתמונה
+  // הקפואה נראתה כמו תקיעה. הסימן מחכה רגע כדי לא להבהב בטעינות קצרות.
+  const [waiting, setWaiting] = useState(false);
+  const waitTimer = useRef(null);
+  const markWaiting = on => {
+    if (waitTimer.current) { clearTimeout(waitTimer.current); waitTimer.current = null; }
+    if (!on) { setWaiting(false); return; }
+    waitTimer.current = setTimeout(() => setWaiting(true), 700);
+  };
+  useEffect(() => () => { if (waitTimer.current) clearTimeout(waitTimer.current); }, []);
   const hideTimer = useRef(null);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -73,7 +84,9 @@ export default function TvNativePlayer({
   const vidSource = useMemo(
     () => buildStreamSource(src, variant, {isLive}) || {uri: src},
     [src, variant, isLive]);
-  useEffect(() => { setVariant(0); setFailed(false); setNativeLive(false); }, [src]);
+  useEffect(() => {
+    setVariant(0); setFailed(false); setNativeLive(false); setReady(false);
+  }, [src]);
 
   const poke = () => {
     setShown(true);
@@ -115,6 +128,10 @@ export default function TvNativePlayer({
     }
   }, [startTime, isLive]);
 
+  // לחיצה כשהפקדים מוסתרים רק מציגה אותם: אין לעצור סרט בלי לראות על מה
+  // עומדים.
+  const act = fn => () => { if (shown) fn(); else poke(); };
+
   const seekBy = d => {
     if (isLive) return;
     // לא עוברים את הסוף: קפיצה אל מעבר לאורך סיימה את הסרט ופתחה את הפרק הבא.
@@ -139,7 +156,10 @@ export default function TvNativePlayer({
         paused={paused || hold}
         resizeMode="contain"
         progressUpdateInterval={1000}
-        onBuffer={({isBuffering}) => { bufferingRef.current = !!isBuffering; }}
+        onBuffer={({isBuffering}) => {
+          bufferingRef.current = !!isBuffering;
+          markWaiting(!!isBuffering);
+        }}
         onLoad={d => {
           if (d?.isLive) setNativeLive(true);
           setReady(true);
@@ -196,7 +216,7 @@ export default function TvNativePlayer({
           setFailed(true);
         }}
       />
-      {!ready && !failed && (
+      {(!ready || waiting) && !failed && (
         <ActivityIndicator style={styles.center} color={ACCENT} size="large" />
       )}
       {failed && (
@@ -204,8 +224,11 @@ export default function TvNativePlayer({
           <Text style={styles.err}>לא ניתן לנגן את הווידאו</Text>
         </View>
       )}
-      {shown && !failed && (
-        <View style={styles.dock}>
+      {/* [CONTROLS_STAY_REACHABLE] מוסתר בשקיפות ולא בהסרה. כשהפקדים הוסרו
+          מהמסך לא נשאר שום דבר שמקבל את לחיצות השלט, ולכן אחרי ארבע שניות
+          אי אפשר היה לעצור או להחזיר אותם. */}
+      {!failed && (
+        <View style={[styles.dock, !shown && styles.dockHidden]}>
           {/* [LOOK_ONLY] פס התקדמות לקריאה בלבד — אין כאן גרירה, בשלט
               מדלגים עם הכפתורים. המספרים הם בדיוק ‎pos‎ ו-‎dur‎ שכבר
               מוצגים בשורה שמתחת. */}
@@ -217,13 +240,13 @@ export default function TvNativePlayer({
           )}
           <View style={styles.bar}>
           {!uiLive && (
-            <TvFocusable style={styles.btn} onPress={() => seekBy(-10)}
+            <TvFocusable style={styles.btn} onPress={act(() => seekBy(-10))}
               onFocusChange={f => { if (f) poke(); }}>
               <Image source={BACK10} style={styles.skipIcon} resizeMode="contain" />
             </TvFocusable>
           )}
-          <TvFocusable style={styles.btn} hasFocus
-            onPress={() => { setPaused(p => !p); poke(); }} onFocusChange={f => { if (f) poke(); }}>
+          <TvFocusable style={styles.btn} focusNow={!hold}
+            onPress={act(() => { setPaused(p => !p); poke(); })} onFocusChange={f => { if (f) poke(); }}>
             {/* [LOOK_ONLY] צורות מצוירות במקום תווי גופן — ראה ההערה
                 המקבילה ב-NativePlayer.js. */}
             {paused
@@ -234,7 +257,7 @@ export default function TvNativePlayer({
                 </View>}
           </TvFocusable>
           {!uiLive && (
-            <TvFocusable style={styles.btn} onPress={() => seekBy(10)}
+            <TvFocusable style={styles.btn} onPress={act(() => seekBy(10))}
               onFocusChange={f => { if (f) poke(); }}>
               <Image source={FWD10} style={styles.skipIcon} resizeMode="contain" />
             </TvFocusable>
@@ -266,6 +289,7 @@ const styles = StyleSheet.create(tvStyles({
   err: {color: '#ddd', fontSize: 16},
   dock: {position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 40, paddingBottom: 28, paddingTop: 40},
+  dockHidden: {opacity: 0},
   track: {height: ts(5), borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.22)',
     marginBottom: 18},
   fill: {position: 'absolute', left: 0, top: 0, height: ts(5), borderRadius: 5,

@@ -8,7 +8,7 @@ import {t} from '../i18n';
 import TvFocusable from '../components/TvFocusable';
 import {
   View, Text, Modal, TouchableOpacity, TextInput, ScrollView,
-  StyleSheet, Linking, ActivityIndicator, KeyboardAvoidingView, Platform,
+  StyleSheet, Linking, ActivityIndicator, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import {tvStyles} from '../theme/tvScale';
 import {MetalFill, Ico} from '../theme/metal';
@@ -46,7 +46,7 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
     const id = uid || userId;
     if (!id) return;
     const th = await fetchMyFeedback(id);
-    setMessages(Array.isArray(th.messages) ? th.messages : []);
+    if (th) setMessages(Array.isArray(th.messages) ? th.messages : []);
     setLoading(false);
   }, [userId]);
 
@@ -80,13 +80,19 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
     if (!t || sending || !userId) return;
     setSending(true);
     // הוספה אופטימית מיידית
-    setMessages(m => [...m, {from: 'user', text: t, kind, ts: new Date().toISOString()}]);
+    const sent = {from: 'user', text: t, kind, ts: new Date().toISOString()};
+    setMessages(m => [...m, sent]);
     setText('');
     const ok = await sendFeedback({
       userId, name: user?.name, email: user?.email, text: t, kind,
     });
     setSending(false);
-    if (ok) refresh(userId);
+    if (ok) { refresh(userId); return; }
+    // [MESSAGE_NOT_LOST] קודם הודעה שלא נשלחה נשארה על המסך כאילו נשלחה,
+    // ונעלמה ברענון הבא. עכשיו היא חוזרת לתיבה ואומרים שלא נשלחה.
+    setMessages(m => m.filter(x => x !== sent));
+    setText(cur => cur || t);
+    Alert.alert('ההודעה לא נשלחה', 'אין כרגע חיבור לשרת. ההודעה נשמרה בתיבה — נסו לשלוח שוב.');
   }, [text, sending, userId, kind, user, refresh]);
 
   const kindLabel = k => { const f = (KINDS.find(x => x.k === k) || {}).label; return f ? f() : ''; };
@@ -113,7 +119,7 @@ export default function SupportModal({visible, onClose, user, onLoginWithGoogle}
                 {'תמיכה, חוות דעת וטיפ פתוחים רק למחוברים - כדי שנוכל לענות לכם אישית.'}
               </Text>
               {onLoginWithGoogle && (
-                <TvFocusable style={styles.googleBtn} onPress={onLoginWithGoogle}>
+                <TvFocusable style={styles.googleBtn} onPress={onLoginWithGoogle} focusNow>
                   <MetalFill />
                   <Text style={styles.googleTxt}>התחבר עם Google</Text>
                 </TvFocusable>

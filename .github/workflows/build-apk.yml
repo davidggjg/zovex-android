@@ -145,6 +145,9 @@ jobs:
       - name: מתי בודקים אם יש עדכון
         run: node scripts/test-update-check.js
 
+      - name: תיקוני הסבב באמולטור (שלט, רשת תקועה, הודעות)
+        run: node scripts/test-round-160.js
+
       - name: בדיקת טעינת הקטלוג
         run: node scripts/test-catalog-load.js
 

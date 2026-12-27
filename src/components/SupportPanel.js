@@ -472,18 +472,18 @@ const WriteTab = memo(function WriteTab({user, uid, onNeedLogin, bottomInset}) {
   const [existing, setExisting] = useState(false);
   const [msg, setMsg] = useState('');
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!uid) { setState('ok'); return; }
-    (async () => {
-      const r = await fetchMyReview(uid);
-      if (r.review) {
-        setRating(Number(r.review.rating) || 0);
-        setText(String(r.review.text || ''));
-        setExisting(true);
-      }
-      setState(r.status === 'ok' ? 'ok' : r.status);
-    })();
+    setState('loading');
+    const r = await fetchMyReview(uid);
+    if (r.review) {
+      setRating(Number(r.review.rating) || 0);
+      setText(String(r.review.text || ''));
+      setExisting(true);
+    }
+    setState(r.status === 'ok' ? 'ok' : r.status);
   }, [uid]);
+  useEffect(() => { load(); }, [load]);
 
   const save = useCallback(async () => {
     if (!uid || saving || rating < 1) return;
@@ -532,6 +532,9 @@ const WriteTab = memo(function WriteTab({user, uid, onNeedLogin, bottomInset}) {
         <View style={styles.rule} />
         <Text style={styles.stateTitle}>עוד רגע</Text>
         <Text style={styles.stateTxt}>{statusText(state)}</Text>
+        <TvFocusable style={styles.ghostBtn} onPress={load}>
+          <Text style={styles.ghostTxt}>נסה שוב</Text>
+        </TvFocusable>
       </View>
     );
   }
@@ -621,7 +624,7 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset, active
   const refresh = useCallback(async () => {
     if (!uid) return;
     const th = await fetchMyFeedback(uid);
-    setMessages(Array.isArray(th.messages) ? th.messages : []);
+    if (th) setMessages(Array.isArray(th.messages) ? th.messages : []);
     setLoading(false);
   }, [uid]);
 
@@ -637,7 +640,8 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset, active
     const t = text.trim();
     if (!t || sending || !uid) return;
     setSending(true);
-    setMessages(m => [...m, {from: 'user', text: t, kind: 'support', ts: new Date().toISOString()}]);
+    const sent = {from: 'user', text: t, kind: 'support', ts: new Date().toISOString()};
+    setMessages(m => [...m, sent]);
     setText('');
     // ‎kind: 'support'‎ — בדיוק מה שהחלונית שלחה. אותו נתיב, אותו יעד,
     // אותה תיבה אצל המנהל.
@@ -645,7 +649,12 @@ const BugTab = memo(function BugTab({user, uid, onNeedLogin, bottomInset, active
       userId: uid, name: user?.name, email: user?.email, text: t, kind: 'support',
     });
     setSending(false);
-    if (ok) refresh();
+    if (ok) { refresh(); return; }
+    // [MESSAGE_NOT_LOST] קודם הודעה שלא נשלחה נשארה על המסך כאילו נשלחה,
+    // ונעלמה ברענון הבא. עכשיו היא חוזרת לתיבה ואומרים שלא נשלחה.
+    setMessages(m => m.filter(x => x !== sent));
+    setText(cur => cur || t);
+    Alert.alert('ההודעה לא נשלחה', 'אין כרגע חיבור לשרת. ההודעה נשמרה בתיבה — נסו לשלוח שוב.');
   }, [text, sending, uid, user, refresh]);
 
   if (!uid) return <LoginGate onNeedLogin={onNeedLogin} what="לדווח על תקלה" />;

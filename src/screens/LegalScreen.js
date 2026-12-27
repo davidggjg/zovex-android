@@ -3,6 +3,7 @@ import TvFocusable from '../components/TvFocusable';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking, StatusBar,
 } from 'react-native';
+import {rtl} from '../utils/rtl';
 import {tvStyles} from '../theme/tvScale';
 import {MetalFill} from '../theme/metal';
 import {AuroraBackdrop} from '../theme/components';
@@ -65,7 +66,7 @@ export default function LegalScreen({route, navigation}) {
           <View key={heading} style={styles.section}>
             <Text style={styles.h2}>{heading}</Text>
             {paras.map((p, i) => (
-              <Text key={i} style={styles.p}>{p}</Text>
+              <Text key={i} style={styles.p}>{rtl(p)}</Text>
             ))}
           </View>
         ))}
