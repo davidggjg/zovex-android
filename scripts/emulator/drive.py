@@ -7,7 +7,7 @@ import base64, io, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 from PIL import Image
 
-KIND, APK = sys.argv[1], sys.argv[2]
+KIND, APK, ROUTE = sys.argv[1], sys.argv[2], sys.argv[3]
 PKG = 'com.zovexapp'
 T0 = time.time()
 
@@ -37,7 +37,7 @@ def shot(name):
     im.thumbnail((960, 960))
     o = io.BytesIO()
     im.save(o, 'JPEG', quality=55)
-    print(f'@@SHOT {KIND}-{name} {base64.b64encode(o.getvalue()).decode()}', flush=True)
+    print(f'@@SHOT {KIND}-{ROUTE}-{name} {base64.b64encode(o.getvalue()).decode()}', flush=True)
 
 
 def tree():
@@ -75,6 +75,7 @@ def texts(tag=''):
 
 
 def tap(txt, exact=False):
+    inside()
     r = tree()
     for n in (r.iter('node') if r is not None else []):
         t = n.get('text') or n.get('content-desc') or ''
@@ -90,8 +91,20 @@ def tap(txt, exact=False):
 KEYS = dict(up=19, down=20, left=21, right=22, ok=23, back=4, home=3, play=85)
 
 
+class LeftApp(Exception):
+    pass
+
+
+def inside():
+    """Never press keys or tap in another app (a sign-in page, for example)."""
+    w = sh('shell', 'dumpsys window | grep -E "mCurrentFocus|mFocusedApp"')
+    if PKG not in w:
+        raise LeftApp(w[-300:])
+
+
 def key(*ks, gap=0.7):
     for k in ks:
+        inside()
         sh('shell', 'input', 'keyevent', str(KEYS[k]))
         time.sleep(gap)
 
@@ -131,78 +144,200 @@ def walk(name, *ks, gap=0.7):
         focus(f'{name} {k}')
 
 
-def tv():
-    focus('sign-in')
-    # Google sign-in: what the viewer sees when pressing it.
-    key('ok', gap=9)
-    shot('01-google')
-    texts('google')
-    key('back', gap=3)
-    shot('02-google-back')
-    focus('after google back')
-    r = tree()
-    if r is not None and any('המשך ללא' in (n.get('text') or '') for n in r.iter('node')):
+def find(txt, *ks, limit=12):
+    """Presses the given keys in turn until the focused item contains txt."""
+    for i in range(limit):
+        r = tree()
+        f = [label(n) for n in (r.iter('node') if r is not None else []) if n.get('focused') == 'true']
+        if any(txt in x for x in f):
+            say('found', txt, 'after', i, 'presses')
+            return True
+        key(ks[i % len(ks)], gap=0.5)
+    say('NOT FOUND with the remote:', txt)
+    return False
+
+
+def swipe(x1, y1, x2, y2, ms=350, gap=2):
+    inside()
+    sh('shell', 'input', 'swipe', *map(str, (x1, y1, x2, y2, ms)))
+    time.sleep(gap)
+
+
+def watch(name, *waits):
+    for i, w in enumerate(waits):
+        time.sleep(w)
+        shot(f'{name}{i}')
+
+
+def skip():
+    if KIND == 'tv':
         walk('sign-in', 'down')
-        key('ok', gap=25)
-    shot('03-home')
+        key('ok', gap=2)
+    else:
+        tap('המשך ללא כניסה')
+    watch('01-home', 4, 20)
     texts('home')
+
+
+def tv_home():
     focus('home')
-    walk('home', 'right', 'right', 'down', 'down', 'up', 'up', 'up', 'up')
-    shot('04-home-top')
-    walk('top', 'left', 'left', 'right', 'right')
-    walk('down', 'down', 'down')
-    shot('05-home-rows')
-    walk('menu', 'left', 'left', 'left', 'left')
-    shot('06-menu')
-    walk('menu', 'down', 'down')
-    key('ok', gap=4)
-    shot('07-category')
+    walk('home', 'down', 'right', 'right', 'right', 'down', 'down', 'left', 'left')
+    shot('02-rows')
+    walk('up', 'up', 'up', 'up', 'up')
+    shot('03-top')
+    walk('top', 'right', 'right', 'right', 'left', 'left', 'left', 'left', 'left')
+    shot('04-top-left')
+    key('back', gap=2)
+    shot('05-menu')
+    focus('menu')
+    walk('menu', 'down', 'down', 'down')
+    key('ok', gap=5)
+    shot('06-category')
+    texts('category')
     focus('category')
-    walk('category', 'right', 'down')
-    key('ok', gap=6)
-    shot('08-details')
+    walk('category', 'right', 'down', 'down')
+    shot('07-category-grid')
+
+
+def tv_movie():
+    walk('to card', 'down', 'down')
+    key('ok', gap=7)
+    shot('02-details')
     texts('details')
     focus('details')
-    walk('details', 'down', 'down', 'down', 'up', 'up', 'up', 'up')
-    shot('09-details-top')
-    if not tap('הפעל', exact=True):
-        key('ok')
-    for i, w in enumerate((8, 15, 20)):
-        time.sleep(w)
-        shot(f'10-player{i}')
-    texts('player')
+    walk('details', 'down', 'down', 'down', 'up', 'up', 'up')
+    shot('03-details-moved')
+    if not find('הפעל', 'up', 'left', 'right', 'down'):
+        find('צפ', 'up', 'left', 'right', 'down')
     key('ok', gap=1)
-    shot('11-player-controls')
-    focus('player controls')
-    walk('player', 'right', 'down')
+    watch('04-player', 6, 10, 15)
+    texts('player')
+    key('ok', gap=0.6)
+    shot('05-controls')
+    for k in ('right', 'right', 'down', 'left', 'up'):
+        key(k)
+    shot('06-controls-moved')
     key('back', gap=3)
-    shot('12-player-back')
+    shot('07-back')
+    focus('after player')
     key('back', gap=3)
-    shot('13-back')
-    focus('after back')
+    shot('08-back')
+    focus('after details')
 
 
-def phone():
-    texts('start')
-    if tap('כניסה עם Google'):
-        time.sleep(9)
-        shot('01-google')
-        texts('google')
-        key('back', gap=3)
-        shot('02-google-back')
-    if tap('המשך ללא כניסה'):
-        time.sleep(25)
-    shot('03-home')
-    texts('home')
-    for i in range(3):
-        sh('shell', 'input', 'swipe', '540', '1700', '540', '600', '400')
-        time.sleep(2)
-        shot(f'04-scroll{i}')
+def tv_live():
+    key('back', gap=2)
+    find('שידור', 'down', limit=25)
+    shot('02-menu')
+    key('ok', gap=8)
+    shot('03-live')
+    texts('live')
+    focus('live')
+    walk('live', 'right', 'down')
+    key('ok', gap=6)
+    shot('04-channel')
+    texts('channel')
+    focus('channel')
+    key('ok', gap=1)
+    watch('05-playing', 8, 25, 30, 30)
+    key('back', gap=3)
+    shot('06-back')
+    focus('after live')
+
+
+def tv_search():
+    walk('up', 'up', 'up', 'up', 'up')
+    if find('חיפוש', 'right', 'right', 'left', 'left', 'left', limit=8):
+        key('ok', gap=3)
+        shot('02-search')
+        focus('search')
+        inside()
+        sh('shell', 'input', 'text', 'avatar')
+        time.sleep(4)
+        shot('03-typed')
+        texts('typed')
+        key('back', gap=2)
+        shot('04-results')
+        focus('results')
+        walk('results', 'down', 'right')
+        key('back', gap=2)
+    key('back', gap=2)
+    find('הגדרות', 'up', limit=25)
+    shot('05-menu')
+    key('ok', gap=4)
+    shot('06-settings')
+    texts('settings')
+    focus('settings')
+    walk('settings', 'down', 'down', 'down', 'down', 'down', 'down')
+    shot('07-settings-down')
+    key('back', gap=2)
+    shot('08-back')
+    focus('back')
+
+
+def phone_home():
+    for i in range(4):
+        swipe(540, 1700, 540, 600)
+        shot(f'02-scroll{i}')
     texts('scrolled')
+    for i in range(6):
+        swipe(540, 600, 540, 1800, 200, 0.5)
+    for i in range(2):
+        swipe(900, 1300, 150, 1300)
+        shot(f'03-side{i}')
+        texts(f'side{i}')
+
+
+def phone_movie():
+    swipe(540, 1700, 540, 700)
+    inside()
+    sh('shell', 'input', 'tap', '800', '1300')
+    time.sleep(6)
+    shot('02-details')
+    texts('details')
+    if not tap('הפעל'):
+        tap('צפ')
+    watch('03-player', 6, 10, 15)
+    inside()
+    sh('shell', 'input', 'tap', '540', '900')
+    time.sleep(0.7)
+    shot('04-controls')
+    texts('controls')
+    key('back', gap=3)
+    shot('05-back')
+    key('back', gap=3)
+    shot('06-back')
+
+
+def phone_live():
+    tap('שידורים') or tap('לייב') or tap('שידור')
+    time.sleep(6)
+    shot('02-live')
+    texts('live')
+    inside()
+    sh('shell', 'input', 'tap', '800', '1100')
+    time.sleep(6)
+    shot('03-channel')
+    texts('channel')
+    watch('04-playing', 5, 25, 30, 30)
+    key('back', gap=3)
+    shot('05-back')
+
+
+def phone_tabs():
+    for i, name in enumerate(('חיפוש', 'הורדות', 'תמיכה', 'פרופיל', 'הגדרות', 'בית')):
+        if tap(name):
+            time.sleep(4)
+            shot(f'02-tab{i}')
+            texts(name)
 
 
 try:
-    tv() if KIND == 'tv' else phone()
+    skip()
+    globals()[f'{KIND}_{ROUTE}']()
+except LeftApp as e:
+    say('LEFT THE APP, stopping:', e)
+    shot('99-left')
 finally:
     say('process', alive())
     crashes()
